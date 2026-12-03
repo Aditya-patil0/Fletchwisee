@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\JobAlert.Core\JobAlert.Core.csproj" />
+    <ProjectReference Include="..\JobAlert.Infrastructure\JobAlert.Infrastructure.csproj" />
+    <ProjectReference Include="..\JobAlert.Workers\JobAlert.Workers.csproj" />
+  </ItemGroup>
+
+</Project>

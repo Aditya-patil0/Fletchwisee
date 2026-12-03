@@ -1,0 +1,23 @@
+using JobAlert.Workers;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddControllers();
+
+if (builder.Configuration.GetValue<bool>("Workers:Enabled"))
+{
+    builder.Services.AddHostedService<FetchWorker>();
+    builder.Services.AddHostedService<NotifyWorker>();
+}
+
+var app = builder.Build();
+
+app.MapControllers();
+app.MapGet("/health", () => Results.Ok(new { status = "healthy" }));
+// Same check, reachable through the nginx /api/ proxy.
+app.MapGet("/api/health", () => Results.Ok(new { status = "healthy" }));
+
+app.Run();
+
+// Exposed so WebApplicationFactory<Program> can be used from the test project.
+public partial class Program;
