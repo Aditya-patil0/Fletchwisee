@@ -1,0 +1,24 @@
+namespace JobAlert.Core.Entities;
+
+public class User
+{
+    public Guid Id { get; set; }
+    public string GoogleSub { get; set; } = string.Empty;
+    public string Email { get; set; } = string.Empty;
+    public string? FullName { get; set; }
+    public string? AvatarUrl { get; set; }
+    public string? PhoneEncrypted { get; set; }
+    public string? DateOfBirthEncrypted { get; set; }
+    public string Timezone { get; set; } = "Asia/Kolkata";
+    public string Role { get; set; } = "user";
+    public short PlanId { get; set; } = 1;
+    public bool OnboardingCompleted { get; set; }
+    public bool AlertsEnabled { get; set; } = true;
+    public DateTimeOffset? UnsubscribedAt { get; set; }
+    public DateTimeOffset? ConsentTermsAt { get; set; }
+    public bool ConsentAnalytics { get; set; }
+    public bool IsActive { get; set; } = true;
+    public DateTimeOffset? LastLoginAt { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+}

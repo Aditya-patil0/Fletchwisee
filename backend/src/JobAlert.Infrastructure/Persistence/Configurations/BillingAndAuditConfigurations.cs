@@ -1,0 +1,80 @@
+using JobAlert.Core.Entities;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+
+namespace JobAlert.Infrastructure.Persistence.Configurations;
+
+// Migration group 4 (BillingAndAudit): subscriptions, payments, audit_log.
+// The billing flow itself is built later; only the tables exist for now.
+
+internal class SubscriptionConfiguration : IEntityTypeConfiguration<Subscription>
+{
+    public void Configure(EntityTypeBuilder<Subscription> b)
+    {
+        b.ToTable("subscriptions", t =>
+        {
+            t.HasCheckConstraint("ck_subscriptions_status", "status IN ('active','past_due','cancelled','expired')");
+        });
+
+        b.HasKey(x => x.Id);
+        b.Property(x => x.Id).HasDefaultValueSql("gen_random_uuid()");
+        b.Property(x => x.Status).HasMaxLength(16).IsRequired();
+        b.Property(x => x.Provider).HasMaxLength(20).HasDefaultValue("razorpay");
+        b.Property(x => x.ProviderSubscriptionId).HasMaxLength(100).IsRequired();
+        b.Property(x => x.CancelAtPeriodEnd).HasDefaultValue(false);
+        b.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
+        b.Property(x => x.UpdatedAt).HasDefaultValueSql("now()");
+
+        b.HasIndex(x => x.ProviderSubscriptionId).IsUnique();
+        b.HasIndex(x => x.UserId);
+        b.HasIndex(x => new { x.Status, x.CurrentPeriodEnd });
+
+        b.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        b.HasOne<Plan>().WithMany().HasForeignKey(x => x.PlanId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+internal class PaymentConfiguration : IEntityTypeConfiguration<Payment>
+{
+    public void Configure(EntityTypeBuilder<Payment> b)
+    {
+        b.ToTable("payments", t =>
+        {
+            t.HasCheckConstraint("ck_payments_amount_paise", "amount_paise >= 0");
+        });
+
+        b.HasKey(x => x.Id);
+        b.Property(x => x.Id).HasDefaultValueSql("gen_random_uuid()");
+        b.Property(x => x.ProviderPaymentId).HasMaxLength(100).IsRequired();
+        b.Property(x => x.Currency).HasColumnType("char(3)").HasDefaultValue("INR");
+        b.Property(x => x.Status).HasMaxLength(16).IsRequired();
+        b.Property(x => x.RawPayload).HasColumnType("jsonb");
+        b.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
+
+        // Makes webhook handling idempotent.
+        b.HasIndex(x => x.ProviderPaymentId).IsUnique();
+
+        b.HasOne<Subscription>().WithMany().HasForeignKey(x => x.SubscriptionId).OnDelete(DeleteBehavior.SetNull);
+        b.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+internal class AuditLogConfiguration : IEntityTypeConfiguration<AuditLog>
+{
+    public void Configure(EntityTypeBuilder<AuditLog> b)
+    {
+        b.ToTable("audit_log");
+
+        b.HasKey(x => x.Id);
+        b.Property(x => x.Action).HasMaxLength(100).IsRequired();
+        b.Property(x => x.EntityType).HasMaxLength(50).IsRequired();
+        b.Property(x => x.EntityId).HasMaxLength(64).IsRequired();
+        b.Property(x => x.BeforeJson).HasColumnType("jsonb");
+        b.Property(x => x.AfterJson).HasColumnType("jsonb");
+        b.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
+
+        b.HasIndex(x => new { x.EntityType, x.EntityId, x.CreatedAt }).IsDescending(false, false, true);
+
+        b.HasOne<User>().WithMany().HasForeignKey(x => x.ActorUserId).OnDelete(DeleteBehavior.SetNull);
+    }
+}

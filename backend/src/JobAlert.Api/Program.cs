@@ -1,8 +1,10 @@
+using JobAlert.Infrastructure;
 using JobAlert.Workers;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddControllers();
+builder.Services.AddInfrastructure(builder.Configuration);
 
 if (builder.Configuration.GetValue<bool>("Workers:Enabled"))
 {
