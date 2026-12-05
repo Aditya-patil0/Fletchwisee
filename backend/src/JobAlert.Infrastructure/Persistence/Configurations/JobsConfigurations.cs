@@ -1,0 +1,97 @@
+using JobAlert.Core.Entities;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using NpgsqlTypes;
+
+namespace JobAlert.Infrastructure.Persistence.Configurations;
+
+// Migration group 2 (JobsAndCompanies): companies, jobs, fetch_runs.
+
+internal class CompanyConfiguration : IEntityTypeConfiguration<Company>
+{
+    public void Configure(EntityTypeBuilder<Company> b)
+    {
+        b.ToTable("companies", t =>
+        {
+            t.HasCheckConstraint("ck_companies_ats_type", "ats_type IN ('greenhouse')");
+            t.HasCheckConstraint("ck_companies_last_fetch_status", "last_fetch_status IS NULL OR last_fetch_status IN ('ok','failed')");
+        });
+
+        b.HasKey(x => x.Id);
+        b.Property(x => x.Name).HasMaxLength(200).IsRequired();
+        b.Property(x => x.AtsType).HasMaxLength(20).HasDefaultValue("greenhouse");
+        b.Property(x => x.AtsSlug).HasMaxLength(100).IsRequired();
+        b.Property(x => x.Website);
+        b.Property(x => x.IsActive).HasDefaultValue(true);
+        b.Property(x => x.LastFetchStatus).HasMaxLength(10);
+        b.Property(x => x.ConsecutiveFailures).HasDefaultValue((short)0);
+        b.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
+        b.Property(x => x.UpdatedAt).HasDefaultValueSql("now()");
+
+        b.HasIndex(x => x.Name).IsUnique();
+        b.HasIndex(x => new { x.AtsType, x.AtsSlug }).IsUnique();
+        b.HasIndex(x => x.IsActive);
+        b.HasIndex(x => x.CompanyTypeId);
+
+        b.HasOne<CompanyType>().WithMany().HasForeignKey(x => x.CompanyTypeId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<User>().WithMany().HasForeignKey(x => x.CreatedBy).OnDelete(DeleteBehavior.SetNull);
+    }
+}
+
+internal class JobConfiguration : IEntityTypeConfiguration<Job>
+{
+    public void Configure(EntityTypeBuilder<Job> b)
+    {
+        b.ToTable("jobs", t =>
+        {
+            t.HasCheckConstraint("ck_jobs_work_mode", "work_mode IN ('remote','hybrid','onsite','unknown')");
+        });
+
+        b.HasKey(x => x.Id);
+        b.Property(x => x.ExternalId).HasMaxLength(64).IsRequired();
+        b.Property(x => x.Title).HasMaxLength(500).IsRequired();
+        b.Property(x => x.Location).HasMaxLength(300);
+        b.Property(x => x.WorkMode).HasMaxLength(10).HasDefaultValue("unknown");
+        b.Property(x => x.Department).HasMaxLength(200);
+        b.Property(x => x.Url).IsRequired();
+        b.Property(x => x.DescriptionText);
+        b.Property(x => x.FirstSeenAt).HasDefaultValueSql("now()");
+        b.Property(x => x.LastSeenAt).HasDefaultValueSql("now()");
+        b.Property(x => x.IsActive).HasDefaultValue(true);
+
+        // GENERATED ALWAYS AS (to_tsvector('english', title)) STORED
+        b.Property<NpgsqlTsVector>("TitleTsv")
+            .HasComputedColumnSql("to_tsvector('english', title)", stored: true)
+            .IsRequired();
+
+        b.HasIndex(x => new { x.CompanyId, x.ExternalId }).IsUnique(); // dedup rule
+        b.HasIndex(x => new { x.IsActive, x.FirstSeenAt }).IsDescending(false, true);
+        b.HasIndex("TitleTsv").HasMethod("gin");
+        b.HasIndex(x => x.CompanyId);
+
+        b.HasOne<Company>().WithMany().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+internal class FetchRunConfiguration : IEntityTypeConfiguration<FetchRun>
+{
+    public void Configure(EntityTypeBuilder<FetchRun> b)
+    {
+        b.ToTable("fetch_runs", t =>
+        {
+            t.HasCheckConstraint("ck_fetch_runs_slot_type", "slot_type IN ('morning','afternoon','evening')");
+            t.HasCheckConstraint("ck_fetch_runs_status", "status IN ('running','success','partial','failed')");
+        });
+
+        b.HasKey(x => x.Id);
+        b.Property(x => x.SlotType).HasMaxLength(10).IsRequired();
+        b.Property(x => x.StartedAt).HasDefaultValueSql("now()");
+        b.Property(x => x.Status).HasMaxLength(10).HasDefaultValue("running");
+        b.Property(x => x.CompaniesTotal).HasDefaultValue(0);
+        b.Property(x => x.CompaniesFailed).HasDefaultValue(0);
+        b.Property(x => x.JobsSeen).HasDefaultValue(0);
+        b.Property(x => x.JobsNew).HasDefaultValue(0);
+
+        b.HasIndex(x => new { x.SlotType, x.StartedAt }).IsDescending(false, true);
+    }
+}
