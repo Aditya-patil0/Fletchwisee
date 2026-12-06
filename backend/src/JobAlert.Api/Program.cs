@@ -8,8 +8,8 @@ builder.Services.AddInfrastructure(builder.Configuration);
 
 if (builder.Configuration.GetValue<bool>("Workers:Enabled"))
 {
-    builder.Services.AddHostedService<FetchWorker>();
-    builder.Services.AddHostedService<NotifyWorker>();
+    // Registers startup recovery first, then the fetch and notify workers.
+    builder.Services.AddJobAlertWorkers(builder.Configuration);
 }
 
 var app = builder.Build();

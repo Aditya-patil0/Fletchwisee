@@ -52,6 +52,16 @@ Only the `frontend` container is published to the host (port 80). The backend is
 
 `.env` is gitignored. Backend settings use ASP.NET Core's double-underscore form (for example `ConnectionStrings__Default`, `Workers__Enabled`). The workers are registered only when `Workers__Enabled=true`.
 
+## Startup recovery
+
+When `Workers__Enabled=true`, the backend runs a recovery step at startup, before the fetch and notify workers start. It applies pending EF Core migrations, then repairs `notification_schedule` rows left in a bad state by a crash or downtime, in one transaction:
+
+1. `processing` rows locked longer than `StuckAfterMinutes` with attempts left go back to `pending`.
+2. `processing` rows locked longer than `StuckAfterMinutes` with `MaxAttempts` or more attempts become `failed`.
+3. `pending` rows overdue by more than `StaleAfterHours` become `idle` (skipped, not sent late).
+
+It logs one line, for example `Startup recovery done: 0 reset, 0 failed, 0 skipped`. If the database is unreachable the backend fails to start. Thresholds are in the `Recovery` section of `backend/src/JobAlert.Api/appsettings.json` (defaults 15 minutes, 3 hours, 3 attempts). With workers disabled (for example API-only), neither migrations nor recovery run.
+
 ## Run without Docker
 
 Backend (needs the .NET 8 SDK):
