@@ -244,6 +244,12 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
 
+                    b.Property<short>("Attempts")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint")
+                        .HasDefaultValue((short)0)
+                        .HasColumnName("attempts");
+
                     b.Property<string>("Error")
                         .HasColumnType("text")
                         .HasColumnName("error");
@@ -257,6 +263,14 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
                     b.Property<DateOnly>("LocalDate")
                         .HasColumnType("date")
                         .HasColumnName("local_date");
+
+                    b.Property<DateTimeOffset?>("LockedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("locked_at");
+
+                    b.Property<DateTimeOffset?>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("next_attempt_at");
 
                     b.Property<string>("PlanCode")
                         .IsRequired()
@@ -294,8 +308,14 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasMaxLength(12)
                         .HasColumnType("character varying(12)")
-                        .HasDefaultValue("queued")
+                        .HasDefaultValue("ready")
                         .HasColumnName("status");
+
+                    b.Property<short>("TotalMatches")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint")
+                        .HasDefaultValue((short)0)
+                        .HasColumnName("total_matches");
 
                     b.Property<Guid>("UserId")
                         .HasColumnType("uuid")
@@ -303,6 +323,14 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_email_deliveries");
+
+                    b.HasIndex("LockedAt")
+                        .HasDatabaseName("ix_email_deliveries_locked_at")
+                        .HasFilter("status = 'sending'");
+
+                    b.HasIndex("NextAttemptAt")
+                        .HasDatabaseName("ix_email_deliveries_next_attempt_at")
+                        .HasFilter("status = 'ready'");
 
                     b.HasIndex("ProviderMessageId")
                         .HasDatabaseName("ix_email_deliveries_provider_message_id");
@@ -320,7 +348,7 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
 
                     b.ToTable("email_deliveries", null, t =>
                         {
-                            t.HasCheckConstraint("ck_email_deliveries_status", "status IN ('queued','sent','failed','bounced','complained')");
+                            t.HasCheckConstraint("ck_email_deliveries_status", "status IN ('ready','sending','sent','failed','bounced','complained')");
                         });
                 });
 
@@ -660,6 +688,25 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
                             TitleKeywords = new[] { "qa engineer", "test engineer", "sdet", "quality engineer", "automation engineer" },
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                         });
+                });
+
+            modelBuilder.Entity("JobAlert.Core.Entities.JobRoleMatch", b =>
+                {
+                    b.Property<long>("JobId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("job_id");
+
+                    b.Property<int>("RoleId")
+                        .HasColumnType("integer")
+                        .HasColumnName("role_id");
+
+                    b.HasKey("JobId", "RoleId")
+                        .HasName("pk_job_roles");
+
+                    b.HasIndex("RoleId", "JobId")
+                        .HasDatabaseName("ix_job_roles_role_id_job_id");
+
+                    b.ToTable("job_roles", (string)null);
                 });
 
             modelBuilder.Entity("JobAlert.Core.Entities.NotificationSchedule", b =>
@@ -1325,6 +1372,23 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_jobs_companies_company_id");
+                });
+
+            modelBuilder.Entity("JobAlert.Core.Entities.JobRoleMatch", b =>
+                {
+                    b.HasOne("JobAlert.Core.Entities.Job", null)
+                        .WithMany()
+                        .HasForeignKey("JobId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_job_roles_jobs_job_id");
+
+                    b.HasOne("JobAlert.Core.Entities.JobRole", null)
+                        .WithMany()
+                        .HasForeignKey("RoleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_job_roles_roles_role_id");
                 });
 
             modelBuilder.Entity("JobAlert.Core.Entities.NotificationSchedule", b =>

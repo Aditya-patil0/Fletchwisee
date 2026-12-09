@@ -5,6 +5,8 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 namespace JobAlert.Infrastructure.Persistence.Configurations;
 
 // Migration group 3 (Notifications): notification_schedule, email_deliveries, user_job_deliveries.
+// Queue 1 = notification_schedule (prepare worker claims). Queue 2 = email_deliveries (send worker claims).
+// The outbox columns, statuses and indexes of email_deliveries arrived in migration 0005 (WorkerOutbox).
 
 internal class NotificationScheduleConfiguration : IEntityTypeConfiguration<NotificationSchedule>
 {
@@ -41,14 +43,16 @@ internal class EmailDeliveryConfiguration : IEntityTypeConfiguration<EmailDelive
     {
         b.ToTable("email_deliveries", t =>
         {
-            t.HasCheckConstraint("ck_email_deliveries_status", "status IN ('queued','sent','failed','bounced','complained')");
+            t.HasCheckConstraint("ck_email_deliveries_status", "status IN ('ready','sending','sent','failed','bounced','complained')");
         });
 
         b.HasKey(x => x.Id);
         b.Property(x => x.SlotType).HasMaxLength(10).IsRequired();
         b.Property(x => x.PlanCode).HasMaxLength(20).IsRequired();
         b.Property(x => x.JobCount).HasDefaultValue((short)0);
-        b.Property(x => x.Status).HasMaxLength(12).HasDefaultValue("queued");
+        b.Property(x => x.TotalMatches).HasDefaultValue((short)0);
+        b.Property(x => x.Status).HasMaxLength(12).HasDefaultValue("ready");
+        b.Property(x => x.Attempts).HasDefaultValue((short)0);
         b.Property(x => x.ProviderMessageId).HasMaxLength(200);
         b.Property(x => x.Error);
         b.Property(x => x.QueuedAt).HasDefaultValueSql("now()");
@@ -56,7 +60,11 @@ internal class EmailDeliveryConfiguration : IEntityTypeConfiguration<EmailDelive
         // Stops double sends for the same slot and day.
         b.HasIndex(x => new { x.UserId, x.SlotType, x.LocalDate }).IsUnique();
         b.HasIndex(x => new { x.UserId, x.QueuedAt }).IsDescending(false, true);
-        b.HasIndex(x => x.ProviderMessageId);
+        b.HasIndex(x => x.ProviderMessageId); // bounce webhooks
+        // Send worker claim query.
+        b.HasIndex(x => x.NextAttemptAt).HasFilter("status = 'ready'");
+        // Stuck-row recovery.
+        b.HasIndex(x => x.LockedAt).HasFilter("status = 'sending'");
 
         b.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         b.HasOne<NotificationSchedule>().WithMany().HasForeignKey(x => x.ScheduleId).OnDelete(DeleteBehavior.SetNull);

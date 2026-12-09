@@ -8,11 +8,21 @@ using Microsoft.Extensions.Options;
 namespace JobAlert.Workers.Recovery;
 
 /// <summary>
-/// Runs once at startup, before the workers: applies migrations, then repairs
-/// notification_schedule rows left in a bad state by a crash or downtime.
-/// If it throws, the host does not start.
+/// W0. Runs once at startup, before the workers: applies migrations, then repairs rows left
+/// in a bad state by a crash or downtime in both queues. If it throws, the host does not start.
 /// </summary>
 /// <remarks>
+/// Implemented: migrations and statements A to C (notification_schedule, Queue 1).
+/// Still to implement, in the same transaction and after C (thresholds from RecoveryOptions):
+///  D) Stuck emails: email_deliveries "sending" with locked_at older than StuckAfterMinutes.
+///     attempts &lt; MaxAttempts goes back to "ready"; otherwise "failed", and that delivery's
+///     user_job_deliveries rows are deleted so the jobs can go out at the next slot.
+///  E) Stale emails: "ready" with queued_at older than StaleAfterHours becomes "failed" and the jobs are
+///     released (a late "morning" email is worse than none).
+///  F) Orphan fetch runs: fetch_runs "running" older than OrphanRunAfterHours becomes "failed", so the
+///     fetch worker can retry that slot.
+/// The order is A to F. The summary log line should then also report the email and fetch run counts.
+///
 /// Each repair is one set-based UPDATE (ExecuteUpdateAsync), so no rows are loaded
 /// into memory. Npgsql translates DateTimeOffset.UtcNow to the database's now(), so
 /// the database clock is used, not the app clock. All statements are idempotent.

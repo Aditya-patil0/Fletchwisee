@@ -1,0 +1,59 @@
+# Fletchwise (Job Alert App)
+
+Users sign in with Google, save job preferences, and get emails of fresh job openings at the times they choose. Jobs come from the public Greenhouse Job Board API for a company list that admins maintain.
+
+Stack: React + TypeScript (Vite, nginx) frontend; ASP.NET Core (.NET 8) modular monolith backend; PostgreSQL 16 via EF Core + Npgsql; docker-compose with `frontend`, `backend`, `db`.
+
+## Reference docs (read before changing the area)
+
+- @../docs/backend-architecture.md : projects, rules, migrations, configuration
+- @../docs/schema.md : all 17 tables, constraints, indexes, migrations, status flows
+- @../docs/workers.md : W0 to W3 behaviour, claim SQL, failure handling, tests, build order
+
+Keep these in step with the code. If you change a table, a migration, a worker's behaviour or a config key, update the matching doc in the same change.
+
+## Layout
+
+```
+backend/src/JobAlert.Api            Web API (Program.cs, /health)
+backend/src/JobAlert.Core           Entities only; no EF/Npgsql types
+backend/src/JobAlert.Infrastructure AppDbContext, Configurations/, Migrations/
+backend/src/JobAlert.Workers        Recovery/ Fetch/ Prepare/ Send/
+backend/tests/                      xUnit
+frontend/                           Vite React-TS app
+docs/                               design docs
+```
+
+## Key rules
+
+- All database access goes through EF Core with Npgsql. Use raw SQL (parameterised) only for `FOR UPDATE SKIP LOCKED`, advisory locks, `unnest`, `phraseto_tsquery` and `ON CONFLICT`.
+- Mapping lives in `IEntityTypeConfiguration<T>` classes, not data annotations. Names are snake_case through `UseSnakeCaseNamingConvention()`.
+- Enum-like columns are `varchar` plus a CHECK constraint, not Postgres enums.
+- All timestamps are `timestamptz` (UTC) and `DateTimeOffset`. In workers use the database clock.
+- Never edit a committed migration. Add a new one with `dotnet ef migrations add <Name> --project src/JobAlert.Infrastructure --startup-project src/JobAlert.Api` from `backend/`. If it changes a CHECK over existing rows, convert the data in the migration and make `Down` reverse it.
+- Workers never call each other; they communicate only through tables (Queue 1 `notification_schedule`, Queue 2 `email_deliveries`). Each loop iteration creates its own DI scope and DbContext and catches all exceptions.
+- DB tests use Testcontainers PostgreSQL, never the EF in-memory provider.
+
+## Naming traps
+
+- Entity `JobRole` is the `roles` table. The `job_roles` table is entity `JobRoleMatch`.
+- `email_deliveries.status` is `ready, sending, sent, failed, bounced, complained`. There is no `queued` any more.
+
+## Current status
+
+- Done: schema (17 tables, 5 migrations: InitCore, JobsAndCompanies, Notifications, BillingAndAudit, WorkerOutbox); recovery migrations plus statements A to C; `/health`.
+- Stubs with documented behaviour only: `FetchWorker`, `PrepareWorker`, `SendWorker`. Recovery D to F are documented, not written.
+- Not started: `IJobSource`, Greenhouse client, `IEmailSender`, auth, admin and webhook endpoints, frontend screens.
+
+## Commands
+
+```bash
+cd backend
+dotnet build
+dotnet test
+dotnet run --project src/JobAlert.Api          # http://localhost:8080/health
+cd ../frontend && npm ci && npm run dev
+docker compose up --build                       # from the repo root, after cp .env.example .env
+```
+
+Dev database: `localhost:5433`, database `jobalert` (see `appsettings.Development.json`). Set `Workers__Enabled=true` to run migrations and recovery at startup.
