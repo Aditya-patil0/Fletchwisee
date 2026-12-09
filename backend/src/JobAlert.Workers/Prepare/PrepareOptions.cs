@@ -1,0 +1,21 @@
+namespace JobAlert.Workers.Prepare;
+
+/// <summary>Settings for the prepare worker. Bound from the "Prepare" config section.</summary>
+public class PrepareOptions
+{
+    public const string SectionName = "Prepare";
+
+    public int IntervalSec { get; set; } = 60;
+
+    /// <summary>Schedule rows claimed per batch.</summary>
+    public int BatchSize { get; set; } = 50;
+
+    /// <summary>A first-time user, or one idle for long, only gets jobs seen in this many hours.</summary>
+    public int CutoffHours { get; set; } = 48;
+
+    /// <summary>Attempts before a schedule row becomes failed.</summary>
+    public int MaxAttempts { get; set; } = 3;
+
+    /// <summary>Retry delays in minutes after a failed attempt.</summary>
+    public int[] BackoffMinutes { get; set; } = [1, 5, 15];
+}

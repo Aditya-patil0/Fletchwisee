@@ -1,0 +1,313 @@
+# Database schema
+
+PostgreSQL 16, accessed only through EF Core (Npgsql). 17 tables, created by 5 migrations. This is the v2 schema for the 3-worker flow.
+
+Flow diagrams are in [flows.md](flows.md).
+
+Source of truth in code: entities in `backend/src/JobAlert.Core/Entities/`, mapping in `backend/src/JobAlert.Infrastructure/Persistence/Configurations/`.
+
+## Conventions
+
+- Table and column names are `snake_case`, produced by `UseSnakeCaseNamingConvention()` (EFCore.NamingConventions). C# properties stay PascalCase.
+- All timestamps are `timestamptz` (UTC), mapped to `DateTimeOffset`. Defaults use the database's `now()`.
+- Enum-like values are `varchar` with a CHECK constraint, not Postgres enums, so changing them is a normal migration.
+- `gen_random_uuid()` is built into PostgreSQL 13+, so no extension is needed.
+- `users.phone_encrypted` and `users.date_of_birth_encrypted` hold ciphertext as `text`. They are not `varchar(20)` or `date` as in the HLD.
+- Array columns (`text[]`) map to `string[]`. `time` maps to `TimeOnly`, `date` to `DateOnly`.
+- Entity classes are mapped in `IEntityTypeConfiguration<T>` classes, never with data annotations.
+- Naming trap: the entity `JobRole` is the `roles` table. The `job_roles` table is the entity `JobRoleMatch`.
+
+## Tables and creation order
+
+| # | Table | Migration | Group | Purpose |
+|---|-------|-----------|-------|---------|
+| 1 | plans | InitCore | Lookup (seed) | Plan limits: slots per day, jobs per email |
+| 2 | company_types | InitCore | Lookup (seed) | service, product, startup |
+| 3 | roles | InitCore | Lookup (admin) | Job roles with title keywords for matching |
+| 4 | users | InitCore | Identity | One row per Google sign-in |
+| 5 | user_preferences | InitCore | Preferences | Optional filters, 1:1 with users |
+| 6 | user_roles | InitCore | Preferences (join) | Roles each user follows |
+| 7 | user_company_types | InitCore | Preferences (join) | Company types each user follows |
+| 8 | companies | JobsAndCompanies | Jobs | Companies the fetch worker pulls from |
+| 9 | jobs | JobsAndCompanies | Jobs | Jobs fetched from Greenhouse |
+| 10 | job_roles | WorkerOutbox | Jobs | Which roles each job matches (computed once at fetch time) |
+| 11 | fetch_runs | JobsAndCompanies | Jobs (log) | One row per fetch run |
+| 12 | notification_schedule | Notifications | Notifications | Per-user slots. **Queue 1**, the work queue |
+| 13 | email_deliveries | Notifications, WorkerOutbox | Notifications | **Queue 2**, the send outbox |
+| 14 | user_job_deliveries | Notifications | Notifications | Which job went to which user |
+| 15 | subscriptions | BillingAndAudit | Billing (later) | Paid plan periods |
+| 16 | payments | BillingAndAudit | Billing (later) | Payment records |
+| 17 | audit_log | BillingAndAudit | Audit | Admin changes with before and after |
+
+## Migrations
+
+| Migration | Contents |
+|-----------|----------|
+| `InitCore` | Tables 1 to 7 plus seed data (plans, company types, roles with keywords) |
+| `JobsAndCompanies` | companies, jobs (with `title_tsv` and GIN index), fetch_runs |
+| `Notifications` | notification_schedule (partial indexes), email_deliveries (v1 shape), user_job_deliveries |
+| `BillingAndAudit` | subscriptions, payments, audit_log |
+| `WorkerOutbox` | **v2.** Creates `job_roles`. Adds `total_matches`, `attempts`, `next_attempt_at`, `locked_at`, the `ready`/`sending` statuses and two partial indexes to `email_deliveries`. Converts v1 `queued` rows to `ready` (claimable now). `Down` maps `ready`/`sending` back to `queued` |
+
+Rules: migrations are generated with `dotnet ef migrations add <Name> --project src/JobAlert.Infrastructure --startup-project src/JobAlert.Api` from `backend/`, committed, and applied by the startup recovery service (`Database.MigrateAsync()`). Never edit a migration that has already been committed; add a new one. No hand-run SQL against a shared database.
+
+## 1. plans
+
+| Column | Type | Null | Default | Notes |
+|--------|------|------|---------|-------|
+| id | smallint | N | none | PK, fixed ids 1, 2, 3 (not identity) |
+| code | varchar(20) | N | none | UNIQUE: free, pro, premium |
+| name | varchar(50) | N | none | Display name |
+| price_inr | int | N | 0 | CHECK >= 0 |
+| max_slots_per_day | smallint | N | 1 | CHECK between 1 and 3 |
+| max_jobs_per_email | smallint | Y | none | NULL means all jobs |
+| allows_on_demand | boolean | N | false | |
+| is_active | boolean | N | true | |
+
+Seed: (1, free, Free, 0, 1, 4, false), (2, pro, Pro, 200, 3, NULL, false), (3, premium, Premium, 1000, 3, NULL, true).
+
+## 2. company_types
+
+| Column | Type | Null | Notes |
+|--------|------|------|-------|
+| id | smallint | N | PK, fixed ids |
+| code | varchar(20) | N | UNIQUE: service, product, startup |
+| name | varchar(50) | N | |
+
+Seed: (1, service, Service-based), (2, product, Product-based), (3, startup, Startup).
+
+## 3. roles (entity `JobRole`)
+
+| Column | Type | Null | Default | Notes |
+|--------|------|------|---------|-------|
+| id | int | N | identity | PK |
+| name | varchar(100) | N | none | UNIQUE |
+| slug | varchar(100) | N | none | UNIQUE |
+| title_keywords | text[] | N | '{}' | Phrases matched against job titles |
+| is_active | boolean | N | true | |
+| sort_order | int | N | 0 | |
+| created_at, updated_at | timestamptz | N | now() | |
+
+## 4. users
+
+| Column | Type | Null | Default | Notes |
+|--------|------|------|---------|-------|
+| id | uuid | N | gen_random_uuid() | PK |
+| google_sub | varchar(64) | N | none | UNIQUE, the login key |
+| email | varchar(320) | N | none | UNIQUE, lower-case. CHECK `email = lower(email)` |
+| full_name | varchar(200) | Y | none | |
+| avatar_url | text | Y | none | |
+| phone_encrypted | text | Y | none | E.164, encrypted. NULL until onboarding |
+| date_of_birth_encrypted | text | Y | none | Encrypted. NULL until onboarding |
+| timezone | varchar(64) | N | 'Asia/Kolkata' | IANA name |
+| role | varchar(16) | N | 'user' | CHECK in ('user','admin') |
+| plan_id | smallint | N | 1 | FK plans(id) |
+| onboarding_completed | boolean | N | false | |
+| alerts_enabled | boolean | N | true | Global pause |
+| unsubscribed_at | timestamptz | Y | none | |
+| consent_terms_at | timestamptz | Y | none | |
+| consent_analytics | boolean | N | false | |
+| is_active | boolean | N | true | |
+| last_login_at | timestamptz | Y | none | |
+| created_at, updated_at | timestamptz | N | now() | |
+
+Indexes: UNIQUE on `google_sub` and `email`; `(plan_id)`.
+
+## 5. user_preferences
+
+| Column | Type | Null | Default | Notes |
+|--------|------|------|---------|-------|
+| user_id | uuid | N | none | PK and FK users(id) ON DELETE CASCADE |
+| experience_years | smallint | Y | none | CHECK between 0 and 60 |
+| work_modes | text[] | N | '{}' | Subset of remote, hybrid, onsite. Empty means no filter |
+| preferred_locations | text[] | N | '{}' | |
+| salary_min_lpa, salary_max_lpa | numeric(6,2) | Y | none | CHECK min <= max when both set |
+| skills | text[] | N | '{}' | |
+| excluded_keywords | text[] | N | '{}' | |
+| created_at, updated_at | timestamptz | N | now() | |
+
+## 6. user_roles
+
+`user_id` uuid (FK users, CASCADE), `role_id` int (FK roles, **RESTRICT**). PK `(user_id, role_id)`, index `(role_id)`. The limit of 1 to 5 roles is enforced in the app.
+
+## 7. user_company_types
+
+`user_id` uuid (FK users, CASCADE), `company_type_id` smallint (FK company_types). PK `(user_id, company_type_id)`. The limit of 1 to 3 is enforced in the app.
+
+## 8. companies
+
+| Column | Type | Null | Default | Notes |
+|--------|------|------|---------|-------|
+| id | int | N | identity | PK |
+| name | varchar(200) | N | none | UNIQUE |
+| ats_type | varchar(20) | N | 'greenhouse' | CHECK in ('greenhouse') for now |
+| ats_slug | varchar(100) | N | none | Board token, for example `stripe` |
+| company_type_id | smallint | N | none | FK company_types(id) |
+| website | text | Y | none | |
+| is_active | boolean | N | true | Inactive companies are skipped by the fetch worker |
+| last_fetched_at | timestamptz | Y | none | |
+| last_fetch_status | varchar(10) | Y | none | CHECK in ('ok','failed') |
+| last_error | text | Y | none | |
+| consecutive_failures | smallint | N | 0 | At 5 or more, flagged for admin review |
+| created_by | uuid | Y | none | FK users(id) ON DELETE SET NULL |
+| created_at, updated_at | timestamptz | N | now() | |
+
+Constraints and indexes: UNIQUE `(ats_type, ats_slug)`; index `(is_active)`; index `(company_type_id)`.
+
+## 9. jobs
+
+| Column | Type | Null | Default | Notes |
+|--------|------|------|---------|-------|
+| id | bigint | N | identity | PK |
+| company_id | int | N | none | FK companies(id) ON DELETE CASCADE |
+| external_id | varchar(64) | N | none | Greenhouse job id |
+| title | varchar(500) | N | none | |
+| location | varchar(300) | Y | none | |
+| work_mode | varchar(10) | N | 'unknown' | CHECK in ('remote','hybrid','onsite','unknown') |
+| department | varchar(200) | Y | none | |
+| url | text | N | none | Application link |
+| description_text | text | Y | none | Plain text, truncated to about 20 KB |
+| posted_at | timestamptz | Y | none | first_published, else updated_at |
+| first_seen_at | timestamptz | N | now() | Basis for "new since last email" |
+| last_seen_at | timestamptz | N | now() | |
+| is_active | boolean | N | true | False when the job vanishes from the feed |
+| title_tsv | tsvector | N | generated | `GENERATED ALWAYS AS (to_tsvector('english', title)) STORED`. Shadow property, not on the entity |
+
+Constraints and indexes: UNIQUE `(company_id, external_id)` is the dedup rule; index `(is_active, first_seen_at DESC)`; GIN index on `title_tsv`; index `(company_id)`.
+
+## 10. job_roles (entity `JobRoleMatch`, new in v2)
+
+Which roles each job matches, computed once by the fetch worker when a job is inserted. The prepare worker joins it instead of running text matching per user.
+
+| Column | Type | Null | Notes |
+|--------|------|------|-------|
+| job_id | bigint | N | FK jobs(id) ON DELETE CASCADE |
+| role_id | int | N | FK roles(id) ON DELETE CASCADE |
+
+PK `(job_id, role_id)`; index `(role_id, job_id)`. When an admin changes a role's keywords, rebuild matches for jobs from the last 48 hours.
+
+## 11. fetch_runs
+
+| Column | Type | Null | Default | Notes |
+|--------|------|------|---------|-------|
+| id | bigint | N | identity | PK |
+| slot_type | varchar(10) | N | none | CHECK in ('morning','afternoon','evening') |
+| started_at | timestamptz | N | now() | |
+| finished_at | timestamptz | Y | none | |
+| status | varchar(10) | N | 'running' | CHECK in ('running','success','partial','failed') |
+| companies_total, companies_failed | int | N | 0 | |
+| jobs_seen, jobs_new | int | N | 0 | |
+| error_summary | text | Y | none | |
+
+Index `(slot_type, started_at DESC)`.
+
+## 12. notification_schedule (Queue 1)
+
+| Column | Type | Null | Default | Notes |
+|--------|------|------|---------|-------|
+| id | bigint | N | identity | PK |
+| user_id | uuid | N | none | FK users(id) ON DELETE CASCADE |
+| slot_type | varchar(10) | N | none | CHECK in ('morning','afternoon','evening') |
+| local_time | time | N | none | The user's wanted time in their timezone |
+| is_enabled | boolean | N | true | Enabled count capped by `plans.max_slots_per_day` |
+| status | varchar(12) | N | 'idle' | CHECK in ('idle','pending','processing','sent','skipped','failed') |
+| next_run_at | timestamptz | Y | none | UTC due time while pending |
+| attempts | smallint | N | 0 | |
+| locked_at | timestamptz | Y | none | Set when a worker claims the row |
+| last_sent_at | timestamptz | Y | none | |
+| last_error | text | Y | none | |
+| created_at, updated_at | timestamptz | N | now() | |
+
+Constraints and indexes: UNIQUE `(user_id, slot_type)`; partial index `(next_run_at) WHERE status = 'pending'` (claim query); partial index `(locked_at) WHERE status = 'processing'` (stuck-row recovery); CHECK `status <> 'pending' OR next_run_at IS NOT NULL`.
+
+The state machine only uses `idle`, `pending`, `processing` and `failed`. `sent` and `skipped` are allowed by the CHECK but unused.
+
+## 13. email_deliveries (Queue 2, the outbox)
+
+The prepare worker inserts `ready` rows and the send worker claims them.
+
+| Column | Type | Null | Default | Notes |
+|--------|------|------|---------|-------|
+| id | bigint | N | identity | PK |
+| user_id | uuid | N | none | FK users(id) ON DELETE CASCADE |
+| schedule_id | bigint | Y | none | FK notification_schedule(id) ON DELETE SET NULL |
+| slot_type | varchar(10) | N | none | |
+| local_date | date | N | none | The user's local date for this send |
+| plan_code | varchar(20) | N | none | Plan at send time |
+| job_count | smallint | N | 0 | Jobs included in the email |
+| total_matches | smallint | N | 0 | **New.** All matches. Free plan shows "total_matches - job_count more" |
+| status | varchar(12) | N | 'ready' | **Changed.** CHECK in ('ready','sending','sent','failed','bounced','complained'). `queued` is replaced by `ready` |
+| attempts | smallint | N | 0 | **New.** Send attempts by the send worker |
+| next_attempt_at | timestamptz | Y | none | **New.** Earliest claim time. Set to now() when prepared, moved forward on retry |
+| locked_at | timestamptz | Y | none | **New.** Set when the send worker claims the row |
+| provider_message_id | varchar(200) | Y | none | |
+| error | text | Y | none | |
+| queued_at | timestamptz | N | now() | When the prepare worker created the record |
+| sent_at | timestamptz | Y | none | |
+
+Constraints and indexes: UNIQUE `(user_id, slot_type, local_date)` stops double preparation and double sends; partial index `(next_attempt_at) WHERE status = 'ready'` (send claim); partial index `(locked_at) WHERE status = 'sending'` (stuck-row recovery); index `(user_id, queued_at DESC)` for history; index `(provider_message_id)` for bounce webhooks.
+
+## 14. user_job_deliveries
+
+`user_id` uuid (FK users, CASCADE), `job_id` bigint (FK jobs, CASCADE), `delivery_id` bigint (FK email_deliveries, CASCADE), `position` smallint (order inside the email). PK `(user_id, job_id)`: a job is never sent to the same user twice. Index `(delivery_id)`.
+
+Deleting a delivery's rows here is how jobs are "released" when an email fails or is dropped, so they can go out at the next slot.
+
+## 15. subscriptions (flow built later)
+
+id uuid PK; user_id (FK users, CASCADE); plan_id (FK plans); status CHECK in ('active','past_due','cancelled','expired'); provider varchar(20) default 'razorpay'; provider_subscription_id varchar(100) UNIQUE; current_period_start, current_period_end; cancel_at_period_end default false; created_at, updated_at. Indexes `(user_id)`, `(status, current_period_end)`.
+
+## 16. payments (flow built later)
+
+id uuid PK; subscription_id (FK subscriptions, SET NULL); user_id (FK users, CASCADE); provider_payment_id varchar(100) UNIQUE (makes webhooks idempotent); amount_paise int CHECK >= 0; currency char(3) default 'INR'; status varchar(16); paid_at; raw_payload jsonb; created_at.
+
+## 17. audit_log
+
+id bigint PK; actor_user_id (FK users, SET NULL); action varchar(100), for example `company.update`; entity_type varchar(50); entity_id varchar(64); before_json, after_json jsonb; created_at. Index `(entity_type, entity_id, created_at DESC)`.
+
+## Seed data (InitCore migration)
+
+`plans` and `company_types` are listed in their sections above. `roles` is seeded with a starter list. The title keywords are a product decision and should be reviewed; they are matched as phrases against `jobs.title_tsv` with `phraseto_tsquery('english', keyword)`. Seed timestamps are fixed (2026-01-01 UTC) so the rows are stable across migrations.
+
+| id | Name | Slug | Sort | Title keywords |
+|----|------|------|------|----------------|
+| 1 | Backend Engineer | backend-engineer | 10 | backend, back end, back-end, server side, .net developer, java developer |
+| 2 | Frontend Engineer | frontend-engineer | 20 | frontend, front end, front-end, react developer, ui engineer |
+| 3 | Full Stack Engineer | full-stack-engineer | 30 | full stack, fullstack, full-stack |
+| 4 | Mobile Engineer | mobile-engineer | 40 | android, ios, mobile engineer, mobile developer |
+| 5 | Data Engineer | data-engineer | 50 | data engineer, etl developer, data platform |
+| 6 | Data Scientist | data-scientist | 60 | data scientist, machine learning, ml engineer |
+| 7 | DevOps Engineer | devops-engineer | 70 | devops, sre, site reliability, platform engineer, cloud engineer |
+| 8 | QA Engineer | qa-engineer | 80 | qa engineer, test engineer, sdet, quality engineer, automation engineer |
+
+Companies are not seeded; admins add them from the UI.
+
+## Foreign key delete behaviour
+
+| Child | Parent | On delete |
+|-------|--------|-----------|
+| user_preferences, user_roles, user_company_types, notification_schedule, email_deliveries, user_job_deliveries, subscriptions, payments | users | CASCADE |
+| user_roles | roles | RESTRICT |
+| job_roles | roles | CASCADE |
+| job_roles, user_job_deliveries | jobs | CASCADE |
+| jobs | companies | CASCADE |
+| user_job_deliveries | email_deliveries | CASCADE |
+| email_deliveries.schedule_id | notification_schedule | SET NULL |
+| companies.created_by, audit_log.actor_user_id | users | SET NULL |
+| payments.subscription_id | subscriptions | SET NULL |
+| companies.company_type_id, users.plan_id, subscriptions.plan_id, user_company_types.company_type_id | lookups | RESTRICT (no cascade) |
+
+## Status state machines
+
+```
+notification_schedule
+  idle --(W1 plans slot / API saves new time)--> pending --(W2 claims)--> processing
+  processing --> idle      (email record created, or no jobs, or user inactive)
+  processing --> pending   (W2 error, retry with backoff)
+  processing --> failed    (3 attempts used) --(next W1 plan)--> pending
+
+email_deliveries
+  ready --(W3 claims)--> sending --> sent --(webhook)--> bounced | complained
+  sending --> ready    (retry, later next_attempt_at)
+  sending --> failed   (3 attempts used; jobs released)
+```

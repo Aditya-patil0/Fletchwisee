@@ -2,7 +2,7 @@
 
 Users sign in with Google, save their job preferences, and receive emails of fresh job openings at the times they choose. Jobs come from the public Greenhouse Job Board API for a company list that admins maintain from a UI.
 
-This repo is currently a **skeleton only**: folder structure, project scaffolding and Docker. Business logic, database schema, auth, workers and UI screens are not implemented yet. The full design is in the High-Level Design document (`Job-Alert-App-HLD.pdf`, draft v1).
+This repo is currently a **skeleton only**: folder structure, project scaffolding and Docker. The database schema (17 tables, 5 migrations) and startup recovery statements A to C are in place. Fetch, prepare and send worker logic, auth and UI screens are not implemented yet. The full design is in the High-Level Design document (`Job-Alert-App-HLD.pdf`, draft v1).
 
 ## Tech stack
 
@@ -23,13 +23,18 @@ backend/
     JobAlert.Api            ASP.NET Core Web API (Program.cs, /health)
     JobAlert.Core           domain types (empty for now)
     JobAlert.Infrastructure EF Core / Npgsql data access (references Core)
-    JobAlert.Workers        FetchWorker and NotifyWorker (references Core, Infrastructure)
+    JobAlert.Workers        startup recovery and the three workers (references Core, Infrastructure)
+      Recovery/             W0 StartupRecoveryService
+      Fetch/                W1 FetchWorker, FetchOptions
+      Prepare/              W2 PrepareWorker, PrepareOptions
+      Send/                 W3 SendWorker, SendOptions
   tests/
     JobAlert.Core.Tests     xUnit placeholder test
     JobAlert.Api.Tests      xUnit test calling /health via WebApplicationFactory
 frontend/                   Vite React-TS app, Dockerfile, nginx.conf
   src/{api,auth,pages,components,test}
-docs/                       design documents
+docs/                       design documents: backend-architecture.md, schema.md, workers.md, flows.md
+.claude/CLAUDE.md           briefing for Claude Code, links to the docs above
 docker-compose.yml          frontend + backend + db
 .env.example                every environment variable with dummy values
 ```
@@ -52,13 +57,41 @@ Only the `frontend` container is published to the host (port 80). The backend is
 
 `.env` is gitignored. Backend settings use ASP.NET Core's double-underscore form (for example `ConnectionStrings__Default`, `Workers__Enabled`). The workers are registered only when `Workers__Enabled=true`.
 
+## Workers
+
+Workers never call each other. They only read and write tables, through two queues:
+
+```
+Greenhouse -> W1 fetch -> jobs, job_roles, fetch_runs, companies
+                       -> notification_schedule (pending, at the user's time)   QUEUE 1
+              W2 prepare (claims with SKIP LOCKED, every 1 min)
+                       -> email_deliveries (ready) + user_job_deliveries         QUEUE 2 (outbox)
+              W3 send (claims with SKIP LOCKED, every 15-30 s)
+                       -> email provider -> sent / retry / failed
+W0 startup recovery runs once, first: migrations, then repairs stuck rows in both queues
+```
+
+| # | Worker | Runs | Job | Status |
+|---|--------|------|-----|--------|
+| W0 | `StartupRecoveryService` | once at start | migrate, repair stuck rows | migrations and A to C done, D to F planned |
+| W1 | `FetchWorker` | checks every minute, fetches at 3 slot times | jobs in, role matches stored, slots planned | stub |
+| W2 | `PrepareWorker` | every 1 minute | match jobs to each due user, create the email record | stub |
+| W3 | `SendWorker` | every 15 to 30 seconds | send, retry, record the result | stub |
+
+The detailed steps of each worker are in the XML comments on its class. Settings are in the `Fetch`, `Prepare`, `Send` and `Recovery` sections of `appsettings.json`.
+
+Status flow of `notification_schedule`: `idle -> pending -> processing -> idle` (back to `pending` on error, `failed` after 3 attempts).
+Status flow of `email_deliveries`: `ready -> sending -> sent -> bounced | complained` (`sending -> ready` on retry, `sending -> failed` after 3 attempts).
+
 ## Startup recovery
 
-When `Workers__Enabled=true`, the backend runs a recovery step at startup, before the fetch and notify workers start. It applies pending EF Core migrations, then repairs `notification_schedule` rows left in a bad state by a crash or downtime, in one transaction:
+When `Workers__Enabled=true`, the backend runs a recovery step at startup, before the fetch, prepare and send workers start. It applies pending EF Core migrations, then repairs `notification_schedule` rows left in a bad state by a crash or downtime, in one transaction:
 
 1. `processing` rows locked longer than `StuckAfterMinutes` with attempts left go back to `pending`.
 2. `processing` rows locked longer than `StuckAfterMinutes` with `MaxAttempts` or more attempts become `failed`.
 3. `pending` rows overdue by more than `StaleAfterHours` become `idle` (skipped, not sent late).
+
+Planned next (not implemented yet): D) stuck `sending` emails go back to `ready` or become `failed`, E) stale `ready` emails become `failed`, F) orphan `running` fetch runs become `failed`. For D and E the jobs are released by deleting that delivery's `user_job_deliveries` rows.
 
 It logs one line, for example `Startup recovery done: 0 reset, 0 failed, 0 skipped`. If the database is unreachable the backend fails to start. Thresholds are in the `Recovery` section of `backend/src/JobAlert.Api/appsettings.json` (defaults 15 minutes, 3 hours, 3 attempts). With workers disabled (for example API-only), neither migrations nor recovery run.
 

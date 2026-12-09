@@ -1,0 +1,305 @@
+# End-to-end flows and diagrams
+
+How data moves through the system, from a user signing in to an email arriving. Diagrams are Mermaid (rendered by GitHub and the VS Code Markdown preview). Behaviour details and SQL are in [workers.md](workers.md); tables are in [schema.md](schema.md).
+
+Legend: **planned** means designed but not coded yet. Only the schema, migrations, `/health` and recovery statements A to C exist today.
+
+## 1. System overview
+
+```mermaid
+flowchart LR
+    User([User browser]) -->|HTTPS| Nginx[nginx frontend<br/>port 80]
+    Nginx -->|/api/| Api[JobAlert.Api<br/>ASP.NET Core]
+    Api --> DB[(PostgreSQL 16)]
+    subgraph Host[Same process when Workers:Enabled=true]
+        Api
+        W0[W0 Startup recovery]
+        W1[W1 Fetch]
+        W2[W2 Prepare]
+        W3[W3 Send]
+    end
+    W0 --> DB
+    W1 --> DB
+    W2 --> DB
+    W3 --> DB
+    W1 -->|HTTP| GH[Greenhouse<br/>Job Board API]
+    W3 -->|API| Mail[Email provider<br/>SES or Resend]
+    Mail -->|bounce / complaint webhook| Api
+    Google[Google sign-in] --> Api
+```
+
+Workers never call each other. They only read and write tables, so each can crash and restart on its own.
+
+## 2. Startup sequence
+
+```mermaid
+sequenceDiagram
+    participant Host as .NET host
+    participant W0 as W0 StartupRecovery
+    participant DB as PostgreSQL
+    participant W as W1, W2, W3
+    Host->>W0: StartAsync (awaited first)
+    W0->>DB: Database.MigrateAsync()
+    W0->>DB: BEGIN
+    W0->>DB: A stuck schedule rows (attempts left) to pending
+    W0->>DB: B stuck schedule rows (attempts used) to failed
+    W0->>DB: C stale pending rows to idle
+    W0->>DB: D, E, F emails and fetch runs (planned)
+    W0->>DB: COMMIT
+    W0-->>Host: log one summary line
+    Host->>W: start workers in registration order
+    Note over Host,W0: If W0 throws, the app does not start
+```
+
+Registration order: recovery, fetch, prepare, send. Workers are registered only when `Workers:Enabled` is true; without it neither migrations nor recovery run.
+
+## 3. The full pipeline (one slot, one user)
+
+```mermaid
+flowchart TD
+    GH[Greenhouse] -->|jobs per company| W1[W1 Fetch<br/>3 slot times a day]
+    W1 -->|upsert| Jobs[(jobs)]
+    W1 -->|role keyword match, once per job| JR[(job_roles)]
+    W1 -->|log| FR[(fetch_runs)]
+    W1 -->|status per company| Co[(companies)]
+    W1 -->|step 9: plan the slot| NS[(notification_schedule<br/>QUEUE 1<br/>idle to pending)]
+    NS -->|claim, SKIP LOCKED, every 1 min| W2[W2 Prepare]
+    JR --> W2
+    Jobs --> W2
+    UP[(user_roles, user_company_types,<br/>user_preferences)] --> W2
+    W2 -->|one transaction| ED[(email_deliveries<br/>QUEUE 2, status ready)]
+    W2 -->|one transaction| UJD[(user_job_deliveries)]
+    W2 -->|schedule row back to idle| NS
+    ED -->|claim, SKIP LOCKED, every 15-30 s| W3[W3 Send]
+    UJD --> W3
+    W3 -->|render by plan_code| Mail[Email provider]
+    Mail -->|accepted| Sent[status sent]
+    W3 -->|transient error| Retry[status ready,<br/>later next_attempt_at]
+    W3 -->|permanent error or 3 attempts| Fail[status failed,<br/>jobs released]
+```
+
+## 4. W1 Fetch worker flow
+
+```mermaid
+flowchart TD
+    T[PeriodicTimer, every 1 min] --> Due{Slot due, no completed or<br/>running run today,<br/>and not later than MaxLatenessHours?}
+    Due -->|no| T
+    Due -->|yes| Lock{pg_try_advisory_lock<br/>on one open connection}
+    Lock -->|not free| T
+    Lock -->|got it| S1[1. insert fetch_runs running]
+    S1 --> S2[2. load active companies]
+    S2 --> S3[3. fetch each company<br/>5 parallel, 150 ms spacing,<br/>20 s timeout, 3 retries on 429 and 5xx]
+    S3 --> Ok{Company ok?}
+    Ok -->|yes| S4[4. upsert jobs<br/>ON CONFLICT DO UPDATE last_seen_at]
+    S4 --> S5[5. mark vanished jobs inactive]
+    S5 --> S6a[6. last_fetch_status=ok,<br/>consecutive_failures=0]
+    Ok -->|no| S6b[6. store last_error,<br/>consecutive_failures + 1,<br/>at 5 flag for admin]
+    S6a --> More{More companies?}
+    S6b --> More
+    More -->|yes| S3
+    More -->|no| S7[7. insert job_roles for new jobs]
+    S7 --> S8[8. close the run]
+    S8 --> Res{Run status}
+    Res -->|success or partial| S9[9. plan the slot:<br/>schedule rows idle or failed to pending]
+    Res -->|failed: all companies failed| Alert[do not plan, alert admin]
+    S9 --> Unlock[release the advisory lock]
+    Alert --> Unlock
+    Unlock --> T
+```
+
+Notes:
+- A new company's first fetch keeps only jobs published in the last 24 hours, so the first run does not create a flood.
+- The vanished-jobs update (step 5) runs only for companies whose fetch succeeded, so an outage never deactivates real jobs.
+- `next_run_at = GREATEST(now(), (today + local_time) AT TIME ZONE users.timezone)`: a fetch that finishes after the user's chosen time sends straight away instead of skipping the slot.
+- Catch-up: the timer checks "is a slot due and not yet run today", so a restart at 06:20 still runs the 06:00 fetch.
+
+## 5. W2 Prepare worker flow
+
+```mermaid
+flowchart TD
+    T[Every 1 min] --> Claim[claim up to 50 schedule rows<br/>pending and next_run_at due<br/>status to processing, attempts + 1]
+    Claim --> Any{Rows claimed?}
+    Any -->|no| T
+    Any -->|yes| Each[for each row]
+    Each --> U{User active, subscribed,<br/>alerts on?}
+    U -->|no| Idle1[schedule row idle]
+    U -->|yes| Cut[cutoff = GREATEST of last delivered job time<br/>and now minus 48 h]
+    Cut --> Match[match query:<br/>user_roles to job_roles to jobs to companies,<br/>company types, NOT EXISTS user_job_deliveries,<br/>optional filters]
+    Match --> Has{Any jobs?}
+    Has -->|no| Idle2[schedule row idle<br/>log skipped: no jobs]
+    Has -->|yes| Limit[plan limit: free keeps 4 newest,<br/>others keep all.<br/>save total_matches]
+    Limit --> Tx[BEGIN<br/>insert email_deliveries ready<br/>insert user_job_deliveries with position<br/>schedule row idle<br/>COMMIT]
+    Tx --> Dup{Unique key<br/>user, slot, local_date hit?}
+    Dup -->|yes: already prepared| Idle3[schedule row idle]
+    Dup -->|no| Done[done]
+    Tx -.->|exception, rollback| Err{attempts < 3?}
+    Err -->|yes| Back[pending, next_run_at = now + 1, 5 or 15 min]
+    Err -->|no| Failed[schedule row failed]
+    Claim --> Full{Batch was full?}
+    Full -->|yes| Claim
+```
+
+## 6. W3 Send worker flow
+
+```mermaid
+flowchart TD
+    T[Every 15 to 30 s] --> Claim[claim up to 20 deliveries<br/>ready and next_attempt_at due<br/>status to sending, attempts + 1]
+    Claim --> Load[load delivery, jobs by position, user]
+    Load --> Pre{User unsubscribed or inactive,<br/>or email older than 3 h?}
+    Pre -->|yes| FailRel[status failed with reason,<br/>release jobs]
+    Pre -->|no| Render[render template by plan_code,<br/>add unsubscribe link and<br/>List-Unsubscribe header]
+    Render --> Send[IEmailSender.SendAsync<br/>idempotency key = delivery id]
+    Send --> R{Result}
+    R -->|accepted| Sent[status sent<br/>provider_message_id, sent_at]
+    R -->|transient: timeout, 429, 5xx| Tr{attempts < 3?}
+    Tr -->|yes| Ready[status ready,<br/>next_attempt_at = now + 1, 5 or 15 min,<br/>error saved]
+    Tr -->|no| FailRel2[status failed, release jobs, alert admin]
+    R -->|permanent: invalid address| FailRel2
+    Sent -.->|webhook later| BC[bounced or complained]
+```
+
+"Release jobs" means deleting that delivery's `user_job_deliveries` rows, so the same jobs can be picked up by the next slot.
+
+## 7. State machines
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> idle
+    idle --> pending: W1 plans slot or API saves a new time
+    failed --> pending: next W1 plan
+    pending --> processing: W2 claims
+    processing --> idle: email created, no jobs, or user inactive
+    processing --> pending: W2 error, retry with backoff
+    processing --> failed: 3 attempts used
+    pending --> idle: recovery C, overdue more than 3 h
+```
+
+`notification_schedule.status`. The CHECK also allows `sent` and `skipped`, which the flow does not use.
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> ready: W2 inserts
+    ready --> sending: W3 claims
+    sending --> sent: provider accepted
+    sending --> ready: transient error, retry later
+    sending --> failed: permanent error or 3 attempts
+    ready --> failed: recovery E, older than 3 h
+    sending --> ready: recovery D, stuck with attempts left
+    sending --> failed: recovery D, stuck with attempts used
+    sent --> bounced: webhook
+    sent --> complained: webhook
+```
+
+`email_deliveries.status`.
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> running: W1 starts a slot
+    running --> success: all companies ok
+    running --> partial: some companies failed
+    running --> failed: all failed
+    running --> failed: recovery F, running more than 1 h
+```
+
+`fetch_runs.status`.
+
+## 8. Crash and recovery map
+
+| Crash point | Left behind | Fixed by |
+|-------------|-------------|----------|
+| W1 mid-run | `fetch_runs` stuck `running` | Recovery F, then the next minute's check retries the slot |
+| W2 after claim, before commit | schedule row `processing` | Recovery A (attempts left) or B (attempts used) |
+| W2 before claim finishes retry | schedule row `pending` for hours | Recovery C: set to `idle`, skipped rather than sent late |
+| W3 after claim, before result | delivery `sending` | Recovery D: back to `ready`, or `failed` with jobs released |
+| Email prepared but never sent for 3 h | delivery `ready` | Recovery E: `failed`, jobs released |
+| W3 after provider accepted, before marking `sent` | delivery `sending`, email already delivered | Retry may send a duplicate. Accepted; the idempotency key reduces it |
+| Two app instances start together | none | Recovery statements are idempotent; W1 uses the advisory lock; W2 and W3 use `SKIP LOCKED` |
+
+Recovery A to C are implemented. D to F are planned.
+
+## 9. Plan limits
+
+| | free | pro | premium |
+|---|------|-----|---------|
+| `plans.id` | 1 | 2 | 3 |
+| `max_slots_per_day` | 1 | 3 | 3 |
+| `max_jobs_per_email` | 4 | all (NULL) | all (NULL) |
+| `allows_on_demand` | no | no | yes |
+| Price (INR) | 0 | 200 | 1000 |
+| Email template | 4 jobs + "N more, upgrade" | full list | full list |
+
+`plan_code` is copied onto each `email_deliveries` row at prepare time, so the template is chosen from the plan in force when the email was prepared.
+
+## 10. User-facing flows (planned)
+
+### Sign-in and onboarding
+
+```mermaid
+sequenceDiagram
+    actor U as User
+    participant FE as Frontend
+    participant API as JobAlert.Api
+    participant DB as PostgreSQL
+    U->>FE: Sign in with Google
+    FE->>API: Google ID token
+    API->>API: validate token (Google:ClientId), issue JWT (Jwt:Key)
+    API->>DB: upsert users by google_sub (plan free, timezone Asia/Kolkata)
+    U->>FE: onboarding: phone, date of birth, roles (1 to 5), company types (1 to 3), optional filters, slot times
+    FE->>API: save profile
+    API->>API: encrypt phone and date of birth
+    API->>DB: update users, user_preferences, user_roles, user_company_types
+    API->>DB: upsert notification_schedule rows (status idle, local_time per slot), enabled slots capped by the plan
+    API->>DB: users.onboarding_completed = true
+```
+
+Until `onboarding_completed` is true, W1's slot plan skips the user.
+
+### Changing a slot time or pausing alerts
+
+- A new `local_time` for a slot updates its `notification_schedule` row; if a slot is already due today the API may set it `pending` with the new `next_run_at`.
+- `users.alerts_enabled = false` is a global pause: W1 does not plan the user and W2 returns the row to `idle`.
+- Unsubscribe (link in the email, or complaint webhook) sets `users.unsubscribed_at`: W1 does not plan, W2 and W3 drop the work.
+
+### Admin: companies and roles
+
+```mermaid
+flowchart LR
+    Admin([Admin]) -->|add or edit company| C[(companies)]
+    Admin -->|edit role keywords| R[(roles.title_keywords)]
+    R -->|backfill jobs from the last 48 h| JR[(job_roles)]
+    C --> A[(audit_log: before and after)]
+    R --> A
+```
+
+Editing a role's keywords must rebuild `job_roles` for jobs first seen in the last 48 hours, otherwise matches go stale. Every admin change writes `audit_log`. A company with `consecutive_failures >= 5` is flagged for admin review.
+
+### Bounce, complaint and unsubscribe webhook
+
+```mermaid
+sequenceDiagram
+    participant Mail as Email provider
+    participant API as JobAlert.Api
+    participant DB as PostgreSQL
+    Mail->>API: bounce or complaint event (provider_message_id)
+    API->>DB: email_deliveries.status = bounced or complained (lookup by provider_message_id)
+    opt complaint
+        API->>DB: users.unsubscribed_at = now()
+    end
+```
+
+## 11. Where each step lives in the code
+
+| Flow | Code location | State |
+|------|---------------|-------|
+| Startup, recovery A to C | `JobAlert.Workers/Recovery/StartupRecoveryService.cs` | done |
+| Recovery D to F | same file, documented in its comments | planned |
+| Fetch (W1) | `JobAlert.Workers/Fetch/FetchWorker.cs` | stub with documented steps |
+| Prepare (W2) | `JobAlert.Workers/Prepare/PrepareWorker.cs` | stub with documented steps |
+| Send (W3) | `JobAlert.Workers/Send/SendWorker.cs` | stub with documented steps |
+| Tables, constraints, indexes | `JobAlert.Infrastructure/Persistence/Configurations/*.cs` and `Migrations/` | done |
+| Greenhouse client, `IJobSource` | not created | planned |
+| `IEmailSender` and provider | not created | planned |
+| Auth, onboarding, admin, webhooks | `JobAlert.Api` | planned |

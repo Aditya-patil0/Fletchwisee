@@ -6,6 +6,7 @@ using NpgsqlTypes;
 namespace JobAlert.Infrastructure.Persistence.Configurations;
 
 // Migration group 2 (JobsAndCompanies): companies, jobs, fetch_runs.
+// job_roles (JobRoleMatch) was added later, in migration 0005 (WorkerOutbox).
 
 internal class CompanyConfiguration : IEntityTypeConfiguration<Company>
 {
@@ -93,5 +94,20 @@ internal class FetchRunConfiguration : IEntityTypeConfiguration<FetchRun>
         b.Property(x => x.JobsNew).HasDefaultValue(0);
 
         b.HasIndex(x => new { x.SlotType, x.StartedAt }).IsDescending(false, true);
+    }
+}
+
+internal class JobRoleMatchConfiguration : IEntityTypeConfiguration<JobRoleMatch>
+{
+    public void Configure(EntityTypeBuilder<JobRoleMatch> b)
+    {
+        b.ToTable("job_roles");
+
+        b.HasKey(x => new { x.JobId, x.RoleId });
+        // The prepare worker looks up matches by role.
+        b.HasIndex(x => new { x.RoleId, x.JobId });
+
+        b.HasOne<Job>().WithMany().HasForeignKey(x => x.JobId).OnDelete(DeleteBehavior.Cascade);
+        b.HasOne<JobRole>().WithMany().HasForeignKey(x => x.RoleId).OnDelete(DeleteBehavior.Cascade);
     }
 }
