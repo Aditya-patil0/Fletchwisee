@@ -24,6 +24,7 @@ backend/
   tests/
     JobAlert.Core.Tests            xUnit (placeholder)
     JobAlert.Api.Tests             xUnit, /health through WebApplicationFactory<Program>
+    JobAlert.Workers.Tests         xUnit, email template renderer
 ```
 
 Project references: `Api -> Core, Infrastructure, Workers`; `Infrastructure -> Core`; `Workers -> Core, Infrastructure`. Core references nothing.
@@ -62,7 +63,8 @@ dotnet ef migrations has-pending-model-changes --project src/JobAlert.Infrastruc
 | Setting | Source |
 |---------|--------|
 | `ConnectionStrings:Default` | `ConnectionStrings__Default` |
-| `Google:ClientId`, `Jwt:Key`, `Email:ApiKey` | `Google__ClientId`, `Jwt__Key`, `Email__ApiKey` |
+| `Google:ClientId`, `Jwt:Key` | `Google__ClientId`, `Jwt__Key` |
+| `Email` (Brevo SMTP: host, port, security, `FromAddress`, `FromName`, `MessageIdDomain`) | `appsettings.json`. Secrets `Email__Smtp__Username`, `Email__Smtp__Password` |
 | `Workers:Enabled` | `Workers__Enabled`. Workers, recovery and automatic migrations run only when true |
 | `Fetch`, `Prepare`, `Send`, `Recovery` | `appsettings.json`. Details in [workers.md](workers.md) |
 
@@ -73,14 +75,16 @@ dotnet ef migrations has-pending-model-changes --project src/JobAlert.Infrastruc
 | Name | Project | Purpose |
 |------|---------|---------|
 | `IJobSource` | Core | `GetJobsAsync(company)`. Greenhouse implementation in Infrastructure; faked in tests |
-| `IEmailSender` | Core | Send one email with an idempotency key. SES or Resend implementation in Infrastructure; a fake for tests |
+| `IEmailTemplateRenderer` | Core | **Done.** Renders html and text bodies by plan. Implementation `EmailTemplateRenderer` in Workers/Send, templates embedded from `Send/Templates/*.html` |
+| `IEmailSender` | Core | **Done.** `SmtpEmailSender` (MailKit, Brevo SMTP relay) in Infrastructure/Email; a fake in tests. Returns Accepted, Transient or Permanent |
 
 ## Endpoints
 
 | Route | Status |
 |-------|--------|
 | `GET /health`, `GET /api/health` | Done, returns `{ "status": "healthy" }` |
-| Auth, preferences, admin, bounce and unsubscribe webhooks | Not started |
+| `GET /api/admin/settings` | Done. Returns the running configuration, **unmasked and without auth** (development only). Read-only; editing comes later |
+| Auth, preferences, other admin endpoints, bounce and unsubscribe webhooks | Not started |
 
 ## Docker
 

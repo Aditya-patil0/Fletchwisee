@@ -16,4 +16,8 @@
     <ProjectReference Include="..\JobAlert.Infrastructure\JobAlert.Infrastructure.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="Send/Templates/*.html" />
+  </ItemGroup>
+
 </Project>

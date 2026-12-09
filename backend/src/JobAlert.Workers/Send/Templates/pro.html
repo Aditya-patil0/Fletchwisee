@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>{{Subject}}</title>
+</head>
+<body style="margin:0;padding:0;background-color:#1a0b24;">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:#1a0b24;">{{Preheader}}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#1a0b24" style="background-color:#1a0b24;background-image:linear-gradient(180deg,#1a0b24 0%,#24102e 100%);">
+  <tr>
+    <td align="center" style="padding:32px 12px;">
+      <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+
+        <!-- Header -->
+        <tr>
+          <td style="padding:0 4px 24px 4px;">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+              <tr>
+                <td style="font-size:22px;font-weight:800;color:#ffffff;letter-spacing:-0.3px;">Fletch<span style="color:#c084fc;">wise</span></td>
+                <td align="right"><span style="display:inline-block;padding:4px 10px;border-radius:999px;background-color:#a855f7;font-size:11px;font-weight:800;letter-spacing:0.8px;color:#ffffff;">PRO</span></td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+
+        <!-- Greeting + summary -->
+        <tr>
+          <td style="padding:0 4px 20px 4px;">
+            <div style="font-size:26px;line-height:32px;font-weight:800;color:#ffffff;">Hi {{FirstName}}, your {{SlotLabel}} jobs are here</div>
+            <div style="padding-top:8px;font-size:15px;line-height:22px;color:#b9a1cf;">
+              {{JobCount}} new jobs match your roles, newest first.
+            </div>
+          </td>
+        </tr>
+
+        <!-- Jobs -->
+        <tr>
+          <td>
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+              {{JobsHtml}}
+            </table>
+          </td>
+        </tr>
+
+        <!-- Footer -->
+        <tr>
+          <td align="center" style="padding:28px 12px 0 12px;font-size:12px;line-height:19px;color:#8f76a6;">
+            You get this because you set up job alerts on Fletchwise.<br>
+            This is an automated email from Fletchwise. Please do not reply to this message.
+          </td>
+        </tr>
+
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>

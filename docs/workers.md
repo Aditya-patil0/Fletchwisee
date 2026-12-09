@@ -12,7 +12,7 @@ Greenhouse --> [W1 FETCH] --> jobs, job_roles, fetch_runs, companies
                   +--> notification_schedule (pending + user's time)        QUEUE 1
                             | claim (SKIP LOCKED, every 1 min)
                        [W2 PREPARE] --> email_deliveries (ready) + user_job_deliveries   QUEUE 2
-                                          | claim (SKIP LOCKED, every 15-30 s)
+                                          | claim (SKIP LOCKED, every 150 s)
                                      [W3 SEND] --> email provider --> sent / retry / failed
 
 [W0 STARTUP RECOVERY] runs once, first: migrations + repairs stuck rows in both queues
@@ -23,7 +23,7 @@ Greenhouse --> [W1 FETCH] --> jobs, job_roles, fetch_runs, companies
 | W0 | Startup recovery | `Recovery/StartupRecoveryService` | `IHostedService` one-shot | Once at start, before the others | Migrate and repair stuck rows |
 | W1 | Fetch | `Fetch/FetchWorker` | `BackgroundService` | Checks every minute, fetches at 3 slot times | Jobs in, role matches stored, slots planned |
 | W2 | Prepare | `Prepare/PrepareWorker` | `BackgroundService` | Every 1 minute | Match jobs to each due user, create the email record |
-| W3 | Send | `Send/SendWorker` | `BackgroundService` | Every 15 to 30 seconds | Send via the provider, retry, record the result |
+| W3 | Send | `Send/SendWorker` | `BackgroundService` | Every 150 seconds (2.5 min), one batch per run | Send via Brevo SMTP, retry, record the result |
 | W4 | Housekeeping | not created | `BackgroundService` | Daily, later, not v1 | Expire subscriptions, trim logs |
 
 Workers never call each other. They only read and write tables.
@@ -37,8 +37,11 @@ Registration order (in `ServiceCollectionExtensions.AddJobAlertWorkers`): recove
 | `Workers` | `Enabled` |
 | `Fetch` | `SlotTimes` (06:00, 12:00, 17:00 IST), `Concurrency` 5, `DelayMs` 150, `TimeoutSec` 20, `Retries` 3, `MaxLatenessHours` 2 |
 | `Prepare` | `IntervalSec` 60, `BatchSize` 50, `CutoffHours` 48, `MaxAttempts` 3, `BackoffMinutes` [1, 5, 15] |
-| `Send` | `IntervalSec` 20, `BatchSize` 20, `RatePerSec` 10, `MaxAttempts` 3, `BackoffMinutes` [1, 5, 15] |
+| `Send` | `IntervalSec` 150, `BatchSize` 20, `RatePerSec` 10, `MaxAttempts` 5, `BackoffMinutes` [1, 5, 15, 30, 60] (last value repeats), `DailyLimit` 300, `MaxAgeHours` 3 |
+| `Email` | `Provider` (Brevo), `FromAddress`, `FromName`, `MessageIdDomain`, `Smtp`: `Host` smtp-relay.brevo.com, `Port` 587, `SecureSocketOptions` StartTls, `Username`, `Password` (SMTP key), `TimeoutSec` 30. Secrets come from `Email__Smtp__Username` and `Email__Smtp__Password` |
 | `Recovery` | `StuckAfterMinutes` 15, `StaleAfterHours` 3, `OrphanRunAfterHours` 1, `MaxAttempts` 3 |
+
+**Known mismatch:** recovery statement D (not written yet) judges stuck emails with `Recovery:MaxAttempts` (3), but `Send:MaxAttempts` is now 5. Align them when D is implemented.
 
 Options classes: `FetchOptions`, `PrepareOptions`, `SendOptions`, `RecoveryOptions`. The original plan names the recovery keys `StuckMinutes` and `StaleHours`; the repo keeps `StuckAfterMinutes` and `StaleAfterHours`.
 
@@ -162,9 +165,11 @@ ORDER BY j.first_seen_at DESC;
 
 ## W3: Send worker
 
-**Trigger.** Every 15 to 30 s. Batch of 20, throttled to the provider's rate limit.
+**Trigger.** Once at startup, then every `Send:IntervalSec` (150 s). One batch per run, no immediate re-loop, so the database and the SMTP relay rest between runs. Batch of `BatchSize`, throttled to `RatePerSec`.
 
-Claim (Queue 2):
+**Daily cap.** Brevo's free plan allows 300 emails a day. Before each run the worker counts rows with `sent_at` in the last 24 hours (rolling, because the provider's reset time is not confirmed) and claims at most `DailyLimit - sent`. Rows over the cap stay `ready` and use no attempt. If `Email:FromAddress` or `Email:MessageIdDomain` is empty the worker logs a warning and claims nothing.
+
+Claim (Queue 2), `LIMIT` is `min(BatchSize, remaining quota)`:
 
 ```sql
 UPDATE email_deliveries SET status='sending', locked_at=now(), attempts=attempts+1
@@ -177,16 +182,32 @@ RETURNING id;
 | Step | Action |
 |------|--------|
 | 1 | Load the delivery, its jobs (`user_job_deliveries` joined to `jobs`, ordered by `position`) and the user |
-| 2 | Pre-send checks: if the user unsubscribed or deactivated, or the email is older than 3 h: mark `failed` with the reason and release the jobs |
-| 3 | Render the template by `plan_code` (free: 4 jobs plus "total_matches - job_count more, upgrade"; pro and premium: full list). Add the signed unsubscribe link and the `List-Unsubscribe` header |
-| 4 | Call the provider via `IEmailSender`, passing the delivery id as an idempotency key if supported |
-| 5a | Accepted: `sent`, `provider_message_id`, `sent_at` |
-| 5b | Transient error (timeout, 429, 5xx): `ready`, `next_attempt_at = now() + backoff` (1, 5, 15 min), error saved |
-| 5c | Permanent error (invalid address) or 3 attempts used: `failed`, delete this delivery's `user_job_deliveries` rows so the jobs go out at the next slot, alert the admin |
+| 2 | Pre-send checks: if the user is missing, deactivated or unsubscribed, or the email was queued more than `MaxAgeHours` (3) ago, or it has no jobs: mark `failed` with the reason and release the jobs |
+| 3 | Render the template by `plan_code` (free: 4 jobs plus "total_matches - job_count more, upgrade"; pro and premium: full list). The templates carry no unsubscribe, preferences, upgrade or on-demand links yet, and no `List-Unsubscribe` header is sent (to be added with the unsubscribe endpoint). An unknown `plan_code` is a permanent failure |
+| 4 | Build the Message-ID, then send via `IEmailSender` (`SmtpEmailSender`, MailKit). Message-ID = `SHA-256("deliveryId\|userId\|slotType\|localDate")` in hex, as `<hash@Email:MessageIdDomain>` (`MessageIdFactory`). It is the same on every retry |
+| 5a | Accepted: `sent`, `provider_message_id` (the Message-ID, without angle brackets), `sent_at` |
+| 5b | Transient error (connection, timeout, login, 4xx, other 5xx) and attempts left: `ready`, `next_attempt_at = now() + BackoffMinutes[attempts - 1]`, error saved. A retry can never run before the next 150 s run |
+| 5c | Permanent error (recipient rejected with a 5xx) or `MaxAttempts` (5) used: `failed`, delete this delivery's `user_job_deliveries` rows so the jobs go out at the next slot, alert the admin |
 
 The bounce and complaint webhook is an API endpoint, not a worker. It sets `email_deliveries.status` to `bounced` or `complained` by `provider_message_id`, and sets `users.unsubscribed_at` on a complaint.
 
-**Duplicate safety.** If the app crashes after the provider accepted the email but before step 5a, the retry could send twice. A duplicate is the lesser evil, and the provider idempotency key reduces it further.
+**Duplicate safety.** If the app crashes after the provider accepted the email but before step 5a, the retry could send twice. A duplicate is the lesser evil. The Message-ID is the same on the retry. Host shutdown mid-send puts the row back to `ready` and gives the attempt back.
+
+**Brevo notes.** SMTP login is the account email or an `ID@smtp-brevo.com` address, never the relay host name. The sending domain must be authenticated (SPF, DKIM, DMARC). It is not confirmed that the relay keeps our Message-ID; check this before building the bounce webhook, which looks deliveries up by it.
+
+**Code.** `Send/SendWorker` (timer only), `Send/SendProcessor` (one run, testable), `Send/MessageIdFactory`, `JobAlert.Infrastructure/Email/SmtpEmailSender` and `SmtpErrorMapper`, `JobAlert.Core/Email/IEmailSender`.
+
+## Email templates (W3 step 3)
+
+`IEmailTemplateRenderer` (Core) with `EmailTemplateRenderer` (Workers/Send) fills one of `free.html`, `pro.html`, `premium.html` (embedded resources in `Send/Templates/`). Each job is rendered with `job-row.html` and injected as `{{JobsHtml}}`. Plain `{{Token}}` replacement, single pass, all values HTML-encoded, only http(s) links kept. A plain-text body is produced too. An unknown `plan_code` throws `ArgumentException` (treat as a permanent failure). The free template hides the "+N more" block when `total_matches` equals the jobs shown. Colours: background gradient #1a0b24 to #24102e.
+
+| Plan | Content |
+|------|---------|
+| free | Jobs shown (4) and a "+N more" box (no button yet) |
+| pro | Full list |
+| premium | Stats (jobs, companies) and the full list |
+
+Every email ends with "This is an automated email from Fletchwise. Please do not reply to this message." Links to unsubscribe, preferences, upgrade and on-demand fetch were removed from the templates for now and will return with those features.
 
 ## Cross-cutting rules
 
@@ -224,7 +245,7 @@ Do not use the EF in-memory provider: it ignores `SKIP LOCKED`, partial indexes 
 | W0 | Stuck and stale scenarios for schedule rows, stuck and stale emails, orphan fetch run; idempotent when run twice; runs before the workers |
 | W1 | Upsert does not duplicate; vanished jobs set inactive; one failing company does not stop the run; `job_roles` created; slot plan converts timezones; `GREATEST(now())` when late; inactive users not planned; catch-up after a restart; advisory lock blocks a second instance |
 | W2 | Matching (role, company type, filters, excluded words); never repeats a job; free limit of 4 with correct `total_matches`; no jobs means no email; unique-key violation handled; rollback leaves no half-written rows; two workers never claim the same row |
-| W3 | Free vs pro template; unsubscribe link present; retry and backoff; 3 failures release the jobs; pre-send unsubscribe check; stale email dropped; provider faked via `IEmailSender` |
+| W3 | Free vs pro template; automated-mail line present; retry and backoff; 5th failure releases the jobs; permanent error fails at once; pre-send unsubscribe and inactive checks; stale email dropped; daily cap; two processors never claim the same row; provider faked via `IEmailSender` (`SendProcessorTests`, needs Docker) |
 | End to end | Fake Greenhouse and fake email sender: fetch, prepare, send for 3 users, then assert the final table states |
 
 ## Build order
@@ -235,7 +256,7 @@ Do not use the EF in-memory provider: it ignores `SKIP LOCKED`, partial indexes 
 | 2 | `IJobSource`, the Greenhouse client, W1 steps 1 to 8 | Jobs and `job_roles` populate | todo |
 | 3 | W1 step 9 plus the slot-time logic | Schedule rows go `pending` | todo |
 | 4 | W2 (match, limits, transaction) | `email_deliveries` created | todo |
-| 5 | W3 with a fake `IEmailSender`, then the real SES or Resend sender | Emails sent | todo |
+| 5 | W3 with `IEmailSender`, `SmtpEmailSender` (Brevo) and `SendProcessor` | Emails sent | done in code; needs a real Brevo smoke test |
 | 6 | W0 recovery D to F | Crash-safe | todo (A to C done) |
 | 7 | Webhooks (bounce, unsubscribe), `/health`, an end-to-end test, a docker-compose run | v1 complete | todo |
 
