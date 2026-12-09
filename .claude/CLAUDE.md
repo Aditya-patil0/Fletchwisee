@@ -43,8 +43,9 @@ docs/                               design docs
 ## Current status
 
 - Done: schema (17 tables, 5 migrations: InitCore, JobsAndCompanies, Notifications, BillingAndAudit, WorkerOutbox); recovery migrations plus statements A to C; `/health`.
-- Stubs with documented behaviour only: `FetchWorker`, `PrepareWorker`, `SendWorker`. Recovery D to F are documented, not written.
-- Not started: `IJobSource`, Greenhouse client, `IEmailSender`, auth, admin and webhook endpoints, frontend screens.
+- Done: `SendWorker` and `SendProcessor` (W3), `IEmailSender` with the Brevo SMTP sender (MailKit), the three HTML email templates and renderer, `GET /api/admin/settings` (read-only, unmasked, no auth).
+- Stubs with documented behaviour only: `FetchWorker`, `PrepareWorker`. Recovery D to F are documented, not written.
+- Not started: `IJobSource`, Greenhouse client, auth, admin and webhook endpoints, frontend screens.
 
 ## Commands
 

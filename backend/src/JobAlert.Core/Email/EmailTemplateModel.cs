@@ -18,10 +18,6 @@ public sealed record EmailTemplateModel(
     string? FullName,
     string SlotType,
     int TotalMatches,
-    IReadOnlyList<EmailJobItem> Jobs,
-    string UnsubscribeUrl,
-    string PreferencesUrl,
-    string UpgradeUrl,
-    string OnDemandUrl);
+    IReadOnlyList<EmailJobItem> Jobs);
 
 public sealed record RenderedEmail(string Subject, string HtmlBody, string TextBody);

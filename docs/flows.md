@@ -70,7 +70,7 @@ flowchart TD
     W2 -->|one transaction| ED[(email_deliveries<br/>QUEUE 2, status ready)]
     W2 -->|one transaction| UJD[(user_job_deliveries)]
     W2 -->|schedule row back to idle| NS
-    ED -->|claim, SKIP LOCKED, every 15-30 s| W3[W3 Send]
+    ED -->|claim, SKIP LOCKED, every 150 s| W3[W3 Send]
     UJD --> W3
     W3 -->|render by plan_code| Mail[Email provider]
     Mail -->|accepted| Sent[status sent]
@@ -143,16 +143,16 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    T[Every 15 to 30 s] --> Claim[claim up to 20 deliveries<br/>ready and next_attempt_at due<br/>status to sending, attempts + 1]
+    T[Every 150 s] --> Quota[daily cap: 300 minus sent in the last 24 h] --> Claim[claim up to min of 20 and the quota<br/>ready and next_attempt_at due<br/>status to sending, attempts + 1]
     Claim --> Load[load delivery, jobs by position, user]
     Load --> Pre{User unsubscribed or inactive,<br/>or email older than 3 h?}
     Pre -->|yes| FailRel[status failed with reason,<br/>release jobs]
-    Pre -->|no| Render[render template by plan_code,<br/>add unsubscribe link and<br/>List-Unsubscribe header]
-    Render --> Send[IEmailSender.SendAsync<br/>idempotency key = delivery id]
+    Pre -->|no| Render[render template by plan_code,<br/>build Message-ID from the delivery identity]
+    Render --> Send[IEmailSender.SendAsync<br/>Brevo SMTP via MailKit]
     Send --> R{Result}
     R -->|accepted| Sent[status sent<br/>provider_message_id, sent_at]
-    R -->|transient: timeout, 429, 5xx| Tr{attempts < 3?}
-    Tr -->|yes| Ready[status ready,<br/>next_attempt_at = now + 1, 5 or 15 min,<br/>error saved]
+    R -->|transient: connection, timeout, login, 4xx| Tr{attempts < 5?}
+    Tr -->|yes| Ready[status ready,<br/>next_attempt_at = now + 1, 5, 15, 30 or 60 min,<br/>error saved]
     Tr -->|no| FailRel2[status failed, release jobs, alert admin]
     R -->|permanent: invalid address| FailRel2
     Sent -.->|webhook later| BC[bounced or complained]
@@ -298,8 +298,8 @@ sequenceDiagram
 | Recovery D to F | same file, documented in its comments | planned |
 | Fetch (W1) | `JobAlert.Workers/Fetch/FetchWorker.cs` | stub with documented steps |
 | Prepare (W2) | `JobAlert.Workers/Prepare/PrepareWorker.cs` | stub with documented steps |
-| Send (W3) | `JobAlert.Workers/Send/SendWorker.cs` | stub with documented steps |
+| Send (W3) | `JobAlert.Workers/Send/SendWorker.cs` and `SendProcessor.cs` | done; real Brevo smoke test pending |
 | Tables, constraints, indexes | `JobAlert.Infrastructure/Persistence/Configurations/*.cs` and `Migrations/` | done |
 | Greenhouse client, `IJobSource` | not created | planned |
-| `IEmailSender` and provider | not created | planned |
+| `IEmailSender` and Brevo SMTP sender | `JobAlert.Core/Email/`, `JobAlert.Infrastructure/Email/SmtpEmailSender.cs` | done |
 | Auth, onboarding, admin, webhooks | `JobAlert.Api` | planned |

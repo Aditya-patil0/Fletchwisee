@@ -27,7 +27,7 @@ backend/
       Recovery/             W0 StartupRecoveryService
       Fetch/                W1 FetchWorker, FetchOptions
       Prepare/              W2 PrepareWorker, PrepareOptions
-      Send/                 W3 SendWorker, SendOptions
+      Send/                 W3 SendWorker, SendProcessor, SendOptions, email templates
   tests/
     JobAlert.Core.Tests     xUnit placeholder test
     JobAlert.Api.Tests      xUnit test calling /health via WebApplicationFactory
@@ -66,7 +66,7 @@ Greenhouse -> W1 fetch -> jobs, job_roles, fetch_runs, companies
                        -> notification_schedule (pending, at the user's time)   QUEUE 1
               W2 prepare (claims with SKIP LOCKED, every 1 min)
                        -> email_deliveries (ready) + user_job_deliveries         QUEUE 2 (outbox)
-              W3 send (claims with SKIP LOCKED, every 15-30 s)
+              W3 send (claims with SKIP LOCKED, every 150 s)
                        -> email provider -> sent / retry / failed
 W0 startup recovery runs once, first: migrations, then repairs stuck rows in both queues
 ```
@@ -76,7 +76,7 @@ W0 startup recovery runs once, first: migrations, then repairs stuck rows in bot
 | W0 | `StartupRecoveryService` | once at start | migrate, repair stuck rows | migrations and A to C done, D to F planned |
 | W1 | `FetchWorker` | checks every minute, fetches at 3 slot times | jobs in, role matches stored, slots planned | stub |
 | W2 | `PrepareWorker` | every 1 minute | match jobs to each due user, create the email record | stub |
-| W3 | `SendWorker` | every 15 to 30 seconds | send, retry, record the result | stub |
+| W3 | `SendWorker` | every 150 seconds | send via Brevo SMTP, retry, record the result | done, smoke test pending |
 
 The detailed steps of each worker are in the XML comments on its class. Settings are in the `Fetch`, `Prepare`, `Send` and `Recovery` sections of `appsettings.json`.
 

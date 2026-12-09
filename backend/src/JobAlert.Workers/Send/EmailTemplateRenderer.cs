@@ -60,10 +60,6 @@ public sealed partial class EmailTemplateRenderer : IEmailTemplateRenderer
             ["MoreCount"] = more.ToString(),
             ["CompanyCount"] = model.Jobs.Select(j => j.CompanyName).Distinct(StringComparer.OrdinalIgnoreCase).Count().ToString(),
             ["JobsHtml"] = rows,
-            ["UnsubscribeUrl"] = Enc(SafeUrl(model.UnsubscribeUrl)),
-            ["PreferencesUrl"] = Enc(SafeUrl(model.PreferencesUrl)),
-            ["UpgradeUrl"] = Enc(SafeUrl(model.UpgradeUrl)),
-            ["OnDemandUrl"] = Enc(SafeUrl(model.OnDemandUrl)),
         };
 
         var html = Fill(template, values);
@@ -116,9 +112,8 @@ public sealed partial class EmailTemplateRenderer : IEmailTemplateRenderer
             sb.AppendLine(SafeUrl(j.Url)).AppendLine();
         }
         if (m.PlanCode.Equals("free", StringComparison.OrdinalIgnoreCase) && more > 0)
-            sb.AppendLine($"+{more} more matching jobs. See them all: {SafeUrl(m.UpgradeUrl)}").AppendLine();
-        sb.AppendLine($"Change preferences: {SafeUrl(m.PreferencesUrl)}");
-        sb.AppendLine($"Unsubscribe: {SafeUrl(m.UnsubscribeUrl)}");
+            sb.AppendLine($"+{more} more matching jobs. Upgrade to see them all.").AppendLine();
+        sb.AppendLine("This is an automated email from Fletchwise. Please do not reply to this message.");
         return sb.ToString();
     }
 

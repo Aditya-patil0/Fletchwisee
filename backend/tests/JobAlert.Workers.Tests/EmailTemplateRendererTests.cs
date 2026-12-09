@@ -14,8 +14,7 @@ public class EmailTemplateRendererTests
         new($"Company{i}", title, "Pune", "hybrid", Now.AddHours(-3), $"https://example.com/jobs/{i}");
 
     private static EmailTemplateModel Model(string plan, int shown, int total, string? name = "Sanket Sawant") =>
-        new(plan, name, "morning", total, Enumerable.Range(1, shown).Select(i => Job(i)).ToList(),
-            "https://app.test/u/abc", "https://app.test/prefs", "https://app.test/upgrade", "https://app.test/now");
+        new(plan, name, "morning", total, Enumerable.Range(1, shown).Select(i => Job(i)).ToList());
 
     [Theory]
     [InlineData("free", 4, 23)]
@@ -25,8 +24,8 @@ public class EmailTemplateRendererTests
     {
         var mail = Renderer().Render(Model(plan, shown, total));
         Assert.DoesNotContain("{{", mail.HtmlBody);
-        Assert.Contains("https://app.test/u/abc", mail.HtmlBody);
-        Assert.Contains("Unsubscribe", mail.TextBody);
+        Assert.Contains("automated email from Fletchwise. Please do not reply", mail.HtmlBody);
+        Assert.Contains("automated email from Fletchwise. Please do not reply", mail.TextBody);
         Assert.Contains("Hi Sanket", mail.HtmlBody);
     }
 
@@ -35,7 +34,6 @@ public class EmailTemplateRendererTests
     {
         var mail = Renderer().Render(Model("free", 4, 23));
         Assert.Contains("+19 more", mail.HtmlBody);
-        Assert.Contains("https://app.test/upgrade", mail.HtmlBody);
         Assert.Contains("+19 more", mail.TextBody);
     }
 
@@ -44,15 +42,20 @@ public class EmailTemplateRendererTests
     {
         var mail = Renderer().Render(Model("free", 3, 3));
         Assert.DoesNotContain("more</div>", mail.HtmlBody);
-        Assert.DoesNotContain("https://app.test/upgrade", mail.HtmlBody);
         Assert.DoesNotContain("UPGRADE_", mail.HtmlBody);
     }
 
     [Fact]
-    public void Pro_has_no_upgrade_block_and_premium_has_on_demand()
+    public void No_plan_contains_unsubscribe_or_account_links_yet()
     {
-        Assert.DoesNotContain("https://app.test/upgrade", Renderer().Render(Model("pro", 6, 6)).HtmlBody);
-        Assert.Contains("https://app.test/now", Renderer().Render(Model("premium", 6, 6)).HtmlBody);
+        foreach (var plan in new[] { "free", "pro", "premium" })
+        {
+            var html = Renderer().Render(Model(plan, 3, 9)).HtmlBody;
+            Assert.DoesNotContain("Unsubscribe", html);
+            Assert.DoesNotContain("{{", html);
+            // the only links are the job links
+            Assert.Equal(3, System.Text.RegularExpressions.Regex.Matches(html, "href=").Count);
+        }
     }
 
     [Fact]
