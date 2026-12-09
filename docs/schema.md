@@ -2,6 +2,8 @@
 
 PostgreSQL 16, accessed only through EF Core (Npgsql). 17 tables, created by 5 migrations. This is the v2 schema for the 3-worker flow.
 
+Flow diagrams are in [flows.md](flows.md).
+
 Source of truth in code: entities in `backend/src/JobAlert.Core/Entities/`, mapping in `backend/src/JobAlert.Infrastructure/Persistence/Configurations/`.
 
 ## Conventions
@@ -262,6 +264,38 @@ id uuid PK; subscription_id (FK subscriptions, SET NULL); user_id (FK users, CAS
 ## 17. audit_log
 
 id bigint PK; actor_user_id (FK users, SET NULL); action varchar(100), for example `company.update`; entity_type varchar(50); entity_id varchar(64); before_json, after_json jsonb; created_at. Index `(entity_type, entity_id, created_at DESC)`.
+
+## Seed data (InitCore migration)
+
+`plans` and `company_types` are listed in their sections above. `roles` is seeded with a starter list. The title keywords are a product decision and should be reviewed; they are matched as phrases against `jobs.title_tsv` with `phraseto_tsquery('english', keyword)`. Seed timestamps are fixed (2026-01-01 UTC) so the rows are stable across migrations.
+
+| id | Name | Slug | Sort | Title keywords |
+|----|------|------|------|----------------|
+| 1 | Backend Engineer | backend-engineer | 10 | backend, back end, back-end, server side, .net developer, java developer |
+| 2 | Frontend Engineer | frontend-engineer | 20 | frontend, front end, front-end, react developer, ui engineer |
+| 3 | Full Stack Engineer | full-stack-engineer | 30 | full stack, fullstack, full-stack |
+| 4 | Mobile Engineer | mobile-engineer | 40 | android, ios, mobile engineer, mobile developer |
+| 5 | Data Engineer | data-engineer | 50 | data engineer, etl developer, data platform |
+| 6 | Data Scientist | data-scientist | 60 | data scientist, machine learning, ml engineer |
+| 7 | DevOps Engineer | devops-engineer | 70 | devops, sre, site reliability, platform engineer, cloud engineer |
+| 8 | QA Engineer | qa-engineer | 80 | qa engineer, test engineer, sdet, quality engineer, automation engineer |
+
+Companies are not seeded; admins add them from the UI.
+
+## Foreign key delete behaviour
+
+| Child | Parent | On delete |
+|-------|--------|-----------|
+| user_preferences, user_roles, user_company_types, notification_schedule, email_deliveries, user_job_deliveries, subscriptions, payments | users | CASCADE |
+| user_roles | roles | RESTRICT |
+| job_roles | roles | CASCADE |
+| job_roles, user_job_deliveries | jobs | CASCADE |
+| jobs | companies | CASCADE |
+| user_job_deliveries | email_deliveries | CASCADE |
+| email_deliveries.schedule_id | notification_schedule | SET NULL |
+| companies.created_by, audit_log.actor_user_id | users | SET NULL |
+| payments.subscription_id | subscriptions | SET NULL |
+| companies.company_type_id, users.plan_id, subscriptions.plan_id, user_company_types.company_type_id | lookups | RESTRICT (no cascade) |
 
 ## Status state machines
 

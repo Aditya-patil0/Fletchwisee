@@ -33,7 +33,7 @@ backend/
     JobAlert.Api.Tests      xUnit test calling /health via WebApplicationFactory
 frontend/                   Vite React-TS app, Dockerfile, nginx.conf
   src/{api,auth,pages,components,test}
-docs/                       design documents: backend-architecture.md, schema.md, workers.md
+docs/                       design documents: backend-architecture.md, schema.md, workers.md, flows.md
 .claude/CLAUDE.md           briefing for Claude Code, links to the docs above
 docker-compose.yml          frontend + backend + db
 .env.example                every environment variable with dummy values

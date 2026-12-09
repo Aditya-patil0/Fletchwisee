@@ -9,6 +9,7 @@ Stack: React + TypeScript (Vite, nginx) frontend; ASP.NET Core (.NET 8) modular 
 - @../docs/backend-architecture.md : projects, rules, migrations, configuration
 - @../docs/schema.md : all 17 tables, constraints, indexes, migrations, status flows
 - @../docs/workers.md : W0 to W3 behaviour, claim SQL, failure handling, tests, build order
+- @../docs/flows.md : end-to-end flows, Mermaid diagrams, state machines, crash recovery map, planned user flows
 
 Keep these in step with the code. If you change a table, a migration, a worker's behaviour or a config key, update the matching doc in the same change.
 
