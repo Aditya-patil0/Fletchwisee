@@ -188,6 +188,16 @@ The bounce and complaint webhook is an API endpoint, not a worker. It sets `emai
 
 **Duplicate safety.** If the app crashes after the provider accepted the email but before step 5a, the retry could send twice. A duplicate is the lesser evil, and the provider idempotency key reduces it further.
 
+## Email templates (W3 step 3)
+
+`IEmailTemplateRenderer` (Core) with `EmailTemplateRenderer` (Workers/Send) fills one of `free.html`, `pro.html`, `premium.html` (embedded resources in `Send/Templates/`). Each job is rendered with `job-row.html` and injected as `{{JobsHtml}}`. Plain `{{Token}}` replacement, single pass, all values HTML-encoded, only http(s) links kept. A plain-text body is produced too. An unknown `plan_code` throws `ArgumentException` (treat as a permanent failure). The free template hides the "+N more" block when `total_matches` equals the jobs shown. Colours: background gradient #1a0b24 to #24102e.
+
+| Plan | Content |
+|------|---------|
+| free | Jobs shown (4), "+N more" and upgrade button |
+| pro | Full list, preferences note |
+| premium | Stats (jobs, companies), full list, on-demand button |
+
 ## Cross-cutting rules
 
 | Topic | Decision |

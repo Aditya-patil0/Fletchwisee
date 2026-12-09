@@ -24,6 +24,7 @@ backend/
   tests/
     JobAlert.Core.Tests            xUnit (placeholder)
     JobAlert.Api.Tests             xUnit, /health through WebApplicationFactory<Program>
+    JobAlert.Workers.Tests         xUnit, email template renderer
 ```
 
 Project references: `Api -> Core, Infrastructure, Workers`; `Infrastructure -> Core`; `Workers -> Core, Infrastructure`. Core references nothing.
@@ -73,6 +74,7 @@ dotnet ef migrations has-pending-model-changes --project src/JobAlert.Infrastruc
 | Name | Project | Purpose |
 |------|---------|---------|
 | `IJobSource` | Core | `GetJobsAsync(company)`. Greenhouse implementation in Infrastructure; faked in tests |
+| `IEmailTemplateRenderer` | Core | **Done.** Renders html and text bodies by plan. Implementation `EmailTemplateRenderer` in Workers/Send, templates embedded from `Send/Templates/*.html` |
 | `IEmailSender` | Core | Send one email with an idempotency key. SES or Resend implementation in Infrastructure; a fake for tests |
 
 ## Endpoints

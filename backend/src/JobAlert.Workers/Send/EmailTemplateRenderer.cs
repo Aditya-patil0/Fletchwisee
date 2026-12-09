@@ -1,0 +1,147 @@
+using System.Net;
+using System.Reflection;
+using System.Text;
+using System.Text.RegularExpressions;
+using JobAlert.Core.Email;
+
+namespace JobAlert.Workers.Send;
+
+/// <summary>
+/// Fills the embedded HTML templates (Send/Templates) with values. Plain {{Token}} replacement, no template engine.
+/// Every value is HTML-encoded, and replacement is single-pass so a value containing "{{x}}" is never expanded.
+/// </summary>
+public sealed partial class EmailTemplateRenderer : IEmailTemplateRenderer
+{
+    private static readonly string[] Plans = ["free", "pro", "premium"];
+
+    private readonly Dictionary<string, string> _templates;
+    private readonly string _jobRow;
+    private readonly TimeProvider _time;
+
+    public EmailTemplateRenderer(TimeProvider time)
+    {
+        _time = time;
+        _jobRow = Load("job-row");
+        _templates = Plans.ToDictionary(p => p, Load);
+    }
+
+    public RenderedEmail Render(EmailTemplateModel model)
+    {
+        var plan = model.PlanCode.ToLowerInvariant();
+        if (!_templates.TryGetValue(plan, out var template))
+            throw new ArgumentException($"Unknown plan code '{model.PlanCode}'.", nameof(model));
+
+        var now = _time.GetUtcNow();
+        var shown = model.Jobs.Count;
+        var more = Math.Max(0, model.TotalMatches - shown);
+        var firstName = FirstNameOf(model.FullName);
+
+        var rows = string.Concat(model.Jobs.Select(j => Fill(_jobRow, new Dictionary<string, string>
+        {
+            ["CompanyName"] = Enc(j.CompanyName),
+            ["JobTitle"] = Enc(j.Title),
+            ["Meta"] = Enc(MetaOf(j, now)),
+            ["JobUrl"] = Enc(SafeUrl(j.Url)),
+        })));
+
+        if (plan == "free" && more == 0)
+            template = UpgradeBlock().Replace(template, string.Empty);
+
+        var values = new Dictionary<string, string>
+        {
+            ["Subject"] = Enc(SubjectOf(shown, model.SlotType)),
+            ["Preheader"] = Enc(plan == "free" && more > 0
+                ? $"Top {shown} of {model.TotalMatches} matches for you"
+                : $"{shown} new {(shown == 1 ? "job matches" : "jobs match")} your roles"),
+            ["FirstName"] = Enc(firstName),
+            ["SlotLabel"] = Enc(model.SlotType),
+            ["JobCount"] = shown.ToString(),
+            ["TotalMatches"] = model.TotalMatches.ToString(),
+            ["MoreCount"] = more.ToString(),
+            ["CompanyCount"] = model.Jobs.Select(j => j.CompanyName).Distinct(StringComparer.OrdinalIgnoreCase).Count().ToString(),
+            ["JobsHtml"] = rows,
+            ["UnsubscribeUrl"] = Enc(SafeUrl(model.UnsubscribeUrl)),
+            ["PreferencesUrl"] = Enc(SafeUrl(model.PreferencesUrl)),
+            ["UpgradeUrl"] = Enc(SafeUrl(model.UpgradeUrl)),
+            ["OnDemandUrl"] = Enc(SafeUrl(model.OnDemandUrl)),
+        };
+
+        var html = Fill(template, values);
+        var subject = SubjectOf(shown, model.SlotType);
+        return new RenderedEmail(subject, html, TextBody(model, firstName, now, more));
+    }
+
+    private static string SubjectOf(int shown, string slot) =>
+        $"{shown} new {(shown == 1 ? "job" : "jobs")} for your {slot} alert";
+
+    private static string FirstNameOf(string? fullName)
+    {
+        var first = fullName?.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault();
+        return string.IsNullOrEmpty(first) ? "there" : first;
+    }
+
+    private static string MetaOf(EmailJobItem j, DateTimeOffset now)
+    {
+        var parts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(j.Location)) parts.Add(j.Location.Trim());
+        var mode = j.WorkMode switch { "remote" => "Remote", "hybrid" => "Hybrid", "onsite" => "On-site", _ => null };
+        if (mode is not null) parts.Add(mode);
+        if (j.PostedAt is { } posted) parts.Add(Ago(now - posted));
+        return string.Join(" · ", parts);
+    }
+
+    private static string Ago(TimeSpan age)
+    {
+        if (age < TimeSpan.FromHours(1)) return "just now";
+        if (age < TimeSpan.FromHours(24)) return $"{(int)age.TotalHours}h ago";
+        var days = (int)age.TotalDays;
+        return days == 1 ? "yesterday" : $"{days} days ago";
+    }
+
+    /// <summary>Only http(s) links are allowed in href attributes. Anything else becomes "#".</summary>
+    private static string SafeUrl(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var u) && (u.Scheme == Uri.UriSchemeHttps || u.Scheme == Uri.UriSchemeHttp)
+            ? u.AbsoluteUri
+            : "#";
+
+    private static string TextBody(EmailTemplateModel m, string firstName, DateTimeOffset now, int more)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine($"Hi {firstName}, your {m.SlotType} jobs are here.").AppendLine();
+        foreach (var j in m.Jobs)
+        {
+            sb.AppendLine($"{j.Title} at {j.CompanyName}");
+            var meta = MetaOf(j, now);
+            if (meta.Length > 0) sb.AppendLine(meta);
+            sb.AppendLine(SafeUrl(j.Url)).AppendLine();
+        }
+        if (m.PlanCode.Equals("free", StringComparison.OrdinalIgnoreCase) && more > 0)
+            sb.AppendLine($"+{more} more matching jobs. See them all: {SafeUrl(m.UpgradeUrl)}").AppendLine();
+        sb.AppendLine($"Change preferences: {SafeUrl(m.PreferencesUrl)}");
+        sb.AppendLine($"Unsubscribe: {SafeUrl(m.UnsubscribeUrl)}");
+        return sb.ToString();
+    }
+
+    private static string Enc(string s) => WebUtility.HtmlEncode(s);
+
+    private static string Fill(string template, IReadOnlyDictionary<string, string> values) =>
+        Token().Replace(template, m => values.TryGetValue(m.Groups[1].Value, out var v)
+            ? v
+            : throw new InvalidOperationException($"Template placeholder '{m.Value}' has no value."));
+
+    private static string Load(string name)
+    {
+        var asm = typeof(EmailTemplateRenderer).Assembly;
+        var resource = $"JobAlert.Workers.Send.Templates.{name}.html";
+        using var stream = asm.GetManifestResourceStream(resource)
+            ?? throw new InvalidOperationException($"Embedded template '{resource}' not found.");
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        return reader.ReadToEnd();
+    }
+
+    [GeneratedRegex(@"\{\{(\w+)\}\}")]
+    private static partial Regex Token();
+
+    [GeneratedRegex(@"<!--UPGRADE_START-->.*?<!--UPGRADE_END-->", RegexOptions.Singleline)]
+    private static partial Regex UpgradeBlock();
+}

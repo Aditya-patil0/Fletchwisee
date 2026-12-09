@@ -1,4 +1,4 @@
-# Fletchwise (Job Alert App)
+# Fletchwise (job alert app)
 
 Users sign in with Google, save job preferences, and get emails of fresh job openings at the times they choose. Jobs come from the public Greenhouse Job Board API for a company list that admins maintain.
 

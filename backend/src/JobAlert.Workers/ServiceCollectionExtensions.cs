@@ -1,3 +1,4 @@
+using JobAlert.Core.Email;
 using JobAlert.Workers.Fetch;
 using JobAlert.Workers.Prepare;
 using JobAlert.Workers.Recovery;
@@ -22,6 +23,9 @@ public static class ServiceCollectionExtensions
         services.Configure<FetchOptions>(configuration.GetSection(FetchOptions.SectionName));
         services.Configure<PrepareOptions>(configuration.GetSection(PrepareOptions.SectionName));
         services.Configure<SendOptions>(configuration.GetSection(SendOptions.SectionName));
+
+        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<IEmailTemplateRenderer, EmailTemplateRenderer>();
 
         services.AddHostedService<StartupRecoveryService>();
         services.AddHostedService<FetchWorker>();
