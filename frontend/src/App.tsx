@@ -1,10 +1,211 @@
-function App() {
-  return (
-    <main>
-      <h1>Fletchwise</h1>
-      <p>Placeholder page. Features will be added here.</p>
-    </main>
-  )
+import React, { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion, MotionConfig } from 'motion/react';
+import { CheckCircle2, X } from 'lucide-react';
+import {
+  ClockFeatureIcon,
+  FletchwiseLogoIcon,
+  MailAlertFeatureIcon,
+  SparkleIcon,
+  TargetFeatureIcon,
+} from './components/Icons';
+import { LeftPanelRings, RightCanvasRings } from './components/BackgroundRings';
+import { LegalModal, type LegalModalType } from './components/LegalModal';
+import { AuthFlowCard, type AuthenticatedPayload } from './components/AuthFlowCard';
+
+interface FeatureItem {
+  id: string;
+  title: string;
+  description: string;
+  icon: React.ReactNode;
 }
 
-export default App
+const FEATURES: FeatureItem[] = [
+  {
+    id: 'fresh-jobs',
+    title: 'Fresh jobs 3x a day',
+    description: 'Newly opened roles delivered on time',
+    icon: <ClockFeatureIcon />,
+  },
+  {
+    id: 'matching',
+    title: 'Only roles you care about',
+    description: 'Hyper-filtered matching to your profile',
+    icon: <TargetFeatureIcon />,
+  },
+  {
+    id: 'alerts',
+    title: 'Email & WhatsApp alerts',
+    description: 'Instant pings when a role matches you',
+    icon: <MailAlertFeatureIcon />,
+  },
+];
+
+export default function App() {
+  const [notice, setNotice] = useState<string | null>(null);
+  const [legalModal, setLegalModal] = useState<LegalModalType>(null);
+  const dismissRef = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (dismissRef.current) window.clearTimeout(dismissRef.current);
+    },
+    []
+  );
+
+  const showNotification = (message: string) => {
+    if (dismissRef.current) window.clearTimeout(dismissRef.current);
+    setNotice(message);
+    dismissRef.current = window.setTimeout(() => {
+      setNotice(null);
+    }, 4500);
+  };
+
+  // The onboarding screens arrive in the next PR; until then just confirm the sign-in.
+  const handleAuthenticated = (user: AuthenticatedPayload) => {
+    showNotification(`Signed in as ${user.email}`);
+  };
+
+  return (
+    <MotionConfig reducedMotion="user">
+      <div className="min-h-screen w-full flex flex-col lg:flex-row bg-[#140B21] text-white overflow-x-hidden">
+        {/* Persistent Left Sidebar Panel */}
+        <aside className="relative flex w-full shrink-0 flex-col justify-between overflow-hidden fletchwise-left-bg border-b border-white/[0.08] px-5 py-4 sm:px-8 sm:py-6 lg:min-h-screen lg:w-[27.4%] lg:min-w-[332px] lg:max-w-[420px] lg:border-r lg:border-b-0 lg:px-8 lg:py-7">
+          <LeftPanelRings />
+
+          {/* Persistent Brand Header */}
+          <header className="relative z-10 flex items-center gap-2.5">
+            <a
+              href="#top"
+              onClick={(e) => e.preventDefault()}
+              className="group inline-flex items-center gap-2.5 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8565FF]"
+            >
+              <span className="inline-flex items-center justify-center drop-shadow-[0_0_12px_rgba(124,92,255,0.6)] transition-transform duration-150 group-hover:scale-105">
+                <FletchwiseLogoIcon className="h-[28px] w-[28px] sm:h-[30px] sm:w-[30px]" />
+              </span>
+              <span className="text-[19px] sm:text-[21px] font-bold tracking-[-0.02em] text-white whitespace-nowrap">
+                Fletchwise
+              </span>
+            </a>
+          </header>
+
+          <div className="relative z-10 flex flex-1 flex-col">
+            <motion.div
+              key="sidebar-auth"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ duration: 0.16 }}
+              className="flex flex-1 flex-col justify-between"
+            >
+              <div className="my-auto py-8 lg:py-8">
+                <h1 className="text-[30px] sm:text-[36px] xl:text-[38px] font-extrabold leading-[1.12] tracking-[-0.03em] text-white">
+                  <span className="block">Your next role,</span>
+                  <span className="block text-[#8466FF]">delivered.</span>
+                </h1>
+
+                <div className="mt-4 sm:mt-5">
+                  <span className="inline-flex items-center gap-1.5 rounded-[7px] border border-[#7D431E]/65 bg-[#2A1811]/90 px-2.5 py-[5px] text-[12px] font-semibold tracking-[0.005em] text-[#F18339] select-none">
+                    <span className="opacity-85">[</span>
+                    <SparkleIcon className="h-[11px] w-[11px] text-[#F5853B]" />
+                    <span>Fresh today</span>
+                    <span className="opacity-85">]</span>
+                  </span>
+                </div>
+
+                <ul className="mt-7 sm:mt-9 space-y-5 sm:space-y-6">
+                  {FEATURES.map((feature) => (
+                    <li
+                      key={feature.id}
+                      className="group -mx-2 flex items-start gap-3.5 rounded-xl px-2 py-1 transition-colors duration-150 hover:bg-white/[0.03]"
+                    >
+                      <div className="mt-0.5 shrink-0 transition-transform duration-150 group-hover:scale-105">
+                        {feature.icon}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-[14.5px] font-semibold leading-[1.35] text-[#F5F3FA]">
+                          {feature.title}
+                        </p>
+                        <p className="mt-0.5 text-[12.5px] font-normal leading-[1.4] text-[#837A97]">
+                          {feature.description}
+                        </p>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <footer className="border-t border-white/[0.08] pt-4 text-[12px] text-[#6B6380]">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span>© 2026 Fletchwise</span>
+                  <span aria-hidden="true" className="opacity-60">
+                    ·
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setLegalModal('terms')}
+                    className="cursor-pointer transition-colors duration-150 hover:text-[#B9B0CE] focus-visible:outline-none focus-visible:text-white focus-visible:underline"
+                  >
+                    Terms
+                  </button>
+                  <span aria-hidden="true" className="opacity-60">
+                    ·
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setLegalModal('privacy')}
+                    className="cursor-pointer transition-colors duration-150 hover:text-[#B9B0CE] focus-visible:outline-none focus-visible:text-white focus-visible:underline"
+                  >
+                    Privacy
+                  </button>
+                </div>
+              </footer>
+            </motion.div>
+          </div>
+        </aside>
+
+        {/* Right Animated Canvas */}
+        <main className="relative flex flex-1 flex-col items-center justify-center overflow-hidden fletchwise-right-bg px-4 py-8 sm:px-8 sm:py-10 lg:px-12">
+          <RightCanvasRings />
+
+          <div className="relative z-30 flex w-full justify-center">
+            <motion.div
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+              className="flex w-full justify-center"
+            >
+              <AuthFlowCard onNotify={showNotification} onAuthenticated={handleAuthenticated} />
+            </motion.div>
+          </div>
+
+          {/* Non-intrusive toast feedback */}
+          <AnimatePresence>
+            {notice && (
+              <motion.div
+                initial={{ opacity: 0, y: 12, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 8, scale: 0.98 }}
+                transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+                role="status"
+                aria-live="polite"
+                className="fixed bottom-4 right-4 left-4 z-40 flex items-center gap-2.5 rounded-xl border border-white/12 bg-[#1D1230]/95 px-4 py-3 text-[13px] text-[#EAE5F5] shadow-2xl backdrop-blur-md sm:bottom-5 sm:right-5 sm:left-auto sm:max-w-sm"
+              >
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-[#8B6BFF]" aria-hidden="true" />
+                <span className="flex-1 leading-snug">{notice}</span>
+                <button
+                  type="button"
+                  onClick={() => setNotice(null)}
+                  aria-label="Dismiss notification"
+                  className="ml-1 flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-[#9D95B3] transition-colors hover:bg-white/10 hover:text-white"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </main>
+
+        <LegalModal type={legalModal} onClose={() => setLegalModal(null)} />
+      </div>
+    </MotionConfig>
+  );
+}

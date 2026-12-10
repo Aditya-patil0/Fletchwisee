@@ -1,10 +1,65 @@
-import { render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { fireEvent, render, screen } from '@testing-library/react'
+import { beforeEach, describe, expect, it } from 'vitest'
 import App from './App'
 
+function enterEmail(email: string) {
+  fireEvent.change(screen.getByLabelText('Email address'), { target: { value: email } })
+  fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+}
+
 describe('App', () => {
-  it('renders the placeholder heading', () => {
+  beforeEach(() => {
+    window.localStorage.clear()
+    window.history.replaceState(null, '', '/')
+  })
+
+  it('opens on the sign-in screen', () => {
     render(<App />)
-    expect(screen.getByRole('heading', { name: /fletchwise/i })).toBeInTheDocument()
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
+    expect(screen.getByRole('heading', { name: 'Welcome' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Continue with Google' })).toBeEnabled()
+  })
+
+  it('asks for an email when the field is empty', () => {
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter your email address to continue.')
+  })
+
+  it('rejects an invalid email', () => {
+    render(<App />)
+    enterEmail('not-an-email')
+    expect(screen.getByRole('alert')).toHaveTextContent('Please enter a valid email address.')
+  })
+
+  it('moves to the password step after a valid email', async () => {
+    render(<App />)
+    enterEmail('user@example.com')
+    expect(await screen.findByRole('heading', { name: 'Enter password' })).toBeInTheDocument()
+    expect(screen.getByText('user@example.com')).toBeInTheDocument()
+  })
+
+  it('signs in with email and password', async () => {
+    render(<App />)
+    enterEmail('user@example.com')
+    const password = await screen.findByLabelText('Password')
+    fireEvent.change(password, { target: { value: 'test-password' } })
+    fireEvent.submit(password.closest('form')!)
+    expect(await screen.findByText('Signed in as user@example.com')).toBeInTheDocument()
+  })
+
+  it('rejects a password that is too short', async () => {
+    render(<App />)
+    enterEmail('user@example.com')
+    const password = await screen.findByLabelText('Password')
+    fireEvent.change(password, { target: { value: '123' } })
+    fireEvent.submit(password.closest('form')!)
+    expect(screen.getByRole('alert')).toHaveTextContent('at least 6 characters')
+  })
+
+  it('opens the terms dialog', async () => {
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Terms' }))
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
   })
 })

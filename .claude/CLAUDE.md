@@ -45,7 +45,8 @@ docs/                               design docs
 - Done: schema (17 tables, 5 migrations: InitCore, JobsAndCompanies, Notifications, BillingAndAudit, WorkerOutbox); recovery migrations plus statements A to C; `/health`.
 - Done: `SendWorker` and `SendProcessor` (W3), `IEmailSender` with the Brevo SMTP sender (MailKit), the three HTML email templates and renderer, `GET /api/admin/settings` (read-only, unmasked, no auth).
 - Stubs with documented behaviour only: `FetchWorker`, `PrepareWorker`. Recovery D to F are documented, not written.
-- Not started: `IJobSource`, Greenhouse client, auth, admin and webhook endpoints, frontend screens.
+- Frontend: sign-in screen only, on mock auth (`src/lib/accounts.ts` keeps accounts in localStorage). Not connected to the API.
+- Not started: `IJobSource`, Greenhouse client, real auth, admin and webhook endpoints, the other frontend screens.
 
 ## Commands
 
