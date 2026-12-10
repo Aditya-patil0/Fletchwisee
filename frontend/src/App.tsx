@@ -11,6 +11,9 @@ import {
 import { LeftPanelRings, RightCanvasRings } from './components/BackgroundRings';
 import { LegalModal, type LegalModalType } from './components/LegalModal';
 import { AuthFlowCard, type AuthenticatedPayload } from './components/AuthFlowCard';
+import { OnboardingSidebar } from './components/OnboardingSidebar';
+import { PersonalDetailsCard, type UserProfileData } from './components/PersonalDetailsCard';
+import { loadOnboarding, saveOnboarding } from './lib/onboarding';
 
 interface FeatureItem {
   id: string;
@@ -40,7 +43,21 @@ const FEATURES: FeatureItem[] = [
   },
 ];
 
+const EMPTY_PROFILE: UserProfileData = {
+  fullName: '',
+  email: '',
+  authProvider: 'google',
+  countryIso: 'IN',
+  phoneNumber: '',
+  city: '',
+  isWhatsApp: true,
+  linkedinUrl: '',
+  photoDataUrl: null,
+};
+
 export default function App() {
+  const [stage, setStage] = useState<'auth' | 'onboarding'>('auth');
+  const [profile, setProfile] = useState<UserProfileData>(EMPTY_PROFILE);
   const [notice, setNotice] = useState<string | null>(null);
   const [legalModal, setLegalModal] = useState<LegalModalType>(null);
   const dismissRef = useRef<number | null>(null);
@@ -60,10 +77,35 @@ export default function App() {
     }, 4500);
   };
 
-  // The onboarding screens arrive in the next PR; until then just confirm the sign-in.
+  // Start onboarding, filling in anything this user saved earlier in this browser.
   const handleAuthenticated = (user: AuthenticatedPayload) => {
-    showNotification(`Signed in as ${user.email}`);
+    setProfile({
+      ...EMPTY_PROFILE,
+      fullName: user.name,
+      ...loadOnboarding(user.email)?.profile,
+      // The email and provider always come from the current sign-in, never from saved data.
+      email: user.email,
+      authProvider: user.method,
+    });
+    setStage('onboarding');
   };
+
+  // Job preferences arrive in the next PR; until then save the details and confirm.
+  const handlePersonalDetailsComplete = (completed: UserProfileData) => {
+    const saved = saveOnboarding(completed.email, { profile: completed });
+    showNotification(
+      saved
+        ? 'Personal details saved.'
+        : 'Could not save your details in this browser. Try a smaller photo.'
+    );
+  };
+
+  const handleSwitchAccount = () => {
+    setProfile(EMPTY_PROFILE);
+    setStage('auth');
+  };
+
+  const firstName = profile.fullName.trim().split(/\s+/)[0] || '';
 
   return (
     <MotionConfig reducedMotion="user">
@@ -89,76 +131,96 @@ export default function App() {
           </header>
 
           <div className="relative z-10 flex flex-1 flex-col">
-            <motion.div
-              key="sidebar-auth"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ duration: 0.16 }}
-              className="flex flex-1 flex-col justify-between"
-            >
-              <div className="my-auto py-8 lg:py-8">
-                <h1 className="text-[30px] sm:text-[36px] xl:text-[38px] font-extrabold leading-[1.12] tracking-[-0.03em] text-white">
-                  <span className="block">Your next role,</span>
-                  <span className="block text-[#8466FF]">delivered.</span>
-                </h1>
+            {stage === 'auth' ? (
+              <motion.div
+                key="sidebar-auth"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ duration: 0.16 }}
+                className="flex flex-1 flex-col justify-between"
+              >
+                <div className="my-auto py-8 lg:py-8">
+                  <h1 className="text-[30px] sm:text-[36px] xl:text-[38px] font-extrabold leading-[1.12] tracking-[-0.03em] text-white">
+                    <span className="block">Your next role,</span>
+                    <span className="block text-[#8466FF]">delivered.</span>
+                  </h1>
 
-                <div className="mt-4 sm:mt-5">
-                  <span className="inline-flex items-center gap-1.5 rounded-[7px] border border-[#7D431E]/65 bg-[#2A1811]/90 px-2.5 py-[5px] text-[12px] font-semibold tracking-[0.005em] text-[#F18339] select-none">
-                    <span className="opacity-85">[</span>
-                    <SparkleIcon className="h-[11px] w-[11px] text-[#F5853B]" />
-                    <span>Fresh today</span>
-                    <span className="opacity-85">]</span>
-                  </span>
+                  <div className="mt-4 sm:mt-5">
+                    <span className="inline-flex items-center gap-1.5 rounded-[7px] border border-[#7D431E]/65 bg-[#2A1811]/90 px-2.5 py-[5px] text-[12px] font-semibold tracking-[0.005em] text-[#F18339] select-none">
+                      <span className="opacity-85">[</span>
+                      <SparkleIcon className="h-[11px] w-[11px] text-[#F5853B]" />
+                      <span>Fresh today</span>
+                      <span className="opacity-85">]</span>
+                    </span>
+                  </div>
+
+                  <ul className="mt-7 sm:mt-9 space-y-5 sm:space-y-6">
+                    {FEATURES.map((feature) => (
+                      <li
+                        key={feature.id}
+                        className="group -mx-2 flex items-start gap-3.5 rounded-xl px-2 py-1 transition-colors duration-150 hover:bg-white/[0.03]"
+                      >
+                        <div className="mt-0.5 shrink-0 transition-transform duration-150 group-hover:scale-105">
+                          {feature.icon}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-[14.5px] font-semibold leading-[1.35] text-[#F5F3FA]">
+                            {feature.title}
+                          </p>
+                          <p className="mt-0.5 text-[12.5px] font-normal leading-[1.4] text-[#837A97]">
+                            {feature.description}
+                          </p>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
 
-                <ul className="mt-7 sm:mt-9 space-y-5 sm:space-y-6">
-                  {FEATURES.map((feature) => (
-                    <li
-                      key={feature.id}
-                      className="group -mx-2 flex items-start gap-3.5 rounded-xl px-2 py-1 transition-colors duration-150 hover:bg-white/[0.03]"
+                <footer className="border-t border-white/[0.08] pt-4 text-[12px] text-[#6B6380]">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span>© 2026 Fletchwise</span>
+                    <span aria-hidden="true" className="opacity-60">
+                      ·
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setLegalModal('terms')}
+                      className="cursor-pointer transition-colors duration-150 hover:text-[#B9B0CE] focus-visible:outline-none focus-visible:text-white focus-visible:underline"
                     >
-                      <div className="mt-0.5 shrink-0 transition-transform duration-150 group-hover:scale-105">
-                        {feature.icon}
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-[14.5px] font-semibold leading-[1.35] text-[#F5F3FA]">
-                          {feature.title}
-                        </p>
-                        <p className="mt-0.5 text-[12.5px] font-normal leading-[1.4] text-[#837A97]">
-                          {feature.description}
-                        </p>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              <footer className="border-t border-white/[0.08] pt-4 text-[12px] text-[#6B6380]">
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <span>© 2026 Fletchwise</span>
-                  <span aria-hidden="true" className="opacity-60">
-                    ·
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setLegalModal('terms')}
-                    className="cursor-pointer transition-colors duration-150 hover:text-[#B9B0CE] focus-visible:outline-none focus-visible:text-white focus-visible:underline"
-                  >
-                    Terms
-                  </button>
-                  <span aria-hidden="true" className="opacity-60">
-                    ·
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setLegalModal('privacy')}
-                    className="cursor-pointer transition-colors duration-150 hover:text-[#B9B0CE] focus-visible:outline-none focus-visible:text-white focus-visible:underline"
-                  >
-                    Privacy
-                  </button>
-                </div>
-              </footer>
-            </motion.div>
+                      Terms
+                    </button>
+                    <span aria-hidden="true" className="opacity-60">
+                      ·
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setLegalModal('privacy')}
+                      className="cursor-pointer transition-colors duration-150 hover:text-[#B9B0CE] focus-visible:outline-none focus-visible:text-white focus-visible:underline"
+                    >
+                      Privacy
+                    </button>
+                  </div>
+                </footer>
+              </motion.div>
+            ) : (
+              <motion.div
+                key="sidebar-onboarding"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ duration: 0.16 }}
+                className="flex flex-1 flex-col"
+              >
+                {/* Only step 0 is built; raise the two limits as later steps are added. */}
+                <OnboardingSidebar
+                  activeStepIndex={0}
+                  maxCompletedIndex={-1}
+                  maxImplementedIndex={0}
+                  firstName={firstName}
+                  onSelectStep={() => {}}
+                  onSignOut={handleSwitchAccount}
+                />
+              </motion.div>
+            )}
           </div>
         </aside>
 
@@ -167,14 +229,32 @@ export default function App() {
           <RightCanvasRings />
 
           <div className="relative z-30 flex w-full justify-center">
-            <motion.div
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-              className="flex w-full justify-center"
-            >
-              <AuthFlowCard onNotify={showNotification} onAuthenticated={handleAuthenticated} />
-            </motion.div>
+            {stage === 'auth' ? (
+              <motion.div
+                key="stage-auth"
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                className="flex w-full justify-center"
+              >
+                <AuthFlowCard onNotify={showNotification} onAuthenticated={handleAuthenticated} />
+              </motion.div>
+            ) : (
+              <motion.section
+                key="stage-onboarding"
+                aria-labelledby="personal-details-heading"
+                initial={{ opacity: 0, x: 12 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+                className="w-full max-w-[640px] rounded-[18px] bg-white px-5 py-6 shadow-[0_24px_60px_-14px_rgba(6,2,18,0.65)] sm:px-9 sm:py-8"
+              >
+                <PersonalDetailsCard
+                  profile={profile}
+                  onChange={setProfile}
+                  onComplete={handlePersonalDetailsComplete}
+                />
+              </motion.section>
+            )}
           </div>
 
           {/* Non-intrusive toast feedback */}
