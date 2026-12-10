@@ -44,6 +44,10 @@ function deriveNameFromEmail(rawEmail: string): string {
     .join(' ');
 }
 
+/**
+ * Sign-in, sign-up and password reset, shown one step at a time (see `AuthView`).
+ * All auth here is a MOCK: nothing is sent to the API, and the short timeouts only imitate a network call.
+ */
 export function AuthFlowCard({ onNotify, onAuthenticated }: AuthFlowCardProps) {
   const [view, setView] = useState<AuthView>('welcome');
   const [email, setEmail] = useState('');
@@ -90,6 +94,7 @@ export function AuthFlowCard({ onNotify, onAuthenticated }: AuthFlowCardProps) {
     navigateTo('password');
   };
 
+  // MOCK: an unknown email is registered with whatever password was typed.
   const handlePasswordSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (password.length < 6) {
@@ -128,6 +133,7 @@ export function AuthFlowCard({ onNotify, onAuthenticated }: AuthFlowCardProps) {
     }, 220);
   };
 
+  // MOCK: does not contact Google. Uses the typed email, or a sample user if there is none.
   const handleGoogleSignIn = () => {
     if (isGoogleLoading || isLoading) return;
     setError(null);
@@ -149,6 +155,7 @@ export function AuthFlowCard({ onNotify, onAuthenticated }: AuthFlowCardProps) {
     }, 360);
   };
 
+  // MOCK: saves the account in localStorage.
   const handleSignUpSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedEmail = email.trim();
@@ -210,6 +217,7 @@ export function AuthFlowCard({ onNotify, onAuthenticated }: AuthFlowCardProps) {
     setEmail(trimmed);
     setError(null);
 
+    // MOCK: the code is created here and shown on screen. A real one must be created and emailed by the server.
     const generated = Math.floor(100000 + Math.random() * 900000).toString();
     setEmailRecoveryCode(generated);
     onNotify(`Recovery code sent to ${trimmed} (demo code: ${generated}).`);
