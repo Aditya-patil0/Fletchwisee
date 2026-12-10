@@ -86,6 +86,10 @@ dotnet ef migrations has-pending-model-changes --project src/JobAlert.Infrastruc
 | `GET /api/admin/settings` | Done. Returns the running configuration, **unmasked and without auth** (development only). Read-only; editing comes later |
 | Auth, preferences, other admin endpoints, bounce and unsubscribe webhooks | Not started |
 
+## CI
+
+`.github/workflows/tests.yml` runs on every pull request and on pushes to main and dev. The backend job builds `JobAlert.sln` in Release and runs `dotnet test` for each project matching `backend/tests/*/*.csproj`; the Testcontainers tests need Docker, which GitHub-hosted Linux runners provide. The frontend job runs `npm ci`, `lint`, `test` and `build`. To make the check required, turn on branch protection in the repo settings and require the two jobs.
+
 ## Docker
 
 `docker-compose.yml` has three services: `frontend` (nginx on port 80, proxies `/api/` to the backend), `backend` (port 8080, not published) and `db` (Postgres 16, port not published, named volume `pgdata`).

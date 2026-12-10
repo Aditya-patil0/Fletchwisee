@@ -58,4 +58,6 @@ cd ../frontend && npm ci && npm run dev
 docker compose up --build                       # from the repo root, after cp .env.example .env
 ```
 
+CI: `.github/workflows/tests.yml` runs on every pull request (and on pushes to main and dev). Backend job: build, then `dotnet test` for every project under `backend/tests/`, so a new test project is picked up without editing the workflow. Frontend job: lint, test, build. The Postgres tests need Docker (GitHub runners have it).
+
 Dev database: `localhost:5433`, database `jobalert` (see `appsettings.Development.json`). Set `Workers__Enabled=true` to run migrations and recovery at startup.

@@ -7,7 +7,7 @@ namespace JobAlert.Workers.Tests;
 /// <summary>One PostgreSQL 16 container for the whole test run. Each test gets its own migrated database.</summary>
 public sealed class PostgresFixture : IAsyncLifetime
 {
-    private readonly PostgreSqlContainer _container = new PostgreSqlBuilder().WithImage("postgres:16").Build();
+    private readonly PostgreSqlContainer _container = new PostgreSqlBuilder("postgres:16").Build();
 
     public Task InitializeAsync() => _container.StartAsync();
 
