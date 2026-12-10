@@ -1,0 +1,38 @@
+import { act, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import indexHtml from '../index.html?raw'
+
+// Loads the real index.html, so a renamed or missing #root fails here
+// instead of showing users a blank page.
+function loadIndexHtml() {
+  const page = new DOMParser().parseFromString(indexHtml, 'text/html')
+  page.querySelectorAll('script').forEach((script) => script.remove())
+  document.body.innerHTML = page.body.innerHTML
+  return page
+}
+
+describe('app startup', () => {
+  beforeEach(() => {
+    vi.resetModules()
+  })
+
+  afterEach(() => {
+    document.body.innerHTML = ''
+  })
+
+  it('mounts the app into the #root element of index.html', async () => {
+    loadIndexHtml()
+    await act(async () => {
+      await import('./main.tsx')
+    })
+
+    const heading = screen.getByRole('heading', { name: 'Welcome' })
+    expect(document.getElementById('root')).toContainElement(heading)
+  })
+
+  it('sets the page title and language', () => {
+    const page = loadIndexHtml()
+    expect(page.title).toMatch(/^Fletchwise/)
+    expect(page.documentElement.lang).toBe('en')
+  })
+})
