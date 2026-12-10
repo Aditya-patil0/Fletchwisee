@@ -11,6 +11,7 @@ import {
 import { LeftPanelRings, RightCanvasRings } from './components/BackgroundRings';
 import { LegalModal, type LegalModalType } from './components/LegalModal';
 import { AuthFlowCard, type AuthenticatedPayload } from './components/AuthFlowCard';
+import { JobPreferencesStep, type JobPreferencesData } from './components/JobPreferencesStep';
 import { OnboardingSidebar } from './components/OnboardingSidebar';
 import { PersonalDetailsCard, type UserProfileData } from './components/PersonalDetailsCard';
 import { loadOnboarding, saveOnboarding } from './lib/onboarding';
@@ -55,9 +56,26 @@ const EMPTY_PROFILE: UserProfileData = {
   photoDataUrl: null,
 };
 
+// Starting answers from the design. The user can change them before continuing.
+const DEFAULT_PREFERENCES: JobPreferencesData = {
+  primaryRole: 'Full Stack Developer',
+  secondaryRole: 'Backend Developer',
+  workModes: ['Hybrid'],
+  preferredLocations: [],
+};
+
+// Index of the last onboarding step that is built. Raise it as steps are added.
+const LAST_BUILT_STEP = 1;
+
 export default function App() {
   const [stage, setStage] = useState<'auth' | 'onboarding'>('auth');
   const [profile, setProfile] = useState<UserProfileData>(EMPTY_PROFILE);
+  const [jobPreferences, setJobPreferences] = useState<JobPreferencesData>(DEFAULT_PREFERENCES);
+  const [onboardingStep, setOnboardingStep] = useState(0);
+  // Highest step completed in this session; -1 means none. Controls which sidebar steps open.
+  const [maxCompletedStep, setMaxCompletedStep] = useState(-1);
+  // 1 when moving forward, -1 when going back. Sets the slide direction.
+  const [stepDirection, setStepDirection] = useState(1);
   const [notice, setNotice] = useState<string | null>(null);
   const [legalModal, setLegalModal] = useState<LegalModalType>(null);
   const dismissRef = useRef<number | null>(null);
@@ -79,29 +97,57 @@ export default function App() {
 
   // Start onboarding, filling in anything this user saved earlier in this browser.
   const handleAuthenticated = (user: AuthenticatedPayload) => {
+    const saved = loadOnboarding(user.email);
     setProfile({
       ...EMPTY_PROFILE,
       fullName: user.name,
-      ...loadOnboarding(user.email)?.profile,
+      ...saved?.profile,
       // The email and provider always come from the current sign-in, never from saved data.
       email: user.email,
       authProvider: user.method,
     });
+    setJobPreferences(saved?.preferences ?? DEFAULT_PREFERENCES);
+    setOnboardingStep(0);
+    setMaxCompletedStep(-1);
+    setStepDirection(1);
     setStage('onboarding');
   };
 
-  // Job preferences arrive in the next PR; until then save the details and confirm.
+  const goToStep = (next: number) => {
+    if (next < 0 || next > LAST_BUILT_STEP) return;
+    setStepDirection(next > onboardingStep ? 1 : -1);
+    setOnboardingStep(next);
+  };
+
   const handlePersonalDetailsComplete = (completed: UserProfileData) => {
-    const saved = saveOnboarding(completed.email, { profile: completed });
+    // Suggest the current city as the first preferred location if none is chosen yet.
+    const city = completed.city.trim();
+    const preferences =
+      jobPreferences.preferredLocations.length === 0 && city
+        ? { ...jobPreferences, preferredLocations: [city] }
+        : jobPreferences;
+    setJobPreferences(preferences);
+
+    if (!saveOnboarding(completed.email, { profile: completed, preferences })) {
+      showNotification('Could not save your details in this browser. Try a smaller photo.');
+    }
+    setMaxCompletedStep((prev) => Math.max(prev, 0));
+    goToStep(1);
+  };
+
+  // Skills and companies arrive in the next PR; until then save the preferences and confirm.
+  const handleJobPreferencesComplete = (completed: JobPreferencesData) => {
+    setJobPreferences(completed);
+    const saved = saveOnboarding(profile.email, { preferences: completed });
+    setMaxCompletedStep((prev) => Math.max(prev, 1));
     showNotification(
-      saved
-        ? 'Personal details saved.'
-        : 'Could not save your details in this browser. Try a smaller photo.'
+      saved ? 'Job preferences saved.' : 'Could not save your preferences in this browser.'
     );
   };
 
   const handleSwitchAccount = () => {
     setProfile(EMPTY_PROFILE);
+    setJobPreferences(DEFAULT_PREFERENCES);
     setStage('auth');
   };
 
@@ -210,13 +256,12 @@ export default function App() {
                 transition={{ duration: 0.16 }}
                 className="flex flex-1 flex-col"
               >
-                {/* Only step 0 is built; raise the two limits as later steps are added. */}
                 <OnboardingSidebar
-                  activeStepIndex={0}
-                  maxCompletedIndex={-1}
-                  maxImplementedIndex={0}
+                  activeStepIndex={onboardingStep}
+                  maxCompletedIndex={maxCompletedStep}
+                  maxImplementedIndex={LAST_BUILT_STEP}
                   firstName={firstName}
-                  onSelectStep={() => {}}
+                  onSelectStep={goToStep}
                   onSignOut={handleSwitchAccount}
                 />
               </motion.div>
@@ -241,18 +286,30 @@ export default function App() {
               </motion.div>
             ) : (
               <motion.section
-                key="stage-onboarding"
-                aria-labelledby="personal-details-heading"
-                initial={{ opacity: 0, x: 12 }}
+                key={`onboarding-step-${onboardingStep}`}
+                aria-labelledby={
+                  onboardingStep === 0 ? 'personal-details-heading' : 'job-preferences-heading'
+                }
+                initial={{ opacity: 0, x: 12 * stepDirection }}
                 animate={{ opacity: 1, x: 0 }}
                 transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
                 className="w-full max-w-[640px] rounded-[18px] bg-white px-5 py-6 shadow-[0_24px_60px_-14px_rgba(6,2,18,0.65)] sm:px-9 sm:py-8"
               >
-                <PersonalDetailsCard
-                  profile={profile}
-                  onChange={setProfile}
-                  onComplete={handlePersonalDetailsComplete}
-                />
+                {onboardingStep === 0 && (
+                  <PersonalDetailsCard
+                    profile={profile}
+                    onChange={setProfile}
+                    onComplete={handlePersonalDetailsComplete}
+                  />
+                )}
+                {onboardingStep === 1 && (
+                  <JobPreferencesStep
+                    data={jobPreferences}
+                    onChange={setJobPreferences}
+                    onBack={() => goToStep(0)}
+                    onNext={handleJobPreferencesComplete}
+                  />
+                )}
               </motion.section>
             )}
           </div>

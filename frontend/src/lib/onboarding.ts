@@ -1,3 +1,4 @@
+import type { JobPreferencesData } from '../components/JobPreferencesStep';
 import type { UserProfileData } from '../components/PersonalDetailsCard';
 
 /**
@@ -7,6 +8,7 @@ import type { UserProfileData } from '../components/PersonalDetailsCard';
  */
 export interface OnboardingRecord {
   profile?: UserProfileData;
+  preferences?: JobPreferencesData;
 }
 
 const ONBOARDING_KEY = 'fletchwise_onboarding_v4';

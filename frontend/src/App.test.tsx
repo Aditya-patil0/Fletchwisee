@@ -1,7 +1,20 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'vitest'
 import App from './App'
-import { saveOnboarding } from './lib/onboarding'
+import type { UserProfileData } from './components/PersonalDetailsCard'
+import { loadOnboarding, saveOnboarding } from './lib/onboarding'
+
+const SAVED_PROFILE: UserProfileData = {
+  fullName: 'Asha Rao',
+  email: 'user@example.com',
+  authProvider: 'password',
+  countryIso: 'IN',
+  phoneNumber: '9000000000',
+  city: 'Pune',
+  isWhatsApp: true,
+  linkedinUrl: '',
+  photoDataUrl: null,
+}
 
 function enterEmail(email: string) {
   fireEvent.change(screen.getByLabelText('Email address'), { target: { value: email } })
@@ -51,19 +64,7 @@ describe('App', () => {
   })
 
   it('fills in details saved earlier, and can switch account', async () => {
-    saveOnboarding('user@example.com', {
-      profile: {
-        fullName: 'Asha Rao',
-        email: 'user@example.com',
-        authProvider: 'password',
-        countryIso: 'IN',
-        phoneNumber: '9000000000',
-        city: 'Pune',
-        isWhatsApp: true,
-        linkedinUrl: '',
-        photoDataUrl: null,
-      },
-    })
+    saveOnboarding('user@example.com', { profile: SAVED_PROFILE })
     render(<App />)
     enterEmail('user@example.com')
     const password = await screen.findByLabelText('Password')
@@ -74,6 +75,31 @@ describe('App', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Switch account' }))
     expect(await screen.findByRole('heading', { name: 'Welcome' })).toBeInTheDocument()
+  })
+
+  it('moves between personal details and job preferences', async () => {
+    saveOnboarding('user@example.com', { profile: SAVED_PROFILE })
+    render(<App />)
+    enterEmail('user@example.com')
+    const password = await screen.findByLabelText('Password')
+    fireEvent.change(password, { target: { value: 'test-password' } })
+    fireEvent.submit(password.closest('form')!)
+    await screen.findByLabelText('Full name')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    expect(await screen.findByRole('heading', { name: 'What roles are you looking for?' })).toBeInTheDocument()
+    // The current city is suggested as the first preferred location.
+    expect(screen.getByRole('button', { name: 'Remove Pune' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    expect(await screen.findByText('Job preferences saved.')).toBeInTheDocument()
+    expect(loadOnboarding('user@example.com')).toMatchObject({
+      profile: { fullName: 'Asha Rao' },
+      preferences: { preferredLocations: ['Pune'] },
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    expect(await screen.findByLabelText('Full name')).toHaveValue('Asha Rao')
   })
 
   it('rejects a password that is too short', async () => {

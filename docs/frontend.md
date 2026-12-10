@@ -19,10 +19,11 @@ The React app in `frontend/`: what is built, how it is organised, and what is st
 |---|---|---|
 | Sign-in, sign-up, password reset | `AuthFlowCard` | Built, mock auth |
 | Onboarding 1: personal details | `PersonalDetailsCard`, `OnboardingSidebar` | Built, saved in the browser only |
-| Onboarding 2 to 6: job preferences, skills and companies, plan, alerts, all set | none yet | Planned, one PR per screen |
+| Onboarding 2: job preferences | `JobPreferencesStep` | Built, saved in the browser only |
+| Onboarding 3 to 6: skills and companies, plan, alerts, all set | none yet | Planned, one PR per screen |
 | User dashboard, admin dashboard | none yet | Planned, one PR per screen |
 
-There is no router yet. `App.tsx` switches between screens with its `stage` state: `auth`, then `onboarding`. The sidebar lists all six onboarding steps, but only the first can be opened. Completing it saves the details and shows a confirmation message.
+There is no router yet. `App.tsx` switches between screens with its `stage` state: `auth`, then `onboarding`. Within onboarding, `onboardingStep` is the current step. The sidebar lists all six, and a step opens once the one before it is complete. `LAST_BUILT_STEP` in `App.tsx` blocks steps that are not built yet; raise it when adding one. Completing the last built step saves the answers and shows a confirmation message.
 
 ## Layout
 
@@ -35,13 +36,17 @@ frontend/
     index.css                Tailwind import, theme, background animations
     lib/accounts.ts          MOCK account store (localStorage)
     lib/onboarding.ts        MOCK store for onboarding answers (localStorage)
+    data/roles.ts            role list (placeholder)
     data/locations.ts        dial codes, Indian states, built-in cities, city search
     components/
       AuthFlowCard.tsx       sign-in, sign-up and password reset
       OtpInput.tsx           6-digit code input
       OnboardingSidebar.tsx  onboarding progress
       PersonalDetailsCard.tsx  onboarding step 1
-      CityCombobox.tsx       city search box
+      JobPreferencesStep.tsx   onboarding step 2
+      RoleSelect.tsx         searchable role list
+      CityCombobox.tsx       city search, one city
+      MultiCityCombobox.tsx  city search, several cities
       LegalModal.tsx         Terms and Privacy dialog
       BackgroundRings.tsx    animated backgrounds
       Icons.tsx              logo and feature icons
@@ -79,6 +84,23 @@ On success it calls `onAuthenticated({ email, name, method })`.
 
 **Differences from the planned profile.** The flow in [flows.md](flows.md#sign-in-and-onboarding) collects a date of birth, which this screen does not. This screen collects city, LinkedIn URL and photo, which that flow does not mention. Settle this before building the profile API.
 
+## Job preferences step
+
+| Field | Required | Rules |
+|---|---|---|
+| Primary role | Yes | One role |
+| Secondary role | No | Cannot be the same as the primary role |
+| Work mode | Yes | One or more of Remote, Hybrid, Onsite |
+| Preferred locations | With Hybrid or Onsite | 1 or 2 cities. Hidden, and cleared on Next, when only Remote is chosen |
+
+A new user starts with Full Stack Developer, Backend Developer and Hybrid already selected, and the current city from step 1 as the first location. City search uses the same outside services as step 1.
+
+**Differences from the database.** Settle these before building the preferences API:
+
+- **Roles do not match.** The screen offers 24 roles from `data/roles.ts`; the `roles` table is seeded with 8, under different names (for example "Backend Developer" here, "Backend Engineer" there). Jobs are matched on the table's roles, so the screen should load its list from the API.
+- **Role count.** The screen allows 2 roles; the plan in [flows.md](flows.md#sign-in-and-onboarding) allows 1 to 5.
+- **Work mode values.** The screen uses `Remote`, `Hybrid`, `Onsite`; `user_preferences.work_modes` stores them in lower case.
+
 ## Mocked parts: replace before any deployment
 
 Nothing in the UI calls the API yet.
@@ -98,6 +120,7 @@ Run `npm test` in `frontend/`. CI runs lint, tests and the build on every pull r
 
 | File | Covers |
 |---|---|
-| `src/App.test.tsx` | Sign-in screen content, email and password validation, moving on to onboarding, reloading saved details, switching account, the Terms dialog |
+| `src/App.test.tsx` | Sign-in screen content, email and password validation, moving on to onboarding, moving between steps, reloading saved details, switching account, the Terms dialog |
 | `src/components/PersonalDetailsCard.test.tsx` | Required fields, LinkedIn validation, clearing errors, city search while offline |
+| `src/components/JobPreferencesStep.test.tsx` | Required fields, when a city is needed, clearing cities for Remote, choosing two different roles, the two-city limit |
 | `src/main.test.tsx` | The app mounts into the real `index.html`; page title and language |
