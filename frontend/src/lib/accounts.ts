@@ -1,4 +1,8 @@
-// Local account vault for interactive frontend sign-up, sign-in, and password recovery flows
+/**
+ * MOCK account store, for trying the sign-in screens before the API supports auth.
+ * WARNING: accounts, including plain-text passwords, are saved in this browser's localStorage.
+ * Remove this file when Google sign-in is connected to the API. See docs/frontend.md.
+ */
 export interface LocalAccount {
   email: string;
   name: string;

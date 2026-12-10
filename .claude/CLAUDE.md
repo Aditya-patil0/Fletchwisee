@@ -7,11 +7,12 @@ Stack: React + TypeScript (Vite, nginx) frontend; ASP.NET Core (.NET 8) modular 
 ## Reference docs (read before changing the area)
 
 - @../docs/backend-architecture.md : projects, rules, migrations, configuration
+- @../docs/frontend.md : stack, screens, layout, mocked parts, UI tests
 - @../docs/schema.md : all 17 tables, constraints, indexes, migrations, status flows
 - @../docs/workers.md : W0 to W3 behaviour, claim SQL, failure handling, tests, build order
 - @../docs/flows.md : end-to-end flows, Mermaid diagrams, state machines, crash recovery map, planned user flows
 
-Keep these in step with the code. If you change a table, a migration, a worker's behaviour or a config key, update the matching doc in the same change.
+Keep these in step with the code. If you change a table, a migration, a worker's behaviour, a config key or a UI screen, update the matching doc in the same change.
 
 ## Layout
 
@@ -45,7 +46,7 @@ docs/                               design docs
 - Done: schema (17 tables, 5 migrations: InitCore, JobsAndCompanies, Notifications, BillingAndAudit, WorkerOutbox); recovery migrations plus statements A to C; `/health`.
 - Done: `SendWorker` and `SendProcessor` (W3), `IEmailSender` with the Brevo SMTP sender (MailKit), the three HTML email templates and renderer, `GET /api/admin/settings` (read-only, unmasked, no auth).
 - Stubs with documented behaviour only: `FetchWorker`, `PrepareWorker`. Recovery D to F are documented, not written.
-- Frontend: sign-in screen only, on mock auth (`src/lib/accounts.ts` keeps accounts in localStorage). Not connected to the API.
+- Frontend: sign-in and onboarding step 1 (personal details), on mock data (`src/lib/accounts.ts` and `src/lib/onboarding.ts` use localStorage). Not connected to the API.
 - Not started: `IJobSource`, Greenhouse client, real auth, admin and webhook endpoints, the other frontend screens.
 
 ## Commands

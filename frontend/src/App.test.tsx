@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'vitest'
 import App from './App'
+import { saveOnboarding } from './lib/onboarding'
 
 function enterEmail(email: string) {
   fireEvent.change(screen.getByLabelText('Email address'), { target: { value: email } })
@@ -39,13 +40,40 @@ describe('App', () => {
     expect(screen.getByText('user@example.com')).toBeInTheDocument()
   })
 
-  it('signs in with email and password', async () => {
+  it('starts onboarding at personal details after sign-in', async () => {
     render(<App />)
     enterEmail('user@example.com')
     const password = await screen.findByLabelText('Password')
     fireEvent.change(password, { target: { value: 'test-password' } })
     fireEvent.submit(password.closest('form')!)
-    expect(await screen.findByText('Signed in as user@example.com')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'First, a little about you' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Full name')).toHaveValue('User')
+  })
+
+  it('fills in details saved earlier, and can switch account', async () => {
+    saveOnboarding('user@example.com', {
+      profile: {
+        fullName: 'Asha Rao',
+        email: 'user@example.com',
+        authProvider: 'password',
+        countryIso: 'IN',
+        phoneNumber: '9000000000',
+        city: 'Pune',
+        isWhatsApp: true,
+        linkedinUrl: '',
+        photoDataUrl: null,
+      },
+    })
+    render(<App />)
+    enterEmail('user@example.com')
+    const password = await screen.findByLabelText('Password')
+    fireEvent.change(password, { target: { value: 'test-password' } })
+    fireEvent.submit(password.closest('form')!)
+    expect(await screen.findByLabelText('Full name')).toHaveValue('Asha Rao')
+    expect(screen.getByLabelText('Mobile number')).toHaveValue('9000000000')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Switch account' }))
+    expect(await screen.findByRole('heading', { name: 'Welcome' })).toBeInTheDocument()
   })
 
   it('rejects a password that is too short', async () => {

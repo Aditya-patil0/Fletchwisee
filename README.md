@@ -2,13 +2,13 @@
 
 Users sign in with Google, save their job preferences, and receive emails of fresh job openings at the times they choose. Jobs come from the public Greenhouse Job Board API for a company list that admins maintain from a UI.
 
-This repo is currently a **skeleton only**: folder structure, project scaffolding and Docker. The database schema (17 tables, 5 migrations) and startup recovery statements A to C are in place. Fetch, prepare and send worker logic, auth and UI screens are not implemented yet. The full design is in the High-Level Design document (`Job-Alert-App-HLD.pdf`, draft v1).
+Work in progress. In place: the database schema (17 tables, 5 migrations), startup recovery statements A to C, email sending (W3), and two UI screens: sign-in and personal details. The UI is **not connected to the API**: login is a mock, and answers are saved only in the browser. Not implemented yet: the fetch and prepare workers, real auth, and the other UI screens. See [docs/frontend.md](docs/frontend.md) for what is built and what is mocked. The full design is in the High-Level Design document (`Job-Alert-App-HLD.pdf`, draft v1).
 
 ## Tech stack
 
 | Layer     | Choice                                                                 |
 |-----------|------------------------------------------------------------------------|
-| Frontend  | React + TypeScript, built with Vite, served by nginx                   |
+| Frontend  | React + TypeScript, Tailwind CSS, built with Vite, served by nginx     |
 | Backend   | ASP.NET Core (.NET 8) modular monolith, EF Core + Npgsql               |
 | Database  | PostgreSQL 16                                                          |
 | Container | docker-compose with 3 services: `frontend`, `backend`, `db`            |
@@ -32,8 +32,8 @@ backend/
     JobAlert.Core.Tests     xUnit placeholder test
     JobAlert.Api.Tests      xUnit test calling /health via WebApplicationFactory
 frontend/                   Vite React-TS app, Dockerfile, nginx.conf
-  src/{api,auth,pages,components,test}
-docs/                       design documents: backend-architecture.md, schema.md, workers.md, flows.md
+  src/{api,auth,pages,components,data,lib,test}
+docs/                       design documents: backend-architecture.md, frontend.md, schema.md, workers.md, flows.md
 .claude/CLAUDE.md           briefing for Claude Code, links to the docs above
 docker-compose.yml          frontend + backend + db
 .env.example                every environment variable with dummy values

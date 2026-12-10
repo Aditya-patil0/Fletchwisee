@@ -237,6 +237,8 @@ Recovery A to C are implemented. D to F are planned.
 
 ### Sign-in and onboarding
 
+This is the target flow. Today only the sign-in and personal details screens exist. They use a mock login and browser storage instead of these API calls, and do not collect a date of birth; see [frontend.md](frontend.md#mocked-parts-replace-before-any-deployment).
+
 ```mermaid
 sequenceDiagram
     actor U as User
