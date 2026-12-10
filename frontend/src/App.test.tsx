@@ -77,7 +77,7 @@ describe('App', () => {
     expect(await screen.findByRole('heading', { name: 'Welcome' })).toBeInTheDocument()
   })
 
-  it('moves between personal details and job preferences', async () => {
+  it('moves through the onboarding steps and saves the answers', async () => {
     saveOnboarding('user@example.com', { profile: SAVED_PROFILE })
     render(<App />)
     enterEmail('user@example.com')
@@ -92,12 +92,18 @@ describe('App', () => {
     expect(screen.getByRole('button', { name: 'Remove Pune' })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Next' }))
-    expect(await screen.findByText('Job preferences saved.')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /tell us what you're great at/i })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    expect(await screen.findByText('Skills and companies saved.')).toBeInTheDocument()
     expect(loadOnboarding('user@example.com')).toMatchObject({
       profile: { fullName: 'Asha Rao' },
       preferences: { preferredLocations: ['Pune'] },
+      skillsCompanies: { experience: '1–3 yrs' },
     })
 
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    await screen.findByRole('heading', { name: 'What roles are you looking for?' })
     fireEvent.click(screen.getByRole('button', { name: 'Back' }))
     expect(await screen.findByLabelText('Full name')).toHaveValue('Asha Rao')
   })

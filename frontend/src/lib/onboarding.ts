@@ -1,5 +1,6 @@
 import type { JobPreferencesData } from '../components/JobPreferencesStep';
 import type { UserProfileData } from '../components/PersonalDetailsCard';
+import type { SkillsCompaniesData } from '../components/SkillsCompaniesStep';
 
 /**
  * MOCK onboarding store: keeps each user's answers in this browser's localStorage, keyed by email.
@@ -9,6 +10,7 @@ import type { UserProfileData } from '../components/PersonalDetailsCard';
 export interface OnboardingRecord {
   profile?: UserProfileData;
   preferences?: JobPreferencesData;
+  skillsCompanies?: SkillsCompaniesData;
 }
 
 const ONBOARDING_KEY = 'fletchwise_onboarding_v4';
