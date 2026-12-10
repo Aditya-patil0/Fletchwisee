@@ -20,7 +20,8 @@ The React app in `frontend/`: what is built, how it is organised, and what is st
 | Sign-in, sign-up, password reset | `AuthFlowCard` | Built, mock auth |
 | Onboarding 1: personal details | `PersonalDetailsCard`, `OnboardingSidebar` | Built, saved in the browser only |
 | Onboarding 2: job preferences | `JobPreferencesStep` | Built, saved in the browser only |
-| Onboarding 3 to 6: skills and companies, plan, alerts, all set | none yet | Planned, one PR per screen |
+| Onboarding 3: skills and companies | `SkillsCompaniesStep` | Built, saved in the browser only. The resume file is not kept |
+| Onboarding 4 to 6: plan, alerts, all set | none yet | Planned, one PR per screen |
 | User dashboard, admin dashboard | none yet | Planned, one PR per screen |
 
 There is no router yet. `App.tsx` switches between screens with its `stage` state: `auth`, then `onboarding`. Within onboarding, `onboardingStep` is the current step. The sidebar lists all six, and a step opens once the one before it is complete. `LAST_BUILT_STEP` in `App.tsx` blocks steps that are not built yet; raise it when adding one. Completing the last built step saves the answers and shows a confirmation message.
@@ -37,6 +38,7 @@ frontend/
     lib/accounts.ts          MOCK account store (localStorage)
     lib/onboarding.ts        MOCK store for onboarding answers (localStorage)
     data/roles.ts            role list (placeholder)
+    data/skillsAndCompanies.ts  skills, experience, company and qualification lists
     data/locations.ts        dial codes, Indian states, built-in cities, city search
     components/
       AuthFlowCard.tsx       sign-in, sign-up and password reset
@@ -44,6 +46,7 @@ frontend/
       OnboardingSidebar.tsx  onboarding progress
       PersonalDetailsCard.tsx  onboarding step 1
       JobPreferencesStep.tsx   onboarding step 2
+      SkillsCompaniesStep.tsx  onboarding step 3
       RoleSelect.tsx         searchable role list
       CityCombobox.tsx       city search, one city
       MultiCityCombobox.tsx  city search, several cities
@@ -101,6 +104,27 @@ A new user starts with Full Stack Developer, Backend Developer and Hybrid alread
 - **Role count.** The screen allows 2 roles; the plan in [flows.md](flows.md#sign-in-and-onboarding) allows 1 to 5.
 - **Work mode values.** The screen uses `Remote`, `Hybrid`, `Onsite`; `user_preferences.work_modes` stores them in lower case.
 
+## Skills and companies step
+
+| Field | Required | Rules |
+|---|---|---|
+| Top skills | Yes | 3 to 6. Pick from the list or type your own |
+| Experience | Yes | A range, or exact years up to 50 with one decimal place |
+| Company types | Yes | At least 2 of Startup, GCC, Product-based, Service-based |
+| Dream companies | No | Up to 8. Pick from the list or type your own |
+| Highest qualification | Yes | One from the list |
+| Resume | No | PDF, DOC or DOCX, up to 5 MB, checked by file name and size only |
+
+A new user starts with sample answers from the design already filled in for everything except the resume.
+
+**The resume file is not kept.** Only its name, size, type and the time it was chosen are saved.
+
+**Differences from the database.** Settle these before building the preferences API:
+
+- **Company types.** `company_types` has service, product and startup, but no GCC. The screen asks for at least 2 and allows all 4; the plan in [flows.md](flows.md#sign-in-and-onboarding) allows 1 to 3.
+- **Experience.** The screen saves text such as `1–3 yrs` or `4.5 yrs`; `user_preferences.experience_years` is one whole number.
+- **No column yet** for dream companies, qualification or resume. Nothing in job matching uses them.
+
 ## Mocked parts: replace before any deployment
 
 Nothing in the UI calls the API yet.
@@ -110,6 +134,7 @@ Nothing in the UI calls the API yet.
 | Email and password | Any password is accepted for a new email. Accounts, **including plain-text passwords**, are saved in localStorage under `fletchwise_accounts_v1` | Remove it. The planned design is Google sign-in only, and `users` has no password column |
 | Continue with Google | Never contacts Google. Uses the typed email, or a sample user | Google ID token sent to the API, which returns a JWT (see [flows.md](flows.md#sign-in-and-onboarding)) |
 | Onboarding answers | Saved in localStorage under `fletchwise_onboarding_v4`, keyed by email, **unencrypted** (includes the phone number) | Profile API, which encrypts the phone number |
+| Resume upload | Saves the file's details only, not the file | Upload to the API, which must check the file type itself |
 | Password reset | Creates the code in the browser and shows it on screen | Remove it together with passwords |
 
 Use throwaway passwords when testing.
@@ -123,4 +148,5 @@ Run `npm test` in `frontend/`. CI runs lint, tests and the build on every pull r
 | `src/App.test.tsx` | Sign-in screen content, email and password validation, moving on to onboarding, moving between steps, reloading saved details, switching account, the Terms dialog |
 | `src/components/PersonalDetailsCard.test.tsx` | Required fields, LinkedIn validation, clearing errors, city search while offline |
 | `src/components/JobPreferencesStep.test.tsx` | Required fields, when a city is needed, clearing cities for Remote, choosing two different roles, the two-city limit |
+| `src/components/SkillsCompaniesStep.test.tsx` | Required fields, adding skills, the skill limit, exact years, resume checks |
 | `src/main.test.tsx` | The app mounts into the real `index.html`; page title and language |

@@ -14,6 +14,7 @@ import { AuthFlowCard, type AuthenticatedPayload } from './components/AuthFlowCa
 import { JobPreferencesStep, type JobPreferencesData } from './components/JobPreferencesStep';
 import { OnboardingSidebar } from './components/OnboardingSidebar';
 import { PersonalDetailsCard, type UserProfileData } from './components/PersonalDetailsCard';
+import { SkillsCompaniesStep, type SkillsCompaniesData } from './components/SkillsCompaniesStep';
 import { loadOnboarding, saveOnboarding } from './lib/onboarding';
 
 interface FeatureItem {
@@ -56,7 +57,7 @@ const EMPTY_PROFILE: UserProfileData = {
   photoDataUrl: null,
 };
 
-// Starting answers from the design. The user can change them before continuing.
+// The two sets of starting answers below come from the design. The user can change them.
 const DEFAULT_PREFERENCES: JobPreferencesData = {
   primaryRole: 'Full Stack Developer',
   secondaryRole: 'Backend Developer',
@@ -64,13 +65,31 @@ const DEFAULT_PREFERENCES: JobPreferencesData = {
   preferredLocations: [],
 };
 
+const DEFAULT_SKILLS_COMPANIES: SkillsCompaniesData = {
+  skills: ['React', 'Node.js', 'TypeScript', 'PostgreSQL', 'Docker'],
+  experience: '1–3 yrs',
+  companyTypes: ['gcc', 'product'],
+  dreamCompanies: ['Microsoft', 'Google', 'Atlassian', 'Uber'],
+  qualification: 'B.Tech / B.E.',
+  resume: null,
+};
+
 // Index of the last onboarding step that is built. Raise it as steps are added.
-const LAST_BUILT_STEP = 1;
+const LAST_BUILT_STEP = 2;
+
+// Heading id of each built step, used to label the card for screen readers.
+const STEP_HEADING_IDS = [
+  'personal-details-heading',
+  'job-preferences-heading',
+  'skills-companies-heading',
+];
 
 export default function App() {
   const [stage, setStage] = useState<'auth' | 'onboarding'>('auth');
   const [profile, setProfile] = useState<UserProfileData>(EMPTY_PROFILE);
   const [jobPreferences, setJobPreferences] = useState<JobPreferencesData>(DEFAULT_PREFERENCES);
+  const [skillsCompanies, setSkillsCompanies] =
+    useState<SkillsCompaniesData>(DEFAULT_SKILLS_COMPANIES);
   const [onboardingStep, setOnboardingStep] = useState(0);
   // Highest step completed in this session; -1 means none. Controls which sidebar steps open.
   const [maxCompletedStep, setMaxCompletedStep] = useState(-1);
@@ -107,6 +126,7 @@ export default function App() {
       authProvider: user.method,
     });
     setJobPreferences(saved?.preferences ?? DEFAULT_PREFERENCES);
+    setSkillsCompanies(saved?.skillsCompanies ?? DEFAULT_SKILLS_COMPANIES);
     setOnboardingStep(0);
     setMaxCompletedStep(-1);
     setStepDirection(1);
@@ -135,19 +155,29 @@ export default function App() {
     goToStep(1);
   };
 
-  // Skills and companies arrive in the next PR; until then save the preferences and confirm.
   const handleJobPreferencesComplete = (completed: JobPreferencesData) => {
     setJobPreferences(completed);
-    const saved = saveOnboarding(profile.email, { preferences: completed });
+    if (!saveOnboarding(profile.email, { preferences: completed })) {
+      showNotification('Could not save your preferences in this browser.');
+    }
     setMaxCompletedStep((prev) => Math.max(prev, 1));
+    goToStep(2);
+  };
+
+  // Plans arrive in the next PR; until then save the answers and confirm.
+  const handleSkillsCompaniesComplete = (completed: SkillsCompaniesData) => {
+    setSkillsCompanies(completed);
+    const saved = saveOnboarding(profile.email, { skillsCompanies: completed });
+    setMaxCompletedStep((prev) => Math.max(prev, 2));
     showNotification(
-      saved ? 'Job preferences saved.' : 'Could not save your preferences in this browser.'
+      saved ? 'Skills and companies saved.' : 'Could not save your skills in this browser.'
     );
   };
 
   const handleSwitchAccount = () => {
     setProfile(EMPTY_PROFILE);
     setJobPreferences(DEFAULT_PREFERENCES);
+    setSkillsCompanies(DEFAULT_SKILLS_COMPANIES);
     setStage('auth');
   };
 
@@ -287,9 +317,7 @@ export default function App() {
             ) : (
               <motion.section
                 key={`onboarding-step-${onboardingStep}`}
-                aria-labelledby={
-                  onboardingStep === 0 ? 'personal-details-heading' : 'job-preferences-heading'
-                }
+                aria-labelledby={STEP_HEADING_IDS[onboardingStep]}
                 initial={{ opacity: 0, x: 12 * stepDirection }}
                 animate={{ opacity: 1, x: 0 }}
                 transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
@@ -308,6 +336,14 @@ export default function App() {
                     onChange={setJobPreferences}
                     onBack={() => goToStep(0)}
                     onNext={handleJobPreferencesComplete}
+                  />
+                )}
+                {onboardingStep === 2 && (
+                  <SkillsCompaniesStep
+                    data={skillsCompanies}
+                    onChange={setSkillsCompanies}
+                    onBack={() => goToStep(1)}
+                    onNext={handleSkillsCompaniesComplete}
                   />
                 )}
               </motion.section>
