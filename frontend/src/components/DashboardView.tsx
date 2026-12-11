@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Bookmark, Search } from 'lucide-react';
 import { DASHBOARD_JOBS, type DashboardJob } from '../data/dashboardJobs';
+import { isResumeEnabled } from '../lib/features';
 import { filterJobs, hasActiveFilters, NO_FILTERS, type JobFilters } from '../lib/jobFilters';
 import { dashboardPath, dashboardTabFromPath, navigate, usePath } from '../lib/navigation';
 import { getProfileCompleteness } from '../lib/profileCompleteness';
@@ -146,9 +147,10 @@ export function DashboardView({
     { label: 'Saved', value: savedIds.length },
   ];
 
+  const isResumeMissing = isResumeEnabled() && !skillsCompanies.resume;
   let completenessHint = 'Some profile details are missing';
   if (completeness === 100) completenessHint = 'Your profile is complete';
-  else if (!skillsCompanies.resume) completenessHint = 'Your resume is missing';
+  else if (isResumeMissing) completenessHint = 'Your resume is missing';
 
   return (
     <div
@@ -277,12 +279,12 @@ export function DashboardView({
                     {completeness < 100 && (
                       <button
                         type="button"
-                        onClick={() => setActiveTab(skillsCompanies.resume ? 'profile' : 'resume')}
+                        onClick={() => setActiveTab(isResumeMissing ? 'resume' : 'profile')}
                         className={`mt-2 cursor-pointer text-[12px] font-semibold hover:underline ${
                           isLight ? 'text-[#4F46E5]' : 'text-[#A594FF]'
                         }`}
                       >
-                        {skillsCompanies.resume ? 'Complete profile' : 'Add resume'}
+                        {isResumeMissing ? 'Add resume' : 'Complete profile'}
                       </button>
                     )}
                   </section>

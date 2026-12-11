@@ -20,12 +20,12 @@ The React app in `frontend/`: what is built, how it is organised, and what is st
 | Sign-in | `SignInCard` | Built, connected to the API. Google only |
 | Onboarding 1: personal details | `PersonalDetailsCard`, `OnboardingSidebar` | Built, saved in the browser only |
 | Onboarding 2: job preferences | `JobPreferencesStep` | Built, saved in the browser only |
-| Onboarding 3: skills and companies | `SkillsCompaniesStep` | Built, saved in the browser only. The resume file is not kept |
+| Onboarding 3: skills and companies | `SkillsCompaniesStep` | Built, saved in the browser only. The resume is [switched off](#switching-features-on) |
 | Onboarding 4: choose plan | `ChoosePlanStep` | Built, saved in the browser only. Only Free can be chosen |
 | Onboarding 5: alerts | `AlertsStep` | Built, saved in the browser only. Free plan options only |
 | Onboarding 6: all set | `AllSetStep`, `CelebrationCanvas` | Built |
 | Dashboard: home, jobs, saved | `DashboardView`, `DashboardSidebar`, `JobCard`, `JobFilterBar`, `JobDetailsModal` | Built, on sample jobs. Saved and applied marks are lost on logout or reload |
-| Dashboard: resume, alerts, plan | `DashboardResumeTab`, `DashboardAlertsTab`, `DashboardPlanTab` | Built, saved in the browser only. Resume tailoring and paid plans are "Coming soon" |
+| Dashboard: resume, alerts, plan | `DashboardResumeTab`, `DashboardAlertsTab`, `DashboardPlanTab` | Built, saved in the browser only. The resume tab is [switched off](#switching-features-on). Paid plans are "Coming soon" |
 | Dashboard: profile | `DashboardProfileTab`, `EditDetailsDialog` | Built, saved in the browser only |
 | Admin: health, catalog, users | `AdminDashboardView`, `AdminHealthTab`, `AdminCatalogTab`, `AdminUsersTab` | Built, on sample data. Local development only. Changes are lost on leaving |
 | Admin: insights, plans and billing, activity log | `AdminInsightsTab`, `AdminBillingTab`, `AdminActivityTab` | Built, on sample data. Local development only. Billing is "Coming soon" |
@@ -36,7 +36,7 @@ The React app in `frontend/`: what is built, how it is organised, and what is st
 |---|---|
 | `/onboarding/personal`, `preferences`, `skills`, `plan`, `alerts`, `done` | The six onboarding steps |
 | `/dashboard` | Dashboard home |
-| `/dashboard/jobs`, `saved`, `resume`, `alerts`, `plan`, `profile` | The other dashboard tabs |
+| `/dashboard/jobs`, `saved`, `resume`, `alerts`, `plan`, `profile` | The other dashboard tabs. `resume` opens Home while it is switched off |
 | `/admin`, `/admin/catalog`, `users`, `insights`, `billing`, `activity` | Admin tabs, in local development only |
 
 - **Where it lives.** `lib/navigation.ts`, without a router library. Use `navigate(path)` to open a page and `usePath()` to read the address. nginx and Vite return `index.html` for every address.
@@ -57,6 +57,7 @@ frontend/
     auth/google.ts           loads Google's script and draws its button
     lib/onboarding.ts        MOCK store for onboarding answers (localStorage)
     lib/theme.ts             light or dark choice (localStorage), shared dashboard styles
+    lib/features.ts          features that can be switched on or off
     lib/resume.ts            resume file checks
     lib/jobFilters.ts        job search and filters
     lib/profileCompleteness.ts  profile score
@@ -129,6 +130,17 @@ Google is the only way to sign in; the first sign-in also creates the account. T
 - **Sample user.** "Continue as sample user" opens the app without Google or the API. It exists only in local development.
 - **API errors.** The messages for 401, 403, 409 and 503 come from the API. Anything else shows a general message.
 
+## Switching features on
+
+| Setting | Default | Shows |
+|---|---|---|
+| `VITE_RESUME_ENABLED` | `false` | Resume upload in onboarding step 3, the Resume tab and profile card, the resume part of the profile score, and "Resume fit insights" in the Premium plan |
+
+- **To switch it on,** set it to `true`. In Docker: in the root `.env`, then `docker compose up --build`. For `npm run dev`: in `frontend/.env.local`, then restart.
+- **Build time.** Vite builds the value into the page, so every user gets the same setting, and a change needs a new build.
+- **In code,** ask `isResumeEnabled()` in `lib/features.ts`. Add new switches there. Tests run with it off; a test that needs it calls `vi.stubEnv('VITE_RESUME_ENABLED', 'true')`.
+- **Saved details.** Switching it off hides a resume that was added before, but does not delete its details.
+
 ## Personal details step
 
 | Field | Required | Validation |
@@ -171,7 +183,7 @@ A new user starts with Full Stack Developer, Backend Developer and Hybrid alread
 | Company types | Yes | At least 2 of Startup, GCC, Product-based, Service-based |
 | Dream companies | No | Up to 8. Pick from the list or type your own |
 | Highest qualification | Yes | One from the list |
-| Resume | No | PDF, DOC or DOCX, up to 5 MB, checked by file name and size only |
+| Resume, when switched on | No | PDF, DOC or DOCX, up to 5 MB, checked by file name and size only |
 
 A new user starts with sample answers from the design already filled in for everything except the resume.
 
@@ -219,7 +231,7 @@ Shows the chosen role, work mode, locations and plan, and the time of the first 
 | Home | Greeting, filters, the first 6 matching jobs, profile completeness, and counts of matched, applied and saved jobs |
 | Jobs | All matching jobs, with the same filters |
 | Saved | Two lists: saved jobs and applied jobs |
-| Resume | The resume's name and size, with upload, replace and remove. The skills from onboarding. Tailoring is "Coming soon" |
+| Resume, when switched on | The resume's name and size, with upload, replace and remove. The skills from onboarding. Tailoring is "Coming soon" |
 | Alerts | A switch to pause alerts, the channel and time Free includes, and an empty list of recent alerts |
 | Plan | The three plans, with the current one marked. Paid plans are "Coming soon" |
 | Profile | A card for each saved answer, "Download my data" and "Delete saved data" |
@@ -227,7 +239,7 @@ Shows the chosen role, work mode, locations and plan, and the time of the first 
 - **Sample jobs.** The 12 jobs in `data/dashboardJobs.ts` are made up, and so are their match scores. Every user sees the same ones, whatever their preferences. A "Sample jobs" label shows on the Home, Jobs and Saved tabs; remove it when the jobs come from the API.
 - **Applying.** "Mark applied" only records that the user applied. Nothing is sent to the company, and the sample links are not opened. With real jobs, add a link to `jobs.url`.
 - **Search and filters.** They combine, and stay in place between Home and Jobs. Searching from any other tab opens Jobs.
-- **Profile completeness.** Worked out from the onboarding answers in `lib/profileCompleteness.ts`: 45 to start with, up to 100. The resume adds the most, 15.
+- **Profile completeness.** Worked out from the onboarding answers in `lib/profileCompleteness.ts`: 45 to start with, up to 100. The resume adds the most, 15. While it is switched off, the other answers are scaled up so that 100 can still be reached.
 - **Resume.** Same file checks as onboarding, from `lib/resume.ts`. As there, the file itself is not kept.
 - **Pausing alerts.** The switch saves `alertsEnabled` in the browser. It matches `users.alerts_enabled`, which the fetch and prepare workers will check once they are built (see [flows.md](flows.md#changing-a-slot-time-or-pausing-alerts)).
 - **Recent alerts.** Always empty for now. Fill it from `email_deliveries` once the API exists.
@@ -304,11 +316,11 @@ Run `npm test` in `frontend/`. CI runs lint, tests and the build on every pull r
 | `src/auth/google.test.ts` | Client id checks, loading Google's script once, trying again after a failure |
 | `src/components/PersonalDetailsCard.test.tsx` | Required fields, LinkedIn validation, clearing errors, city search while offline |
 | `src/components/JobPreferencesStep.test.tsx` | Required fields, when a city is needed, clearing cities for Remote, choosing two different roles, the two-city limit |
-| `src/components/SkillsCompaniesStep.test.tsx` | Required fields, adding skills, the skill limit, exact years, resume checks |
+| `src/components/SkillsCompaniesStep.test.tsx` | Required fields, adding skills, the skill limit, exact years, resume checks, no resume while it is switched off |
 | `src/components/ChoosePlanStep.test.tsx` | Choosing Free, paid plans cannot be chosen, the saved choice, going back |
 | `src/components/AlertsStep.test.tsx` | What Free includes, what is coming soon, finishing |
 | `src/components/AllSetStep.test.tsx` | Summary of the choices, opening the dashboard |
-| `src/components/DashboardView.test.tsx` | Sample jobs, profile score, filters and search, saved and applied lists, the details dialog, opening the other tabs, theme and logout buttons |
+| `src/components/DashboardView.test.tsx` | Sample jobs, profile score, filters and search, saved and applied lists, the details dialog, opening the other tabs, no resume while it is switched off, theme and logout buttons |
 | `src/components/DashboardResumeTab.test.tsx` | Adding and removing a resume, the wrong file type, tailoring coming soon |
 | `src/components/DashboardAlertsTab.test.tsx` | Pausing and resuming, what Free includes |
 | `src/components/DashboardPlanTab.test.tsx` | The current plan, paid plans cannot be bought |

@@ -162,6 +162,7 @@ describe('App', () => {
   })
 
   it('moves through the onboarding steps and saves the answers', async () => {
+    vi.stubEnv('VITE_RESUME_ENABLED', 'true')
     // Step 1 is already saved, so ask for it by address to start there.
     window.history.replaceState(null, '', '/onboarding/personal')
     saveOnboarding('user@example.com', { profile: SAVED_PROFILE })

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { DashboardTab } from '../components/DashboardSidebar';
+import { isResumeEnabled } from './features';
 
 /*
  * Page addresses. The app has few pages, so this small file does the work of a router:
@@ -61,9 +62,10 @@ export function dashboardPath(tab: DashboardTab): string {
   return tab === 'home' ? '/dashboard' : `/dashboard/${tab}`;
 }
 
-/** The dashboard tab at this address. Anything unknown is the home tab. */
+/** The dashboard tab at this address. Anything unknown or switched off is the home tab. */
 export function dashboardTabFromPath(path: string): DashboardTab {
-  return DASHBOARD_TABS.find((tab) => dashboardPath(tab) === path) ?? 'home';
+  const tab = DASHBOARD_TABS.find((id) => dashboardPath(id) === path) ?? 'home';
+  return tab === 'resume' && !isResumeEnabled() ? 'home' : tab;
 }
 
 export function isAdminPath(path: string): boolean {

@@ -1,4 +1,5 @@
 import { ArrowLeft, Check } from 'lucide-react';
+import { isResumeEnabled } from '../lib/features';
 
 export type PlanId = 'free' | 'pro' | 'premium';
 
@@ -204,18 +205,20 @@ export function ChoosePlanStep({
                 />
                 <span>On-demand alerts</span>
               </li>
-              <li className="flex items-start gap-2.5">
-                <Check
-                  className="mt-0.5 h-4 w-4 shrink-0 text-[#1F2433] stroke-[2.4]"
-                  aria-hidden="true"
-                />
-                <span className="leading-snug">
-                  Resume fit insights{' '}
-                  <span className="mt-0.5 inline-flex items-center rounded-full bg-[#EFEAFF] px-2 py-[1px] text-[10.5px] font-semibold text-[#5B45F5] align-middle whitespace-nowrap">
-                    Coming soon
+              {isResumeEnabled() && (
+                <li className="flex items-start gap-2.5">
+                  <Check
+                    className="mt-0.5 h-4 w-4 shrink-0 text-[#1F2433] stroke-[2.4]"
+                    aria-hidden="true"
+                  />
+                  <span className="leading-snug">
+                    Resume fit insights{' '}
+                    <span className="mt-0.5 inline-flex items-center rounded-full bg-[#EFEAFF] px-2 py-[1px] text-[10.5px] font-semibold text-[#5B45F5] align-middle whitespace-nowrap">
+                      Coming soon
+                    </span>
                   </span>
-                </span>
-              </li>
+                </li>
+              )}
             </ul>
           </div>
 

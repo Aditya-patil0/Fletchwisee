@@ -11,6 +11,7 @@ import {
   Sun,
   User,
 } from 'lucide-react';
+import { isResumeEnabled } from '../lib/features';
 import { FletchwiseLogoIcon } from './Icons';
 import { LeftPanelRings } from './BackgroundRings';
 import type { PlanId } from './ChoosePlanStep';
@@ -60,6 +61,7 @@ export function DashboardSidebar({
 }: DashboardSidebarProps) {
   const isLight = theme === 'light';
   const displayName = fullName.trim() || 'Fletchwise Member';
+  const navItems = NAV_ITEMS.filter(({ id }) => id !== 'resume' || isResumeEnabled());
 
   const planMeta =
     plan === 'premium'
@@ -109,7 +111,7 @@ export function DashboardSidebar({
           </button>
 
           <nav aria-label="Dashboard navigation" className="space-y-1">
-            {NAV_ITEMS.map((item) => {
+            {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;
               return (
@@ -330,7 +332,7 @@ export function DashboardSidebar({
           aria-label="Dashboard navigation"
           className="flex items-center gap-1 overflow-x-auto pb-0.5"
         >
-          {NAV_ITEMS.map((item) => {
+          {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
             return (
