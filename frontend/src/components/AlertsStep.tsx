@@ -1,5 +1,6 @@
 import React from 'react';
-import { Check, Lock, Moon, Sun, Sunrise } from 'lucide-react';
+import { Check, Lock } from 'lucide-react';
+import { ALERT_CHANNELS, ALERT_SLOTS, FREE_PLAN_ALERTS } from '../data/alertOptions';
 
 export type AlertChannel = 'email' | 'whatsapp' | 'sms';
 export type AlertSlot = 'morning' | 'afternoon' | 'evening';
@@ -9,34 +10,11 @@ export interface AlertsPreferencesData {
   slots: AlertSlot[];
 }
 
-/** What the Free plan includes: one morning email a day. */
-const FREE_PLAN_ALERTS: AlertsPreferencesData = {
-  channels: ['email'],
-  slots: ['morning'],
-};
-
 interface AlertsStepProps {
   userEmail: string;
   onBack: () => void;
   onFinish: (data: AlertsPreferencesData) => void;
 }
-
-const CHANNELS: Array<{ id: AlertChannel; label: string }> = [
-  { id: 'email', label: 'Email' },
-  { id: 'whatsapp', label: 'WhatsApp' },
-  { id: 'sms', label: 'SMS' },
-];
-
-const SLOTS: Array<{
-  id: AlertSlot;
-  label: string;
-  time: string;
-  icon: React.ComponentType<{ className?: string }>;
-}> = [
-  { id: 'morning', label: 'Morning', time: '7:30 AM', icon: Sun },
-  { id: 'afternoon', label: 'Afternoon', time: '1:30 PM', icon: Sunrise },
-  { id: 'evening', label: 'Evening', time: '6:30 PM', icon: Moon },
-];
 
 /**
  * Onboarding step 5: how and when alerts arrive.
@@ -83,7 +61,7 @@ export function AlertsStep({ userEmail, onBack, onFinish }: AlertsStepProps) {
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            {CHANNELS.map(({ id, label }) => {
+            {ALERT_CHANNELS.map(({ id, label }) => {
               const included = FREE_PLAN_ALERTS.channels.includes(id);
               return (
                 <span
@@ -128,7 +106,7 @@ export function AlertsStep({ userEmail, onBack, onFinish }: AlertsStepProps) {
           </div>
 
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-            {SLOTS.map(({ id, label, time, icon: Icon }) => {
+            {ALERT_SLOTS.map(({ id, label, time, icon: Icon }) => {
               const included = FREE_PLAN_ALERTS.slots.includes(id);
               return (
                 <span

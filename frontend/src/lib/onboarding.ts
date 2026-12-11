@@ -15,6 +15,8 @@ export interface OnboardingRecord {
   skillsCompanies?: SkillsCompaniesData;
   selectedPlan?: PlanId;
   alerts?: AlertsPreferencesData;
+  /** False when the user paused alerts in the dashboard. Missing means on. */
+  alertsEnabled?: boolean;
 }
 
 const ONBOARDING_KEY = 'fletchwise_onboarding_v4';
