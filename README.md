@@ -1,14 +1,14 @@
-# Job Alert App
+# Fletchwise
 
 Users sign in with Google, save their job preferences, and receive emails of fresh job openings at the times they choose. Jobs come from the public Greenhouse Job Board API for a company list that admins maintain from a UI.
 
-This repo is currently a **skeleton only**: folder structure, project scaffolding and Docker. The database schema (17 tables, 5 migrations) and startup recovery statements A to C are in place. Fetch, prepare and send worker logic, auth and UI screens are not implemented yet. The full design is in the High-Level Design document (`Job-Alert-App-HLD.pdf`, draft v1).
+Work in progress. In place: the database schema (17 tables, 5 migrations), startup recovery statements A to C, email sending (W3), Google sign-in, and the first UI screens: sign-in, all six onboarding steps (Free plan only), the user dashboard (sample jobs), and the admin dashboard (sample data, local development only). Every page has its own address. Only sign-in is connected to the API; onboarding answers are still saved **only in the browser**. Not implemented yet: the fetch and prepare workers, the rest of the API behind the UI, and billing. See [docs/frontend.md](docs/frontend.md) for what is built and what is mocked. The full design is in the High-Level Design document (`Job-Alert-App-HLD.pdf`, draft v1).
 
 ## Tech stack
 
 | Layer     | Choice                                                                 |
 |-----------|------------------------------------------------------------------------|
-| Frontend  | React + TypeScript, built with Vite, served by nginx                   |
+| Frontend  | React + TypeScript, Tailwind CSS, built with Vite, served by nginx     |
 | Backend   | ASP.NET Core (.NET 8) modular monolith, EF Core + Npgsql               |
 | Database  | PostgreSQL 16                                                          |
 | Container | docker-compose with 3 services: `frontend`, `backend`, `db`            |
@@ -20,20 +20,20 @@ backend/
   JobAlert.sln
   Dockerfile
   src/
-    JobAlert.Api            ASP.NET Core Web API (Program.cs, /health)
+    JobAlert.Api            ASP.NET Core Web API (Program.cs, /health, sign-in)
     JobAlert.Core           domain types (empty for now)
     JobAlert.Infrastructure EF Core / Npgsql data access (references Core)
     JobAlert.Workers        startup recovery and the three workers (references Core, Infrastructure)
       Recovery/             W0 StartupRecoveryService
       Fetch/                W1 FetchWorker, FetchOptions
       Prepare/              W2 PrepareWorker, PrepareOptions
-      Send/                 W3 SendWorker, SendOptions
+      Send/                 W3 SendWorker, SendProcessor, SendOptions, email templates
   tests/
     JobAlert.Core.Tests     xUnit placeholder test
-    JobAlert.Api.Tests      xUnit test calling /health via WebApplicationFactory
+    JobAlert.Api.Tests      xUnit tests of the endpoints (needs Docker)
 frontend/                   Vite React-TS app, Dockerfile, nginx.conf
-  src/{api,auth,pages,components,test}
-docs/                       design documents: backend-architecture.md, schema.md, workers.md, flows.md
+  src/{api,auth,pages,components,data,lib,test}
+docs/                       design documents: backend-architecture.md, frontend.md, schema.md, workers.md, flows.md
 .claude/CLAUDE.md           briefing for Claude Code, links to the docs above
 docker-compose.yml          frontend + backend + db
 .env.example                every environment variable with dummy values
@@ -45,8 +45,11 @@ Project references: `Api -> Core, Infrastructure, Workers`; `Infrastructure -> C
 
 ```bash
 cp .env.example .env
+# set Jwt__Key in .env to the output of: openssl rand -base64 48
 docker compose up --build
 ```
+
+The backend does not start with the dummy `Jwt__Key`, because anyone could use it to forge a session. Sign-in also needs a real `Google__ClientId`; see [docs/backend-architecture.md](docs/backend-architecture.md#sign-in).
 
 Podman works too: run `podman machine start` once, then `podman compose up --build`.
 
@@ -66,7 +69,7 @@ Greenhouse -> W1 fetch -> jobs, job_roles, fetch_runs, companies
                        -> notification_schedule (pending, at the user's time)   QUEUE 1
               W2 prepare (claims with SKIP LOCKED, every 1 min)
                        -> email_deliveries (ready) + user_job_deliveries         QUEUE 2 (outbox)
-              W3 send (claims with SKIP LOCKED, every 15-30 s)
+              W3 send (claims with SKIP LOCKED, every 150 s)
                        -> email provider -> sent / retry / failed
 W0 startup recovery runs once, first: migrations, then repairs stuck rows in both queues
 ```
@@ -76,12 +79,12 @@ W0 startup recovery runs once, first: migrations, then repairs stuck rows in bot
 | W0 | `StartupRecoveryService` | once at start | migrate, repair stuck rows | migrations and A to C done, D to F planned |
 | W1 | `FetchWorker` | checks every minute, fetches at 3 slot times | jobs in, role matches stored, slots planned | stub |
 | W2 | `PrepareWorker` | every 1 minute | match jobs to each due user, create the email record | stub |
-| W3 | `SendWorker` | every 15 to 30 seconds | send, retry, record the result | stub |
+| W3 | `SendWorker` | every 150 seconds | send via Brevo SMTP, retry, record the result | done, smoke test pending |
 
 The detailed steps of each worker are in the XML comments on its class. Settings are in the `Fetch`, `Prepare`, `Send` and `Recovery` sections of `appsettings.json`.
 
 Status flow of `notification_schedule`: `idle -> pending -> processing -> idle` (back to `pending` on error, `failed` after 3 attempts).
-Status flow of `email_deliveries`: `ready -> sending -> sent -> bounced | complained` (`sending -> ready` on retry, `sending -> failed` after 3 attempts).
+Status flow of `email_deliveries`: `ready -> sending -> sent -> bounced | complained` (`sending -> ready` on retry, `sending -> failed` after 5 attempts).
 
 ## Startup recovery
 
@@ -111,6 +114,8 @@ cd frontend
 npm ci
 npm run dev                              # proxies /api to http://localhost:8080
 ```
+
+For Google sign-in, copy `frontend/.env.example` to `frontend/.env.local` and set the client id. Without it, or without the backend, use "Continue as sample user"; that button exists only in local development.
 
 ## Tests
 

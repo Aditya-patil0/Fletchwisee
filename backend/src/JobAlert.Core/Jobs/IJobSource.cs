@@ -1,0 +1,51 @@
+using JobAlert.Core.Entities;
+
+namespace JobAlert.Core.Jobs;
+
+/// <summary>One job as read from a company's job board, before it is stored.</summary>
+/// <param name="WorkMode">One of remote, hybrid, onsite, unknown (the jobs.work_mode CHECK values).</param>
+public sealed record FetchedJob(
+    string ExternalId,
+    string Title,
+    string? Location,
+    string? Department,
+    string Url,
+    string? DescriptionText,
+    DateTimeOffset? PostedAt,
+    string WorkMode);
+
+public enum JobSourceFailure
+{
+    /// <summary>The board does not exist (wrong slug). Retrying will not help.</summary>
+    NotFound,
+
+    /// <summary>The provider asked us to slow down and retries ran out.</summary>
+    RateLimited,
+
+    /// <summary>The provider answered 5xx and retries ran out.</summary>
+    ServerError,
+
+    /// <summary>No answer in time and retries ran out.</summary>
+    Timeout,
+
+    /// <summary>Connection problem and retries ran out.</summary>
+    Network,
+
+    /// <summary>The answer was not what we expected (other 4xx, or not valid JSON).</summary>
+    BadResponse,
+}
+
+public sealed record JobSourceResult(IReadOnlyList<FetchedJob> Jobs, JobSourceFailure? Failure, string? Error)
+{
+    public bool IsSuccess => Failure is null;
+
+    public static JobSourceResult Success(IReadOnlyList<FetchedJob> jobs) => new(jobs, null, null);
+
+    public static JobSourceResult Fail(JobSourceFailure failure, string error) => new([], failure, error);
+}
+
+public interface IJobSource
+{
+    /// <summary>Reads every open job of one company. Never throws for provider problems; returns the failure instead.</summary>
+    Task<JobSourceResult> GetJobsAsync(Company company, CancellationToken cancellationToken);
+}

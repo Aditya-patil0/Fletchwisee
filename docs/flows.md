@@ -2,7 +2,7 @@
 
 How data moves through the system, from a user signing in to an email arriving. Diagrams are Mermaid (rendered by GitHub and the VS Code Markdown preview). Behaviour details and SQL are in [workers.md](workers.md); tables are in [schema.md](schema.md).
 
-Legend: **planned** means designed but not coded yet. Only the schema, migrations, `/health` and recovery statements A to C exist today.
+Legend: **planned** means designed but not coded yet. The schema, migrations, `/health`, recovery statements A to C, email sending (W3) and Google sign-in exist today.
 
 ## 1. System overview
 
@@ -70,12 +70,12 @@ flowchart TD
     W2 -->|one transaction| ED[(email_deliveries<br/>QUEUE 2, status ready)]
     W2 -->|one transaction| UJD[(user_job_deliveries)]
     W2 -->|schedule row back to idle| NS
-    ED -->|claim, SKIP LOCKED, every 15-30 s| W3[W3 Send]
+    ED -->|claim, SKIP LOCKED, every 150 s| W3[W3 Send]
     UJD --> W3
     W3 -->|render by plan_code| Mail[Email provider]
     Mail -->|accepted| Sent[status sent]
     W3 -->|transient error| Retry[status ready,<br/>later next_attempt_at]
-    W3 -->|permanent error or 3 attempts| Fail[status failed,<br/>jobs released]
+    W3 -->|permanent error or 5 attempts| Fail[status failed,<br/>jobs released]
 ```
 
 ## 4. W1 Fetch worker flow
@@ -108,10 +108,12 @@ flowchart TD
 ```
 
 Notes:
-- A new company's first fetch keeps only jobs published in the last 24 hours, so the first run does not create a flood.
+- A new company's back catalogue is stored with `first_seen_at` set to each job's own posted date when it is older than 24 hours, so only recent jobs count as new and the first runs do not create a flood.
 - The vanished-jobs update (step 5) runs only for companies whose fetch succeeded, so an outage never deactivates real jobs.
 - `next_run_at = GREATEST(now(), (today + local_time) AT TIME ZONE users.timezone)`: a fetch that finishes after the user's chosen time sends straight away instead of skipping the slot.
 - Catch-up: the timer checks "is a slot due and not yet run today", so a restart at 06:20 still runs the 06:00 fetch.
+
+Slots, running W1 by hand and the local Podman recipe are in [workers.md](workers.md#how-w1-runs-in-short).
 
 ## 5. W2 Prepare worker flow
 
@@ -143,16 +145,16 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    T[Every 15 to 30 s] --> Claim[claim up to 20 deliveries<br/>ready and next_attempt_at due<br/>status to sending, attempts + 1]
+    T[Every 150 s] --> Quota[daily cap: 300 minus sent in the last 24 h] --> Claim[claim up to min of 20 and the quota<br/>ready and next_attempt_at due<br/>status to sending, attempts + 1]
     Claim --> Load[load delivery, jobs by position, user]
     Load --> Pre{User unsubscribed or inactive,<br/>or email older than 3 h?}
     Pre -->|yes| FailRel[status failed with reason,<br/>release jobs]
-    Pre -->|no| Render[render template by plan_code,<br/>add unsubscribe link and<br/>List-Unsubscribe header]
-    Render --> Send[IEmailSender.SendAsync<br/>idempotency key = delivery id]
+    Pre -->|no| Render[render template by plan_code,<br/>build Message-ID from the delivery identity]
+    Render --> Send[IEmailSender.SendAsync<br/>Brevo SMTP via MailKit]
     Send --> R{Result}
     R -->|accepted| Sent[status sent<br/>provider_message_id, sent_at]
-    R -->|transient: timeout, 429, 5xx| Tr{attempts < 3?}
-    Tr -->|yes| Ready[status ready,<br/>next_attempt_at = now + 1, 5 or 15 min,<br/>error saved]
+    R -->|transient: connection, timeout, login, 4xx| Tr{attempts < 5?}
+    Tr -->|yes| Ready[status ready,<br/>next_attempt_at = now + 1, 5, 15, 30 or 60 min,<br/>error saved]
     Tr -->|no| FailRel2[status failed, release jobs, alert admin]
     R -->|permanent: invalid address| FailRel2
     Sent -.->|webhook later| BC[bounced or complained]
@@ -184,7 +186,7 @@ stateDiagram-v2
     ready --> sending: W3 claims
     sending --> sent: provider accepted
     sending --> ready: transient error, retry later
-    sending --> failed: permanent error or 3 attempts
+    sending --> failed: permanent error or 5 attempts
     ready --> failed: recovery E, older than 3 h
     sending --> ready: recovery D, stuck with attempts left
     sending --> failed: recovery D, stuck with attempts used
@@ -218,7 +220,7 @@ stateDiagram-v2
 | W3 after provider accepted, before marking `sent` | delivery `sending`, email already delivered | Retry may send a duplicate. Accepted; the idempotency key reduces it |
 | Two app instances start together | none | Recovery statements are idempotent; W1 uses the advisory lock; W2 and W3 use `SKIP LOCKED` |
 
-Recovery A to C are implemented. D to F are planned.
+Recovery A to C and F are implemented. D and E are planned.
 
 ## 9. Plan limits
 
@@ -237,6 +239,8 @@ Recovery A to C are implemented. D to F are planned.
 
 ### Sign-in and onboarding
 
+Sign-in is built; saving the profile is not. The onboarding and user dashboard screens exist, but use browser storage instead of these API calls, and do not collect a date of birth; see [frontend.md](frontend.md#mocked-parts-replace-before-any-deployment).
+
 ```mermaid
 sequenceDiagram
     actor U as User
@@ -245,8 +249,9 @@ sequenceDiagram
     participant DB as PostgreSQL
     U->>FE: Sign in with Google
     FE->>API: Google ID token
-    API->>API: validate token (Google:ClientId), issue JWT (Jwt:Key)
-    API->>DB: upsert users by google_sub (plan free, timezone Asia/Kolkata)
+    API->>API: validate token (Google:ClientId)
+    API->>DB: create or update users by google_sub (plan free, timezone Asia/Kolkata)
+    API-->>FE: session cookie (JWT signed with Jwt:Key), user and onboardingCompleted
     U->>FE: onboarding: phone, date of birth, roles (1 to 5), company types (1 to 3), optional filters, slot times
     FE->>API: save profile
     API->>API: encrypt phone and date of birth
@@ -264,6 +269,8 @@ Until `onboarding_completed` is true, W1's slot plan skips the user.
 - Unsubscribe (link in the email, or complaint webhook) sets `users.unsubscribed_at`: W1 does not plan, W2 and W3 drop the work.
 
 ### Admin: companies and roles
+
+This is the target flow. Today the admin screens work on sample data, in local development only; see [frontend.md](frontend.md#admin-dashboard).
 
 ```mermaid
 flowchart LR
@@ -295,11 +302,13 @@ sequenceDiagram
 | Flow | Code location | State |
 |------|---------------|-------|
 | Startup, recovery A to C | `JobAlert.Workers/Recovery/StartupRecoveryService.cs` | done |
-| Recovery D to F | same file, documented in its comments | planned |
-| Fetch (W1) | `JobAlert.Workers/Fetch/FetchWorker.cs` | stub with documented steps |
+| Recovery D and E | same file, documented in its comments | planned |
+| Recovery F (orphan fetch runs) | same file | done |
+| Fetch (W1) | `JobAlert.Workers/Fetch/FetchWorker.cs` (timer), `FetchProcessor.cs` (the run), `SlotScheduler.cs` (due check) | done; checked once against the real Greenhouse API |
 | Prepare (W2) | `JobAlert.Workers/Prepare/PrepareWorker.cs` | stub with documented steps |
-| Send (W3) | `JobAlert.Workers/Send/SendWorker.cs` | stub with documented steps |
+| Send (W3) | `JobAlert.Workers/Send/SendWorker.cs` and `SendProcessor.cs` | done; real Brevo smoke test pending |
 | Tables, constraints, indexes | `JobAlert.Infrastructure/Persistence/Configurations/*.cs` and `Migrations/` | done |
-| Greenhouse client, `IJobSource` | not created | planned |
-| `IEmailSender` and provider | not created | planned |
-| Auth, onboarding, admin, webhooks | `JobAlert.Api` | planned |
+| Greenhouse client, `IJobSource` | `JobAlert.Core/Jobs/IJobSource.cs`, `JobAlert.Infrastructure/Jobs/GreenhouseJobSource.cs` | done |
+| `IEmailSender` and Brevo SMTP sender | `JobAlert.Core/Email/`, `JobAlert.Infrastructure/Email/SmtpEmailSender.cs` | done |
+| Google sign-in, session, admin role | `JobAlert.Api/Auth/`, `Controllers/AuthController.cs`, `MeController.cs`; `frontend/src/auth/`, `src/api/` | done; a test with a real Google client id is pending |
+| Onboarding, admin, webhooks | `JobAlert.Api` | planned |

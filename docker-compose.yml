@@ -1,6 +1,9 @@
 services:
   frontend:
-    build: ./frontend
+    build:
+      context: ./frontend
+      args:
+        - VITE_GOOGLE_CLIENT_ID=${Google__ClientId}
     ports:
       - "80:80" # the only service reachable from the host
     depends_on:
@@ -14,6 +17,7 @@ services:
       - ConnectionStrings__Default=${ConnectionStrings__Default}
       - Google__ClientId=${Google__ClientId}
       - Jwt__Key=${Jwt__Key}
+      - Admin__Emails=${Admin__Emails:-}
       - Email__ApiKey=${Email__ApiKey}
       - Workers__Enabled=${Workers__Enabled}
     depends_on:

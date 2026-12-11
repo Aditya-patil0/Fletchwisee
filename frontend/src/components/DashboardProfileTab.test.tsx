@@ -1,0 +1,151 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { downloadJson } from '../lib/download';
+import { DashboardProfileTab } from './DashboardProfileTab';
+
+vi.mock('../lib/download', () => ({ downloadJson: vi.fn() }));
+
+function renderTab() {
+  const handlers = {
+    onDetailsChange: vi.fn(),
+    onSelectTab: vi.fn(),
+    onDeleteData: vi.fn(),
+  };
+  render(
+    <DashboardProfileTab
+      theme="dark"
+      profile={{
+        fullName: 'Asha Rao',
+        email: 'asha@example.com',
+        countryIso: 'IN',
+        phoneNumber: '9876543210',
+        city: 'Pune, Maharashtra',
+        isWhatsApp: true,
+        linkedinUrl: '',
+        photoDataUrl: null,
+      }}
+      jobPreferences={{
+        primaryRole: 'Backend Developer',
+        secondaryRole: '',
+        workModes: ['Hybrid'],
+        preferredLocations: ['Pune, Maharashtra'],
+      }}
+      skillsCompanies={{
+        skills: ['React', 'Docker', 'SQL'],
+        experience: '1–3 yrs',
+        companyTypes: ['gcc', 'product'],
+        dreamCompanies: [],
+        qualification: 'B.Tech / B.E.',
+        resume: null,
+      }}
+      plan="free"
+      alertsEnabled={false}
+      {...handlers}
+    />
+  );
+  return handlers;
+}
+
+const openCard = (name: RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+
+describe('DashboardProfileTab', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('summarises the saved answers', () => {
+    renderTab();
+    expect(screen.getByRole('heading', { name: 'Asha Rao' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Personal details/ })).toHaveTextContent(
+      '+91 9876543210 · Pune'
+    );
+    expect(screen.getByRole('button', { name: /^Work mode/ })).toHaveTextContent('Hybrid, Pune');
+    expect(screen.getByRole('button', { name: /^Company types/ })).toHaveTextContent(
+      'GCC, Product-based'
+    );
+    expect(screen.getByRole('button', { name: /^Dream companies/ })).toHaveTextContent('None added');
+    expect(screen.getByRole('button', { name: /^Alerts/ })).toHaveTextContent('Paused');
+  });
+
+  it('saves valid personal details, with the same checks as onboarding', async () => {
+    const { onDetailsChange } = renderTab();
+    openCard(/^Personal details/);
+    const dialog = screen.getByRole('dialog', { name: 'Edit personal details' });
+
+    fireEvent.change(within(dialog).getByLabelText('Mobile number'), { target: { value: '1' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(within(dialog).getByText('Enter a valid mobile number.')).toBeInTheDocument();
+    expect(onDetailsChange).not.toHaveBeenCalled();
+
+    fireEvent.change(within(dialog).getByLabelText('Mobile number'), {
+      target: { value: '9000000000' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(onDetailsChange).toHaveBeenCalledWith({
+      profile: expect.objectContaining({ fullName: 'Asha Rao', phoneNumber: '9000000000' }),
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('drops the edits on cancel, but not on Escape', () => {
+    const { onDetailsChange } = renderTab();
+    openCard(/^Work mode/);
+    const dialog = screen.getByRole('dialog', { name: 'Edit job preferences' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remote' }));
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(dialog).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(onDetailsChange).not.toHaveBeenCalled();
+
+    // Opening it again starts from the saved answers.
+    openCard(/^Roles/);
+    expect(screen.getByRole('button', { name: 'Remote' })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('edits skills and companies', () => {
+    const { onDetailsChange } = renderTab();
+    openCard(/^Dream companies/);
+    const dialog = screen.getByRole('dialog', { name: 'Edit skills and companies' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Startup' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(onDetailsChange).toHaveBeenCalledWith({
+      skillsCompanies: expect.objectContaining({ companyTypes: ['gcc', 'product', 'startup'] }),
+    });
+  });
+
+  it('opens the tabs that own the resume, alerts and plan', () => {
+    const { onSelectTab } = renderTab();
+    openCard(/^Resume/);
+    openCard(/^Alerts/);
+    openCard(/^Plan/);
+    expect(onSelectTab.mock.calls).toEqual([['resume'], ['alerts'], ['plan']]);
+  });
+
+  it('downloads the user data', () => {
+    renderTab();
+    openCard(/^Download my data/);
+    expect(downloadJson).toHaveBeenCalledWith(
+      'fletchwise-data.json',
+      expect.objectContaining({
+        profile: expect.objectContaining({ email: 'asha@example.com' }),
+        plan: 'free',
+        alertsEnabled: false,
+      })
+    );
+  });
+
+  it('deletes the saved data only after confirmation', () => {
+    const { onDeleteData } = renderTab();
+    openCard(/^Delete saved data/);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(onDeleteData).not.toHaveBeenCalled();
+
+    openCard(/^Delete saved data/);
+    const dialog = screen.getByRole('dialog', { name: 'Delete your saved data?' });
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete saved data' }));
+    expect(onDeleteData).toHaveBeenCalled();
+  });
+});

@@ -1,0 +1,333 @@
+using JobAlert.Core.Email;
+using JobAlert.Core.Entities;
+using JobAlert.Infrastructure.Email;
+using JobAlert.Infrastructure.Persistence;
+using JobAlert.Workers.Send;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
+
+namespace JobAlert.Workers.Tests;
+
+[Collection(PostgresCollection.Name)]
+public class SendProcessorTests
+{
+    private readonly PostgresFixture _pg;
+
+    public SendProcessorTests(PostgresFixture pg) => _pg = pg;
+
+    private sealed class FakeSender : IEmailSender
+    {
+        private readonly Queue<SendResult> _results = new();
+        public List<OutgoingEmail> Sent { get; } = [];
+        public FakeSender Returns(SendResult r) { _results.Enqueue(r); return this; }
+
+        public Task<SendResult> SendAsync(OutgoingEmail email, CancellationToken ct)
+        {
+            lock (Sent) Sent.Add(email);
+            return Task.FromResult(_results.Count > 0 ? _results.Dequeue() : SendResult.Accepted());
+        }
+    }
+
+    private static SendOptions Fast(Action<SendOptions>? tweak = null)
+    {
+        var o = new SendOptions { RatePerSec = 0 };
+        tweak?.Invoke(o);
+        return o;
+    }
+
+    private static SendProcessor Processor(AppDbContext db, FakeSender sender, SendOptions options, EmailOptions? email = null) =>
+        new(db,
+            new EmailTemplateRenderer(new FakeTimeProvider(DateTimeOffset.UtcNow)),
+            sender,
+            Options.Create(options),
+            Options.Create(email ?? new EmailOptions { FromAddress = "alerts@example.com", MessageIdDomain = "example.com" }),
+            NullLogger<SendProcessor>.Instance);
+
+    /// <summary>Seeds a user, a company, two jobs and a delivery. Returns the delivery id.</summary>
+    private static async Task<long> SeedDeliveryAsync(
+        AppDbContext db,
+        Action<User>? user = null,
+        Action<EmailDelivery>? delivery = null,
+        string plan = "pro")
+    {
+        var u = new User
+        {
+            Id = Guid.NewGuid(), GoogleSub = Guid.NewGuid().ToString("N"),
+            Email = $"{Guid.NewGuid():N}@example.com", FullName = "Sanket Sawant",
+            CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow,
+        };
+        user?.Invoke(u);
+        db.Users.Add(u);
+
+        var company = await db.Companies.FirstOrDefaultAsync();
+        if (company is null)
+        {
+            company = new Company
+            {
+                Name = "Acme", AtsSlug = "acme", CompanyTypeId = 2,
+                CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow,
+            };
+            db.Companies.Add(company);
+            await db.SaveChangesAsync();
+        }
+
+        var jobs = Enumerable.Range(1, 2).Select(i => new Job
+        {
+            CompanyId = company.Id, ExternalId = Guid.NewGuid().ToString("N"), Title = $"Engineer {i}",
+            Url = "https://example.com/job", WorkMode = "remote",
+            FirstSeenAt = DateTimeOffset.UtcNow, LastSeenAt = DateTimeOffset.UtcNow,
+        }).ToList();
+        db.Jobs.AddRange(jobs);
+        await db.SaveChangesAsync();
+
+        var d = new EmailDelivery
+        {
+            UserId = u.Id, SlotType = "morning", LocalDate = DateOnly.FromDateTime(DateTime.UtcNow),
+            PlanCode = plan, JobCount = 2, TotalMatches = 2, Status = "ready",
+            QueuedAt = DateTimeOffset.UtcNow, NextAttemptAt = DateTimeOffset.UtcNow.AddMinutes(-1),
+        };
+        delivery?.Invoke(d);
+        db.EmailDeliveries.Add(d);
+        await db.SaveChangesAsync();
+
+        db.UserJobDeliveries.AddRange(jobs.Select((j, i) => new UserJobDelivery
+        {
+            UserId = u.Id, JobId = j.Id, DeliveryId = d.Id, Position = (short)(i + 1),
+        }));
+        await db.SaveChangesAsync();
+        return d.Id;
+    }
+
+    private static Task<EmailDelivery> LoadAsync(string cs, long id)
+    {
+        var db = PostgresFixture.NewContext(cs);
+        return db.EmailDeliveries.AsNoTracking().SingleAsync(d => d.Id == id);
+    }
+
+    private static Task<int> JobLinksAsync(string cs, long id)
+    {
+        var db = PostgresFixture.NewContext(cs);
+        return db.UserJobDeliveries.CountAsync(x => x.DeliveryId == id);
+    }
+
+    [Fact]
+    public async Task Accepted_email_is_marked_sent_with_its_message_id()
+    {
+        var cs = await _pg.CreateDatabaseAsync();
+        await using var db = PostgresFixture.NewContext(cs);
+        var id = await SeedDeliveryAsync(db);
+        var sender = new FakeSender();
+
+        var result = await Processor(db, sender, Fast()).ProcessBatchAsync(default);
+
+        Assert.Equal(new SendBatchResult(1, 1, 0, 0), result);
+        var d = await LoadAsync(cs, id);
+        Assert.Equal("sent", d.Status);
+        Assert.NotNull(d.SentAt);
+        Assert.Null(d.LockedAt);
+        Assert.Equal(1, d.Attempts);
+        var mail = Assert.Single(sender.Sent);
+        Assert.Equal(mail.MessageId, d.ProviderMessageId);
+        Assert.Equal(MessageIdFactory.Create(id, d.UserId, "morning", d.LocalDate, "example.com"), mail.MessageId);
+        Assert.Contains("automated email from Fletchwise", mail.HtmlBody);
+    }
+
+    [Fact]
+    public async Task Transient_error_goes_back_to_ready_with_a_later_time()
+    {
+        var cs = await _pg.CreateDatabaseAsync();
+        await using var db = PostgresFixture.NewContext(cs);
+        var id = await SeedDeliveryAsync(db);
+        var sender = new FakeSender().Returns(SendResult.Transient("timeout"));
+
+        var result = await Processor(db, sender, Fast()).ProcessBatchAsync(default);
+
+        Assert.Equal(new SendBatchResult(1, 0, 1, 0), result);
+        var d = await LoadAsync(cs, id);
+        Assert.Equal("ready", d.Status);
+        Assert.Equal(1, d.Attempts);
+        Assert.Equal("timeout", d.Error);
+        Assert.Null(d.LockedAt);
+        Assert.True(d.NextAttemptAt > DateTimeOffset.UtcNow);
+        Assert.Equal(2, await JobLinksAsync(cs, id));
+    }
+
+    [Fact]
+    public async Task Last_allowed_attempt_fails_the_delivery_and_releases_the_jobs()
+    {
+        var cs = await _pg.CreateDatabaseAsync();
+        await using var db = PostgresFixture.NewContext(cs);
+        var id = await SeedDeliveryAsync(db, delivery: d => d.Attempts = 4); // the claim makes it the 5th
+        var sender = new FakeSender().Returns(SendResult.Transient("timeout"));
+
+        var result = await Processor(db, sender, Fast()).ProcessBatchAsync(default);
+
+        Assert.Equal(new SendBatchResult(1, 0, 0, 1), result);
+        var d = await LoadAsync(cs, id);
+        Assert.Equal("failed", d.Status);
+        Assert.Equal(5, d.Attempts);
+        Assert.Contains("Gave up after 5 attempts", d.Error);
+        Assert.Equal(0, await JobLinksAsync(cs, id));
+    }
+
+    [Fact]
+    public async Task Permanent_error_fails_at_once_and_releases_the_jobs()
+    {
+        var cs = await _pg.CreateDatabaseAsync();
+        await using var db = PostgresFixture.NewContext(cs);
+        var id = await SeedDeliveryAsync(db);
+        var sender = new FakeSender().Returns(SendResult.Permanent("mailbox does not exist"));
+
+        await Processor(db, sender, Fast()).ProcessBatchAsync(default);
+
+        var d = await LoadAsync(cs, id);
+        Assert.Equal("failed", d.Status);
+        Assert.Equal(1, d.Attempts);
+        Assert.Equal(0, await JobLinksAsync(cs, id));
+    }
+
+    [Fact]
+    public async Task Unsubscribed_user_is_dropped_without_sending()
+    {
+        var cs = await _pg.CreateDatabaseAsync();
+        await using var db = PostgresFixture.NewContext(cs);
+        var id = await SeedDeliveryAsync(db, user: u => u.UnsubscribedAt = DateTimeOffset.UtcNow);
+        var sender = new FakeSender();
+
+        await Processor(db, sender, Fast()).ProcessBatchAsync(default);
+
+        Assert.Empty(sender.Sent);
+        var d = await LoadAsync(cs, id);
+        Assert.Equal("failed", d.Status);
+        Assert.Contains("unsubscribed", d.Error);
+        Assert.Equal(0, await JobLinksAsync(cs, id));
+    }
+
+    [Fact]
+    public async Task Inactive_user_is_dropped_without_sending()
+    {
+        var cs = await _pg.CreateDatabaseAsync();
+        await using var db = PostgresFixture.NewContext(cs);
+        var id = await SeedDeliveryAsync(db, user: u => u.IsActive = false);
+        var sender = new FakeSender();
+
+        await Processor(db, sender, Fast()).ProcessBatchAsync(default);
+
+        Assert.Empty(sender.Sent);
+        Assert.Equal("failed", (await LoadAsync(cs, id)).Status);
+    }
+
+    [Fact]
+    public async Task Email_prepared_too_long_ago_is_dropped()
+    {
+        var cs = await _pg.CreateDatabaseAsync();
+        await using var db = PostgresFixture.NewContext(cs);
+        var id = await SeedDeliveryAsync(db, delivery: d => d.QueuedAt = DateTimeOffset.UtcNow.AddHours(-4));
+        var sender = new FakeSender();
+
+        await Processor(db, sender, Fast()).ProcessBatchAsync(default);
+
+        Assert.Empty(sender.Sent);
+        var d = await LoadAsync(cs, id);
+        Assert.Equal("failed", d.Status);
+        Assert.Contains("3h ago", d.Error);
+        Assert.Equal(0, await JobLinksAsync(cs, id));
+    }
+
+    [Fact]
+    public async Task Unknown_plan_fails_permanently()
+    {
+        var cs = await _pg.CreateDatabaseAsync();
+        await using var db = PostgresFixture.NewContext(cs);
+        var id = await SeedDeliveryAsync(db, plan: "gold");
+
+        await Processor(db, new FakeSender(), Fast()).ProcessBatchAsync(default);
+
+        Assert.Equal("failed", (await LoadAsync(cs, id)).Status);
+        Assert.Equal(0, await JobLinksAsync(cs, id));
+    }
+
+    [Fact]
+    public async Task Daily_limit_stops_claiming_and_uses_no_attempt()
+    {
+        var cs = await _pg.CreateDatabaseAsync();
+        await using var db = PostgresFixture.NewContext(cs);
+        await SeedDeliveryAsync(db, delivery: d => { d.Status = "sent"; d.SentAt = DateTimeOffset.UtcNow.AddHours(-1); });
+        var waiting = await SeedDeliveryAsync(db);
+        var sender = new FakeSender();
+
+        var result = await Processor(db, sender, Fast(o => o.DailyLimit = 1)).ProcessBatchAsync(default);
+
+        Assert.Equal(SendBatchResult.None, result);
+        Assert.Empty(sender.Sent);
+        var d = await LoadAsync(cs, waiting);
+        Assert.Equal("ready", d.Status);
+        Assert.Equal(0, d.Attempts);
+    }
+
+    [Fact]
+    public async Task Only_the_remaining_quota_is_claimed()
+    {
+        var cs = await _pg.CreateDatabaseAsync();
+        await using var db = PostgresFixture.NewContext(cs);
+        await SeedDeliveryAsync(db, delivery: d => { d.Status = "sent"; d.SentAt = DateTimeOffset.UtcNow.AddHours(-1); });
+        for (var i = 0; i < 3; i++) await SeedDeliveryAsync(db);
+        var sender = new FakeSender();
+
+        var result = await Processor(db, sender, Fast(o => o.DailyLimit = 3)).ProcessBatchAsync(default);
+
+        Assert.Equal(2, result.Claimed);
+        Assert.Equal(2, sender.Sent.Count);
+    }
+
+    [Fact]
+    public async Task Rows_not_due_yet_are_not_claimed()
+    {
+        var cs = await _pg.CreateDatabaseAsync();
+        await using var db = PostgresFixture.NewContext(cs);
+        var id = await SeedDeliveryAsync(db, delivery: d => d.NextAttemptAt = DateTimeOffset.UtcNow.AddMinutes(10));
+
+        var result = await Processor(db, new FakeSender(), Fast()).ProcessBatchAsync(default);
+
+        Assert.Equal(SendBatchResult.None, result);
+        Assert.Equal("ready", (await LoadAsync(cs, id)).Status);
+    }
+
+    [Fact]
+    public async Task Missing_sender_settings_leave_everything_untouched()
+    {
+        var cs = await _pg.CreateDatabaseAsync();
+        await using var db = PostgresFixture.NewContext(cs);
+        var id = await SeedDeliveryAsync(db);
+
+        var result = await Processor(db, new FakeSender(), Fast(), new EmailOptions()).ProcessBatchAsync(default);
+
+        Assert.Equal(SendBatchResult.None, result);
+        Assert.Equal(0, (await LoadAsync(cs, id)).Attempts);
+    }
+
+    [Fact]
+    public async Task Two_processors_never_claim_the_same_row()
+    {
+        var cs = await _pg.CreateDatabaseAsync();
+        await using (var seed = PostgresFixture.NewContext(cs))
+            for (var i = 0; i < 12; i++) await SeedDeliveryAsync(seed);
+
+        var senderA = new FakeSender();
+        var senderB = new FakeSender();
+        await using var dbA = PostgresFixture.NewContext(cs);
+        await using var dbB = PostgresFixture.NewContext(cs);
+
+        await Task.WhenAll(
+            Processor(dbA, senderA, Fast(o => o.BatchSize = 12)).ProcessBatchAsync(default),
+            Processor(dbB, senderB, Fast(o => o.BatchSize = 12)).ProcessBatchAsync(default));
+
+        var all = senderA.Sent.Concat(senderB.Sent).Select(m => m.MessageId).ToList();
+        Assert.Equal(12, all.Count);
+        Assert.Equal(12, all.Distinct().Count());
+        await using var check = PostgresFixture.NewContext(cs);
+        Assert.Equal(12, await check.EmailDeliveries.CountAsync(d => d.Status == "sent" && d.Attempts == 1));
+    }
+}

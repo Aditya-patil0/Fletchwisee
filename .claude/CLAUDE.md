@@ -1,4 +1,4 @@
-# Fletchwise (Job Alert App)
+# Fletchwise (job alert app)
 
 Users sign in with Google, save job preferences, and get emails of fresh job openings at the times they choose. Jobs come from the public Greenhouse Job Board API for a company list that admins maintain.
 
@@ -7,16 +7,17 @@ Stack: React + TypeScript (Vite, nginx) frontend; ASP.NET Core (.NET 8) modular 
 ## Reference docs (read before changing the area)
 
 - @../docs/backend-architecture.md : projects, rules, migrations, configuration
+- @../docs/frontend.md : stack, screens, layout, mocked parts, UI tests
 - @../docs/schema.md : all 17 tables, constraints, indexes, migrations, status flows
 - @../docs/workers.md : W0 to W3 behaviour, claim SQL, failure handling, tests, build order
 - @../docs/flows.md : end-to-end flows, Mermaid diagrams, state machines, crash recovery map, planned user flows
 
-Keep these in step with the code. If you change a table, a migration, a worker's behaviour or a config key, update the matching doc in the same change.
+Keep these in step with the code. If you change a table, a migration, a worker's behaviour, a config key or a UI screen, update the matching doc in the same change.
 
 ## Layout
 
 ```
-backend/src/JobAlert.Api            Web API (Program.cs, /health)
+backend/src/JobAlert.Api            Web API (Program.cs, /health, Auth/, Controllers/)
 backend/src/JobAlert.Core           Entities only; no EF/Npgsql types
 backend/src/JobAlert.Infrastructure AppDbContext, Configurations/, Migrations/
 backend/src/JobAlert.Workers        Recovery/ Fetch/ Prepare/ Send/
@@ -43,8 +44,13 @@ docs/                               design docs
 ## Current status
 
 - Done: schema (17 tables, 5 migrations: InitCore, JobsAndCompanies, Notifications, BillingAndAudit, WorkerOutbox); recovery migrations plus statements A to C; `/health`.
-- Stubs with documented behaviour only: `FetchWorker`, `PrepareWorker`, `SendWorker`. Recovery D to F are documented, not written.
-- Not started: `IJobSource`, Greenhouse client, `IEmailSender`, auth, admin and webhook endpoints, frontend screens.
+- Done: `SendWorker` and `SendProcessor` (W3), `IEmailSender` with the Brevo SMTP sender (MailKit), the three HTML email templates and renderer, `GET /api/admin/settings` (read-only, admins only, secrets masked).
+- Done: Google sign-in in the API (`JobAlert.Api/Auth/`): `POST /api/auth/google`, `POST /api/auth/logout`, `GET /api/me`. Session is a JWT in an httpOnly cookie. Every new endpoint needs a session unless marked `[AllowAnonymous]`; admin ones add `[Authorize(Roles = "admin")]`.
+- Done: `FetchWorker` and `FetchProcessor` (W1), `IJobSource` with the Greenhouse client, and recovery statement F.
+- Stub with documented behaviour only: `PrepareWorker`. Recovery D and E are documented, not written.
+- Done: Google sign-in in the frontend (`src/auth/google.ts`, `src/api/auth.ts`, `SignInCard`). The client id is `VITE_GOOGLE_CLIENT_ID`, read at build time.
+- Frontend: all six onboarding steps, the user dashboard, and the admin dashboard, on mock data (`src/lib/onboarding.ts` uses localStorage; `src/data/dashboardJobs.ts`, `src/data/adminData.ts` and `src/data/adminInsights.ts` are sample data). Page addresses are in `src/lib/navigation.ts` (no router library). Admin opens at `/admin`, in local development only: it shows sample data and does not check the admin role yet, so keep it out of production builds. Only sign-in is connected to the API.
+- Not started: rate limiting, profile, admin and webhook endpoints, billing.
 
 ## Commands
 
@@ -56,5 +62,7 @@ dotnet run --project src/JobAlert.Api          # http://localhost:8080/health
 cd ../frontend && npm ci && npm run dev
 docker compose up --build                       # from the repo root, after cp .env.example .env
 ```
+
+CI: `.github/workflows/tests.yml` runs on every pull request (and on pushes to main and dev). Backend job: build, then `dotnet test` for every project under `backend/tests/`, so a new test project is picked up without editing the workflow. Frontend job: lint, test, build. The Postgres tests need Docker (GitHub runners have it). Without Docker, start a Postgres 16 yourself and set `TEST_POSTGRES_CONNECTION` to its admin connection string (for example `Host=localhost;Port=5433;Username=postgres;Password=...;Database=postgres`) before `dotnet test`.
 
 Dev database: `localhost:5433`, database `jobalert` (see `appsettings.Development.json`). Set `Workers__Enabled=true` to run migrations and recovery at startup.
