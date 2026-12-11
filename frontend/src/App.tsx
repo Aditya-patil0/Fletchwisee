@@ -33,6 +33,7 @@ import {
   type ResumeFileData,
   type SkillsCompaniesData,
 } from './components/SkillsCompaniesStep';
+import { FirstPasswordCard, SetPasswordCard } from './components/SetPasswordCard';
 import { SignInCard } from './components/SignInCard';
 import { Toast } from './components/Toast';
 import {
@@ -40,6 +41,7 @@ import {
   isAdminPath,
   LAST_STEP,
   navigate,
+  SET_PASSWORD_PATH,
   stepFromPath,
   stepPath,
   usePath,
@@ -50,6 +52,7 @@ import {
   loadOnboarding,
   saveOnboarding,
 } from './lib/onboarding';
+import { hasSkippedPassword, skipPassword } from './lib/password';
 import { loadTheme, saveTheme, type Theme } from './lib/theme';
 
 // The admin dashboard shows sample data and does not check the admin role yet, so it exists only in
@@ -132,6 +135,10 @@ export default function App() {
   const path = usePath();
   // True until we know whether the browser still has a session from an earlier visit.
   const [checkingSession, setCheckingSession] = useState(true);
+  // The user as the API knows them. Null when signed out, and for the sample user.
+  const [account, setAccount] = useState<CurrentUser | null>(null);
+  // Just signed in with Google and still without a password, so offer to set one.
+  const [passwordOffer, setPasswordOffer] = useState<CurrentUser | null>(null);
   const [theme, setTheme] = useState<Theme>(loadTheme);
   const [profile, setProfile] = useState<UserProfileData>(EMPTY_PROFILE);
   const [jobPreferences, setJobPreferences] = useState<JobPreferencesData>(DEFAULT_PREFERENCES);
@@ -149,9 +156,12 @@ export default function App() {
   // sign-in screen at any address, and goes on to that address afterwards.
   const showAdmin = AdminDashboardView !== null && isAdminPath(path);
   const isSignedIn = profile.email !== '';
-  const pagePath = isSignedIn && !showAdmin ? allowedPath(path, maxCompletedStep) : path;
-  const onboardingStep = isSignedIn ? stepFromPath(pagePath) : -1; // -1: not in onboarding
-  const showDashboard = isSignedIn && !showAdmin && onboardingStep === -1;
+  // An emailed link opens for everyone, also while someone is signed in.
+  const showSetPassword = path === SET_PASSWORD_PATH;
+  const showAuth = !isSignedIn || showSetPassword;
+  const pagePath = !showAuth && !showAdmin ? allowedPath(path, maxCompletedStep) : path;
+  const onboardingStep = showAuth ? -1 : stepFromPath(pagePath); // -1: not in onboarding
+  const showDashboard = !showAuth && !showAdmin && onboardingStep === -1;
 
   // Slides forward (1) or back (-1), also when the browser's buttons change the step.
   const [slide, setSlide] = useState({ step: onboardingStep, direction: 1 });
@@ -172,7 +182,8 @@ export default function App() {
   );
 
   // Sign-in and onboarding are always dark; the theme choice applies to the dashboards.
-  useEffect(() => {
+  // A layout effect, so a page never shows in the wrong theme first.
+  useLayoutEffect(() => {
     const usesTheme = showAdmin || showDashboard;
     document.documentElement.classList.toggle('dark', !usesTheme || theme === 'dark');
   }, [showAdmin, showDashboard, theme]);
@@ -191,7 +202,7 @@ export default function App() {
   };
 
   // Fills in anything this user saved earlier in this browser, so they continue where they stopped.
-  const handleSignedIn = (user: { email: string; fullName: string | null }) => {
+  const handleSignedIn = (user: Pick<CurrentUser, 'email' | 'fullName'>) => {
     const saved = loadOnboarding(user.email);
     setProfile({
       ...EMPTY_PROFILE,
@@ -207,8 +218,20 @@ export default function App() {
     setMaxCompletedStep(getMaxCompletedStep(saved));
   };
 
+  /** Opens the app for a user from the API. */
+  const openAccount = (user: CurrentUser) => {
+    setAccount(user);
+    setPasswordOffer(null);
+    handleSignedIn(user);
+  };
+
+  const handleSignInCard = (user: CurrentUser) => {
+    if (user.hasPassword === false && !hasSkippedPassword(user.id)) setPasswordOffer(user);
+    else openAccount(user);
+  };
+
   const finishSessionCheck = useEffectEvent((user: CurrentUser | null) => {
-    if (user) handleSignedIn(user);
+    if (user) openAccount(user);
     setCheckingSession(false);
   });
 
@@ -301,6 +324,7 @@ export default function App() {
       showNotification('Could not sign you out. Check your connection and try again.');
       return false;
     }
+    setAccount(null);
     setProfile(EMPTY_PROFILE);
     setJobPreferences(DEFAULT_PREFERENCES);
     setSkillsCompanies(DEFAULT_SKILLS_COMPANIES);
@@ -359,6 +383,8 @@ export default function App() {
         <DashboardView
           theme={theme}
           onToggleTheme={handleThemeChange}
+          account={account}
+          onAccountChange={setAccount}
           profile={profile}
           jobPreferences={jobPreferences}
           skillsCompanies={skillsCompanies}
@@ -400,7 +426,7 @@ export default function App() {
           </header>
 
           <div className="relative z-10 flex flex-1 flex-col">
-            {!isSignedIn ? (
+            {showAuth ? (
               <motion.div
                 key="sidebar-auth"
                 initial={{ opacity: 0 }}
@@ -498,7 +524,7 @@ export default function App() {
           <CelebrationCanvas active={isCelebrating} />
 
           <div className="relative z-30 flex w-full justify-center">
-            {!isSignedIn ? (
+            {showAuth ? (
               <motion.div
                 key="stage-auth"
                 initial={{ opacity: 0, y: 6 }}
@@ -512,9 +538,26 @@ export default function App() {
                     aria-label="Loading"
                     className="h-7 w-7 animate-spin text-[#8B6BFF]"
                   />
+                ) : showSetPassword ? (
+                  <SetPasswordCard
+                    onSignedIn={(user) => {
+                      openAccount(user);
+                      navigate('/', { replace: true });
+                    }}
+                    onGiveUp={() => navigate('/', { replace: true })}
+                  />
+                ) : passwordOffer ? (
+                  <FirstPasswordCard
+                    user={passwordOffer}
+                    onDone={openAccount}
+                    onSkip={() => {
+                      skipPassword(passwordOffer.id);
+                      openAccount(passwordOffer);
+                    }}
+                  />
                 ) : (
                   <SignInCard
-                    onSignedIn={handleSignedIn}
+                    onSignedIn={handleSignInCard}
                     onUseSampleUser={() => handleSignedIn(SAMPLE_USER)}
                   />
                 )}

@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Bookmark, Search } from 'lucide-react';
+import type { CurrentUser } from '../api/auth';
 import { DASHBOARD_JOBS, type DashboardJob } from '../data/dashboardJobs';
 import { isResumeEnabled } from '../lib/features';
 import { filterJobs, hasActiveFilters, NO_FILTERS, type JobFilters } from '../lib/jobFilters';
@@ -24,6 +25,9 @@ import type { ResumeFileData, SkillsCompaniesData } from './SkillsCompaniesStep'
 interface DashboardViewProps {
   theme: Theme;
   onToggleTheme: (next: Theme) => void;
+  /** The user as the API knows them, or null for the sample user. */
+  account: CurrentUser | null;
+  onAccountChange: (account: CurrentUser) => void;
   profile: UserProfileData;
   jobPreferences: JobPreferencesData;
   skillsCompanies: SkillsCompaniesData;
@@ -63,6 +67,8 @@ function toggleId(ids: string[], id: string): string[] {
 export function DashboardView({
   theme,
   onToggleTheme,
+  account,
+  onAccountChange,
   profile,
   jobPreferences,
   skillsCompanies,
@@ -404,6 +410,11 @@ export function DashboardView({
           {activeTab === 'profile' && (
             <DashboardProfileTab
               theme={theme}
+              account={account}
+              onPasswordChange={(changed) => {
+                onAccountChange(changed);
+                onNotify('Your password is saved. Other devices are signed out.');
+              }}
               profile={profile}
               jobPreferences={jobPreferences}
               skillsCompanies={skillsCompanies}

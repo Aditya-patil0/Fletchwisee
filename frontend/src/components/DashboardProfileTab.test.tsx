@@ -1,12 +1,14 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { CurrentUser } from '../api/auth';
 import { downloadJson } from '../lib/download';
 import { DashboardProfileTab } from './DashboardProfileTab';
 
 vi.mock('../lib/download', () => ({ downloadJson: vi.fn() }));
 
-function renderTab() {
+function renderTab(account: CurrentUser | null = null) {
   const handlers = {
+    onPasswordChange: vi.fn(),
     onDetailsChange: vi.fn(),
     onSelectTab: vi.fn(),
     onDeleteData: vi.fn(),
@@ -14,6 +16,7 @@ function renderTab() {
   render(
     <DashboardProfileTab
       theme="dark"
+      account={account}
       profile={{
         fullName: 'Asha Rao',
         email: 'asha@example.com',
@@ -148,5 +151,60 @@ describe('DashboardProfileTab', () => {
     expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete saved data' }));
     expect(onDeleteData).toHaveBeenCalled();
+  });
+
+  it('changes the password with the current one', async () => {
+    const account: CurrentUser = {
+      id: '1', email: 'asha@example.com', fullName: 'Asha Rao', avatarUrl: null, plan: 'free',
+      role: 'user', onboardingCompleted: true, username: 'asha', hasPassword: true,
+    };
+    const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+      void [url, init];
+      return Response.json(account);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { onPasswordChange } = renderTab(account);
+    openCard(/^Password Set · asha/);
+    const dialog = screen.getByRole('dialog', { name: 'Change your password' });
+    expect(within(dialog).queryByLabelText('Username')).not.toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText('Current password'), { target: { value: 'Old-Pass-1' } });
+    fireEvent.change(within(dialog).getByLabelText('New password'), { target: { value: 'New-Pass-2' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save password' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(onPasswordChange).toHaveBeenCalledWith(account);
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/me/password');
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body as string)).toMatchObject({
+      currentPassword: 'Old-Pass-1',
+      newPassword: 'New-Pass-2',
+    });
+    vi.unstubAllGlobals();
+  });
+
+  it('emails a link to set the first password', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ title: 'We could not send the email.' }, { status: 503 }))
+      .mockResolvedValue(new Response(null, { status: 202 }));
+    vi.stubGlobal('fetch', fetchMock);
+    renderTab({
+      id: '1', email: 'asha@example.com', fullName: 'Asha Rao', avatarUrl: null, plan: 'free',
+      role: 'user', onboardingCompleted: true, username: null, hasPassword: false,
+    });
+    openCard(/^Password Not set/);
+    const dialog = screen.getByRole('dialog', { name: 'Set a password' });
+    expect(within(dialog).queryByLabelText('Password')).not.toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Email me a link' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('We could not send the email.');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Email me a link' }));
+
+    expect(await within(dialog).findByText(/A link is on its way to asha@example.com/)).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/api/auth/password/link',
+      expect.objectContaining({ body: '{"email":"asha@example.com"}' })
+    );
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    vi.unstubAllGlobals();
   });
 });

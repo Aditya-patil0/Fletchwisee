@@ -27,6 +27,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<IEmailTemplateRenderer, EmailTemplateRenderer>();
         services.AddScoped<FetchProcessor>();
+        services.AddScoped<PrepareProcessor>();
         services.AddScoped<SendProcessor>();
 
         services.AddHostedService<StartupRecoveryService>();

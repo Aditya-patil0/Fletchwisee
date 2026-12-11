@@ -15,6 +15,8 @@ function renderDashboard() {
   render(
     <DashboardView
       theme="dark"
+      account={null}
+      onAccountChange={vi.fn()}
       profile={{
         fullName: 'Asha Rao',
         email: 'asha@example.com',
