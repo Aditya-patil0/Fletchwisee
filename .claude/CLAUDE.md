@@ -17,7 +17,7 @@ Keep these in step with the code. If you change a table, a migration, a worker's
 ## Layout
 
 ```
-backend/src/JobAlert.Api            Web API (Program.cs, /health)
+backend/src/JobAlert.Api            Web API (Program.cs, /health, Auth/, Controllers/)
 backend/src/JobAlert.Core           Entities only; no EF/Npgsql types
 backend/src/JobAlert.Infrastructure AppDbContext, Configurations/, Migrations/
 backend/src/JobAlert.Workers        Recovery/ Fetch/ Prepare/ Send/
@@ -44,10 +44,11 @@ docs/                               design docs
 ## Current status
 
 - Done: schema (17 tables, 5 migrations: InitCore, JobsAndCompanies, Notifications, BillingAndAudit, WorkerOutbox); recovery migrations plus statements A to C; `/health`.
-- Done: `SendWorker` and `SendProcessor` (W3), `IEmailSender` with the Brevo SMTP sender (MailKit), the three HTML email templates and renderer, `GET /api/admin/settings` (read-only, unmasked, no auth).
+- Done: `SendWorker` and `SendProcessor` (W3), `IEmailSender` with the Brevo SMTP sender (MailKit), the three HTML email templates and renderer, `GET /api/admin/settings` (read-only, admins only, secrets masked).
+- Done: Google sign-in in the API (`JobAlert.Api/Auth/`): `POST /api/auth/google`, `POST /api/auth/logout`, `GET /api/me`. Session is a JWT in an httpOnly cookie. Every new endpoint needs a session unless marked `[AllowAnonymous]`; admin ones add `[Authorize(Roles = "admin")]`.
 - Stubs with documented behaviour only: `FetchWorker`, `PrepareWorker`. Recovery D to F are documented, not written.
-- Frontend: sign-in, all six onboarding steps, the user dashboard, and the admin dashboard, on mock data (`src/lib/accounts.ts` and `src/lib/onboarding.ts` use localStorage; `src/data/dashboardJobs.ts`, `src/data/adminData.ts` and `src/data/adminInsights.ts` are sample data). Admin opens at `#admin`, in local development only: it has no login, so keep it out of production builds. Not connected to the API.
-- Not started: `IJobSource`, Greenhouse client, real auth, admin and webhook endpoints, billing.
+- Frontend: sign-in, all six onboarding steps, the user dashboard, and the admin dashboard, on mock data (`src/lib/accounts.ts` and `src/lib/onboarding.ts` use localStorage; `src/data/dashboardJobs.ts`, `src/data/adminData.ts` and `src/data/adminInsights.ts` are sample data). Admin opens at `#admin`, in local development only: the frontend has no real login yet, so keep it out of production builds. Not connected to the API.
+- Not started: `IJobSource`, Greenhouse client, Google sign-in in the frontend, rate limiting, profile, admin and webhook endpoints, billing.
 
 ## Commands
 

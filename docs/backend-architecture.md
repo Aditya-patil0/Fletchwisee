@@ -10,7 +10,9 @@ backend/
   Dockerfile
   dotnet-tools.json                dotnet-ef 8.0.11 (local tool)
   src/
-    JobAlert.Api                   Web API: Program.cs, /health, /api/health, controllers (later)
+    JobAlert.Api                   Web API: Program.cs, /health, /api/health
+      Auth/                        Google sign-in, session cookie, admin role
+      Controllers/                 Auth, Me, AdminSettings
     JobAlert.Core                  Domain entities (no Npgsql or EF dependencies)
       Entities/                    One class per table; JobRoleMatch is the job_roles table
     JobAlert.Infrastructure        EF Core / Npgsql
@@ -23,7 +25,7 @@ backend/
       Recovery/  Fetch/  Prepare/  Send/
   tests/
     JobAlert.Core.Tests            xUnit (placeholder)
-    JobAlert.Api.Tests             xUnit, /health through WebApplicationFactory<Program>
+    JobAlert.Api.Tests             xUnit, endpoints through WebApplicationFactory<Program>, with Postgres
     JobAlert.Workers.Tests         xUnit, email template renderer
 ```
 
@@ -63,12 +65,30 @@ dotnet ef migrations has-pending-model-changes --project src/JobAlert.Infrastruc
 | Setting | Source |
 |---------|--------|
 | `ConnectionStrings:Default` | `ConnectionStrings__Default` |
-| `Google:ClientId`, `Jwt:Key` | `Google__ClientId`, `Jwt__Key` |
+| `Google:ClientId` | `Google__ClientId`. Until it is real, sign-in returns 503 |
+| `Jwt:Key` | `Jwt__Key`. Secret, at least 32 characters. The app does not start with a short key or the dummy one. Changing it signs everyone out |
+| `Jwt:LifetimeDays` | `appsettings.json`, 7. How long a session lasts |
+| `Admin:Emails` | `Admin__Emails`, comma-separated. These users become admin when they sign in |
 | `Email` (Brevo SMTP: host, port, security, `FromAddress`, `FromName`, `MessageIdDomain`) | `appsettings.json`. Secrets `Email__Smtp__Username`, `Email__Smtp__Password` |
 | `Workers:Enabled` | `Workers__Enabled`. Workers, recovery and automatic migrations run only when true |
 | `Fetch`, `Prepare`, `Send`, `Recovery` | `appsettings.json`. Details in [workers.md](workers.md) |
 
 `.env` is gitignored; `.env.example` lists every variable with dummy values. With workers disabled (API only), neither migrations nor recovery run.
+
+## Sign-in
+
+Google sign-in only. Code is in `JobAlert.Api/Auth/`; the sequence is in [flows.md](flows.md#sign-in-and-onboarding).
+
+- **Google token.** The signature, issuer, audience (`Google:ClientId`) and expiry are checked, and Google must have verified the email.
+- **Finding the user.** By `google_sub`, never by email. A different Google account with an email that is already in use gets 409.
+- **Session.** A JWT with only the user id, in the cookie `fletchwise_session`: httpOnly, SameSite=Strict, and Secure outside Development. SameSite is also the protection against CSRF, so do not loosen it.
+- **Checked on every request.** The user is read from the database each time. Disabling a user or removing the admin role works at once.
+- **Logout** clears the cookie. A copied token stays valid until it expires.
+- **Closed by default.** Every endpoint needs a session unless it is marked `[AllowAnonymous]`. Admin endpoints add `[Authorize(Roles = "admin")]`.
+- **First admin.** Put the email in `Admin__Emails` and sign in. Removing it from the list later does not remove the role.
+- **Not built yet:** rate limiting. Behind nginx it needs the forwarded client address.
+
+To get a client id: Google Cloud console, APIs & Services, Credentials, Create OAuth client ID, type "Web application". Add the site's address as an authorized JavaScript origin (`http://localhost` and `http://localhost:5173` for local work). No client secret is needed.
 
 ## Planned abstractions (not created yet)
 
@@ -83,8 +103,11 @@ dotnet ef migrations has-pending-model-changes --project src/JobAlert.Infrastruc
 | Route | Status |
 |-------|--------|
 | `GET /health`, `GET /api/health` | Done, returns `{ "status": "healthy" }` |
-| `GET /api/admin/settings` | Done. Returns the running configuration, **unmasked and without auth** (development only). Read-only; editing comes later |
-| Auth, preferences, other admin endpoints, bounce and unsubscribe webhooks | Not started |
+| `POST /api/auth/google` | Done. Body `{ "credential": "<Google ID token>" }`. Sets the session cookie and returns the user. 401 invalid token, 403 disabled user, 409 email in use, 503 Google not set up or not reachable |
+| `POST /api/auth/logout` | Done. Clears the cookie, 204 |
+| `GET /api/me` | Done. Id, email, name, photo, plan, role and `onboardingCompleted`. 401 without a session |
+| `GET /api/admin/settings` | Done, admins only. The running app settings, with secrets masked. Connection string, `Jwt` and environment variables are left out. Read-only; editing comes later |
+| Preferences, other admin endpoints, bounce and unsubscribe webhooks | Not started |
 
 ## CI
 

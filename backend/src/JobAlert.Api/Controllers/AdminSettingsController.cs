@@ -1,24 +1,35 @@
 using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace JobAlert.Api.Controllers;
 
 /// <summary>
-/// Read-only view of the settings the app is running with (appsettings.json plus environment overrides).
-/// WARNING: returns every value unmasked, including secrets (SMTP key, Jwt key, connection string).
-/// There is no auth yet. Put it behind admin auth, and mask secrets, before any deployment.
+/// Read-only view of the settings the app is running with (appsettings.json plus environment overrides), for admins.
+/// Only the sections listed here are returned: the configuration also holds the connection string, the Jwt key and
+/// every environment variable of the server. Secrets inside a listed section are masked.
 /// Values are strings, exactly as IConfiguration holds them. Editing comes later.
 /// </summary>
 [ApiController]
+[Authorize(Roles = "admin")]
 [Route("api/admin/settings")]
 public class AdminSettingsController : ControllerBase
 {
+    private static readonly string[] VisibleSections = ["Google", "Email", "Workers", "Recovery", "Fetch", "Prepare", "Send"];
+    private static readonly string[] MaskedKeys = ["Username", "Password", "ApiKey"];
+
     private readonly IConfiguration _configuration;
 
     public AdminSettingsController(IConfiguration configuration) => _configuration = configuration;
 
     [HttpGet]
-    public IActionResult Get() => Ok(ToJson(_configuration));
+    public IActionResult Get()
+    {
+        var settings = new JsonObject();
+        foreach (var name in VisibleSections)
+            settings[name] = ToJson(_configuration.GetSection(name));
+        return Ok(settings);
+    }
 
     private static JsonObject ToJson(IConfiguration section)
     {
@@ -26,7 +37,12 @@ public class AdminSettingsController : ControllerBase
         foreach (var child in section.GetChildren())
         {
             var children = child.GetChildren().ToList();
-            if (children.Count == 0)
+            if (MaskedKeys.Contains(child.Key, StringComparer.OrdinalIgnoreCase))
+            {
+                // Shows whether it is set, never the value.
+                obj[child.Key] = string.IsNullOrEmpty(child.Value) ? "" : "***";
+            }
+            else if (children.Count == 0)
             {
                 obj[child.Key] = child.Value;
             }
