@@ -27,7 +27,21 @@ import {
 } from './components/SkillsCompaniesStep';
 import { SignInCard } from './components/SignInCard';
 import { Toast } from './components/Toast';
-import { deleteOnboarding, loadOnboarding, saveOnboarding } from './lib/onboarding';
+import {
+  allowedPath,
+  isAdminPath,
+  LAST_STEP,
+  navigate,
+  stepFromPath,
+  stepPath,
+  usePath,
+} from './lib/navigation';
+import {
+  deleteOnboarding,
+  getMaxCompletedStep,
+  loadOnboarding,
+  saveOnboarding,
+} from './lib/onboarding';
 import { loadTheme, saveTheme, type Theme } from './lib/theme';
 
 // The admin dashboard shows sample data and does not check the admin role yet, so it exists only in
@@ -36,11 +50,6 @@ import { loadTheme, saveTheme, type Theme } from './lib/theme';
 const AdminDashboardView = import.meta.env.DEV
   ? lazy(() => import('./components/AdminDashboardView'))
   : null;
-
-/** Whether the address asks for the admin dashboard, for example http://localhost:5173/#admin. */
-function isAdminUrl(): boolean {
-  return window.location.hash === '#admin';
-}
 
 interface FeatureItem {
   id: string;
@@ -101,9 +110,6 @@ const DEFAULT_SKILLS_COMPANIES: SkillsCompaniesData = {
 // Used by the development-only button on the sign-in screen. Has no session in the API.
 const SAMPLE_USER = { email: 'sample@example.com', fullName: 'Sample User' };
 
-// Index of the final onboarding step, "All set".
-const LAST_STEP = 5;
-
 // Heading id of each step, used to label it for screen readers.
 const STEP_HEADING_IDS = [
   'personal-details-heading',
@@ -115,12 +121,9 @@ const STEP_HEADING_IDS = [
 ];
 
 export default function App() {
-  const [stage, setStage] = useState<'auth' | 'onboarding' | 'dashboard'>('auth');
+  const path = usePath();
   // True until we know whether the browser still has a session from an earlier visit.
   const [checkingSession, setCheckingSession] = useState(true);
-  // Kept apart from `stage`, so leaving the admin dashboard returns to the screen before it.
-  const [adminRequested, setAdminRequested] = useState(isAdminUrl);
-  const showAdmin = AdminDashboardView !== null && adminRequested;
   const [theme, setTheme] = useState<Theme>(loadTheme);
   const [profile, setProfile] = useState<UserProfileData>(EMPTY_PROFILE);
   const [jobPreferences, setJobPreferences] = useState<JobPreferencesData>(DEFAULT_PREFERENCES);
@@ -128,14 +131,29 @@ export default function App() {
     useState<SkillsCompaniesData>(DEFAULT_SKILLS_COMPANIES);
   const [selectedPlan, setSelectedPlan] = useState<PlanId | null>(null);
   const [alertsEnabled, setAlertsEnabled] = useState(true);
-  const [onboardingStep, setOnboardingStep] = useState(0);
-  // Highest step completed in this session; -1 means none. Controls which sidebar steps open.
+  // Highest completed step; -1 means none. Controls which steps and pages open.
   const [maxCompletedStep, setMaxCompletedStep] = useState(-1);
-  // 1 when moving forward, -1 when going back. Sets the slide direction.
-  const [stepDirection, setStepDirection] = useState(1);
   const [notice, setNotice] = useState<string | null>(null);
   const [legalModal, setLegalModal] = useState<LegalModalType>(null);
   const dismissRef = useRef<number | null>(null);
+
+  // What to show comes from the address and from who is signed in. A signed-out user gets the
+  // sign-in screen at any address, and goes on to that address afterwards.
+  const showAdmin = AdminDashboardView !== null && isAdminPath(path);
+  const isSignedIn = profile.email !== '';
+  const pagePath = isSignedIn && !showAdmin ? allowedPath(path, maxCompletedStep) : path;
+  const onboardingStep = isSignedIn ? stepFromPath(pagePath) : -1; // -1: not in onboarding
+  const showDashboard = isSignedIn && !showAdmin && onboardingStep === -1;
+
+  // Slides forward (1) or back (-1), also when the browser's buttons change the step.
+  const [slide, setSlide] = useState({ step: onboardingStep, direction: 1 });
+  if (slide.step !== onboardingStep) {
+    setSlide({ step: onboardingStep, direction: onboardingStep > slide.step ? 1 : -1 });
+  }
+
+  useEffect(() => {
+    navigate(pagePath, { replace: true });
+  }, [pagePath]);
 
   useEffect(
     () => () => {
@@ -144,23 +162,11 @@ export default function App() {
     []
   );
 
-  useEffect(() => {
-    const handleHashChange = () => setAdminRequested(isAdminUrl());
-    window.addEventListener('hashchange', handleHashChange);
-    return () => window.removeEventListener('hashchange', handleHashChange);
-  }, []);
-
-  const handleExitAdmin = () => {
-    // Remove "#admin" from the address, so a reload does not open it again.
-    window.history.replaceState(null, '', window.location.pathname + window.location.search);
-    setAdminRequested(false);
-  };
-
   // Sign-in and onboarding are always dark; the theme choice applies to the dashboards.
   useEffect(() => {
-    const usesTheme = showAdmin || stage === 'dashboard';
+    const usesTheme = showAdmin || showDashboard;
     document.documentElement.classList.toggle('dark', !usesTheme || theme === 'dark');
-  }, [showAdmin, stage, theme]);
+  }, [showAdmin, showDashboard, theme]);
 
   const handleThemeChange = (next: Theme) => {
     setTheme(next);
@@ -175,8 +181,7 @@ export default function App() {
     }, 4500);
   };
 
-  // Opens the dashboard if this user finished onboarding in this browser. Otherwise starts
-  // onboarding, filling in anything they saved here earlier.
+  // Fills in anything this user saved earlier in this browser, so they continue where they stopped.
   const handleSignedIn = (user: { email: string; fullName: string | null }) => {
     const saved = loadOnboarding(user.email);
     setProfile({
@@ -190,11 +195,7 @@ export default function App() {
     setSkillsCompanies(saved?.skillsCompanies ?? DEFAULT_SKILLS_COMPANIES);
     setSelectedPlan(saved?.selectedPlan ?? null);
     setAlertsEnabled(saved?.alertsEnabled ?? true);
-    setOnboardingStep(0);
-    setMaxCompletedStep(-1);
-    setStepDirection(1);
-    // Alerts is the last step with answers, so having them means onboarding was finished.
-    setStage(saved?.alerts ? 'dashboard' : 'onboarding');
+    setMaxCompletedStep(getMaxCompletedStep(saved));
   };
 
   const finishSessionCheck = useEffectEvent((user: CurrentUser | null) => {
@@ -214,8 +215,7 @@ export default function App() {
 
   const goToStep = (next: number) => {
     if (next < 0 || next > LAST_STEP) return;
-    setStepDirection(next > onboardingStep ? 1 : -1);
-    setOnboardingStep(next);
+    navigate(stepPath(next));
   };
 
   const handlePersonalDetailsComplete = (completed: UserProfileData) => {
@@ -297,7 +297,7 @@ export default function App() {
     setSkillsCompanies(DEFAULT_SKILLS_COMPANIES);
     setSelectedPlan(null);
     setAlertsEnabled(true);
-    setStage('auth');
+    navigate('/', { replace: true });
     return true;
   };
 
@@ -325,7 +325,7 @@ export default function App() {
     );
   };
 
-  const isCelebrating = stage === 'onboarding' && onboardingStep === LAST_STEP;
+  const isCelebrating = onboardingStep === LAST_STEP;
   const firstName = profile.fullName.trim().split(/\s+/)[0] || '';
 
   if (AdminDashboardView && showAdmin) {
@@ -335,7 +335,7 @@ export default function App() {
           <AdminDashboardView
             theme={theme}
             onToggleTheme={handleThemeChange}
-            onExit={handleExitAdmin}
+            onExit={() => navigate('/')}
             onNotify={showNotification}
           />
         </Suspense>
@@ -344,7 +344,7 @@ export default function App() {
     );
   }
 
-  if (stage === 'dashboard') {
+  if (showDashboard) {
     return (
       <MotionConfig reducedMotion="user">
         <DashboardView
@@ -391,7 +391,7 @@ export default function App() {
           </header>
 
           <div className="relative z-10 flex flex-1 flex-col">
-            {stage === 'auth' ? (
+            {!isSignedIn ? (
               <motion.div
                 key="sidebar-auth"
                 initial={{ opacity: 0 }}
@@ -489,7 +489,7 @@ export default function App() {
           <CelebrationCanvas active={isCelebrating} />
 
           <div className="relative z-30 flex w-full justify-center">
-            {stage === 'auth' ? (
+            {!isSignedIn ? (
               <motion.div
                 key="stage-auth"
                 initial={{ opacity: 0, y: 6 }}
@@ -514,7 +514,7 @@ export default function App() {
               <motion.section
                 key={`onboarding-step-${onboardingStep}`}
                 aria-labelledby={STEP_HEADING_IDS[onboardingStep]}
-                initial={{ opacity: 0, x: 12 * stepDirection }}
+                initial={{ opacity: 0, x: 12 * slide.direction }}
                 animate={{ opacity: 1, x: 0 }}
                 transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
                 // The plan step has its own cards, so it goes straight on the background.
@@ -572,7 +572,7 @@ export default function App() {
                     plan={selectedPlan ?? 'free'}
                     alertSlots={['morning']}
                     celebrating={isCelebrating}
-                    onOpenDashboard={() => setStage('dashboard')}
+                    onOpenDashboard={() => navigate('/dashboard')}
                   />
                 )}
               </motion.section>

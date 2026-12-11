@@ -30,7 +30,19 @@ The React app in `frontend/`: what is built, how it is organised, and what is st
 | Admin: health, catalog, users | `AdminDashboardView`, `AdminHealthTab`, `AdminCatalogTab`, `AdminUsersTab` | Built, on sample data. Local development only. Changes are lost on leaving |
 | Admin: insights, plans and billing, activity log | `AdminInsightsTab`, `AdminBillingTab`, `AdminActivityTab` | Built, on sample data. Local development only. Billing is "Coming soon" |
 
-There is no router yet. `App.tsx` switches between screens with its `stage` state: `auth`, `onboarding`, then `dashboard`. The admin dashboard opens over them at `#admin`. After sign-in, a user who finished onboarding in this browser goes to the dashboard. Others go through onboarding, with saved answers filled in. Within onboarding, `onboardingStep` is the current step. The sidebar lists all six, and a step opens once the one before it is complete. Each step saves its answers when it is completed.
+### Page addresses
+
+| Address | Page |
+|---|---|
+| `/onboarding/personal`, `preferences`, `skills`, `plan`, `alerts`, `done` | The six onboarding steps |
+| `/dashboard` | Dashboard home |
+| `/dashboard/jobs`, `saved`, `resume`, `alerts`, `plan`, `profile` | The other dashboard tabs |
+| `/admin`, `/admin/catalog`, `users`, `insights`, `billing`, `activity` | Admin tabs, in local development only |
+
+- **Where it lives.** `lib/navigation.ts`, without a router library. Use `navigate(path)` to open a page and `usePath()` to read the address. nginx and Vite return `index.html` for every address.
+- **Signed out.** Every address shows the sign-in screen, then opens that page after sign-in. Logout returns to `/`.
+- **Not allowed yet.** A step opens once the one before it is complete, and the dashboard once all are. Other addresses lead to the step to continue with, or to the dashboard (`allowedPath`).
+- **Continuing.** Each step saves its answers when it is completed, so a user who comes back continues at the first step that is not done.
 
 ## Layout
 
@@ -49,6 +61,7 @@ frontend/
     lib/jobFilters.ts        job search and filters
     lib/profileCompleteness.ts  profile score
     lib/download.ts          downloads data as a JSON or CSV file
+    lib/navigation.ts        page addresses, and which page a user may open
     lib/chart.ts             chart colours, axis values, money and percentages
     lib/pagination.ts        page count and range for lists
     data/adminData.ts        SAMPLE companies, roles, users and fetch runs for admin, and the plans
@@ -232,7 +245,7 @@ Shows the chosen role, work mode, locations and plan, and the time of the first 
 
 ## Admin dashboard
 
-Run `npm run dev` and open `http://localhost:5173/#admin`. "User view" returns to the screen you were on.
+Run `npm run dev` and open `http://localhost:5173/admin`. "User view" returns to the user's own pages.
 
 **It is not part of the production build.** It shows sample data and does not check the admin role yet, so `App.tsx` loads it only when `import.meta.env.DEV` is true, and Vite leaves the files out otherwise. Before changing that, show it only when `GET /api/me` returns the role `admin`. Every admin endpoint must check the role too.
 
@@ -287,7 +300,7 @@ Run `npm test` in `frontend/`. CI runs lint, tests and the build on every pull r
 
 | File | Covers |
 |---|---|
-| `src/App.test.tsx` | Signing in, sign-in errors, an existing session, signing out, the sample user, moving on to onboarding, moving between steps, reloading saved details, opening the dashboard, the theme, saving dashboard changes, deleting saved data, the Terms dialog |
+| `src/App.test.tsx` | Signing in, sign-in errors, an existing session, page addresses and the Back button, signing out, the sample user, moving on to onboarding, moving between steps, reloading saved details, opening the dashboard, the theme, saving dashboard changes, deleting saved data, the Terms dialog |
 | `src/auth/google.test.ts` | Client id checks, loading Google's script once, trying again after a failure |
 | `src/components/PersonalDetailsCard.test.tsx` | Required fields, LinkedIn validation, clearing errors, city search while offline |
 | `src/components/JobPreferencesStep.test.tsx` | Required fields, when a city is needed, clearing cities for Remote, choosing two different roles, the two-city limit |
@@ -303,5 +316,6 @@ Run `npm test` in `frontend/`. CI runs lint, tests and the build on every pull r
 | `src/components/AdminDashboardView.test.tsx` | Health counts, opening issues, company search, paging and form checks, role keywords, user filters and changes, focus |
 | `src/components/AdminInsightsTab.test.tsx` | Revenue and performance figures, chart readout and table, exports, plans, the activity log |
 | `src/data/adminInsights.test.ts`, `src/lib/chart.test.ts` | The sample history adds up; axis values, money and percentages |
-| `src/App.admin.test.tsx` | `#admin` opens in development and does nothing in a production build |
+| `src/App.admin.test.tsx` | `/admin` and its tabs open in development, and do nothing in a production build |
+| `src/lib/navigation.test.ts` | Which page each address opens, and browser history |
 | `src/main.test.tsx` | The app mounts into the real `index.html`; page title and language |
