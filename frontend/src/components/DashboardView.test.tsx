@@ -3,7 +3,13 @@ import { describe, expect, it, vi } from 'vitest';
 import { DashboardView } from './DashboardView';
 
 function renderDashboard() {
-  const handlers = { onToggleTheme: vi.fn(), onLogout: vi.fn(), onNotify: vi.fn() };
+  const handlers = {
+    onToggleTheme: vi.fn(),
+    onResumeChange: vi.fn(),
+    onAlertsEnabledChange: vi.fn(),
+    onLogout: vi.fn(),
+    onNotify: vi.fn(),
+  };
   render(
     <DashboardView
       theme="dark"
@@ -33,6 +39,7 @@ function renderDashboard() {
         resume: null,
       }}
       plan="free"
+      alertsEnabled
       {...handlers}
     />
   );
@@ -135,6 +142,23 @@ describe('DashboardView', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(title).toHaveFocus();
+  });
+
+  it('opens the resume, alerts and plan tabs, without the sample jobs label', () => {
+    renderDashboard();
+    fireEvent.click(screen.getByRole('button', { name: 'Add resume' }));
+    expect(screen.getByRole('heading', { level: 1, name: 'Resume' })).toBeInTheDocument();
+    expect(screen.queryByText('Sample jobs')).not.toBeInTheDocument();
+
+    openTab(/^Alerts/);
+    expect(screen.getByRole('switch', { name: 'Job alerts' })).toBeChecked();
+
+    openTab(/^Plan/);
+    expect(screen.getByText('Current plan')).toBeInTheDocument();
+
+    // Searching from any of these tabs shows the results in the jobs tab.
+    fireEvent.change(screen.getByLabelText('Search jobs'), { target: { value: 'netflix' } });
+    expect(screen.getByText('Showing 1 of 12 jobs')).toBeInTheDocument();
   });
 
   it('switches theme and logs out', () => {

@@ -27,6 +27,7 @@ import {
   type CompanyTypeId,
   type ExperienceLevel,
 } from '../data/skillsAndCompanies';
+import { formatFileSize, readResumeFile } from '../lib/resume';
 
 /** Details of the chosen resume. MOCK: the file itself is not kept or uploaded anywhere yet. */
 export interface ResumeFileData {
@@ -112,34 +113,15 @@ export function SkillsCompaniesStep({
     }
   }
 
-  const formatFileSize = (bytes: number) => {
-    if (bytes < 1024) return `${bytes} B`;
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  };
-
-  // Checks the file and records its details only; see `ResumeFileData`.
   const handleResumeFile = (file: File | null | undefined) => {
     if (!file) return;
-    const validExt = /\.(pdf|doc|docx)$/i.test(file.name);
-    if (!validExt) {
-      setErrors((prev) => ({ ...prev, resume: 'Upload a PDF, DOC, or DOCX file.' }));
-      return;
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      setErrors((prev) => ({ ...prev, resume: 'File must be under 5 MB.' }));
+    const result = readResumeFile(file);
+    if ('error' in result) {
+      setErrors((prev) => ({ ...prev, resume: result.error }));
       return;
     }
     setErrors((prev) => ({ ...prev, resume: undefined }));
-    onChange((prev) => ({
-      ...prev,
-      resume: {
-        name: file.name,
-        sizeBytes: file.size,
-        uploadedAt: new Date().toISOString(),
-        mimeType: file.type || 'application/pdf',
-      },
-    }));
+    onChange((prev) => ({ ...prev, resume: result.resume }));
   };
 
   useEffect(() => {

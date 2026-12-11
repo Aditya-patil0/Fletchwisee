@@ -1,11 +1,21 @@
 import React from 'react';
-import { Bookmark, Briefcase, Home, LogOut, Moon, Sun } from 'lucide-react';
+import {
+  Bell,
+  Bookmark,
+  Briefcase,
+  CreditCard,
+  FileText,
+  Home,
+  LogOut,
+  Moon,
+  Sun,
+} from 'lucide-react';
 import { FletchwiseLogoIcon } from './Icons';
 import { LeftPanelRings } from './BackgroundRings';
 import type { PlanId } from './ChoosePlanStep';
 
-/** Tabs that are built. Resume, alerts, plan and profile follow. */
-export type DashboardTab = 'home' | 'jobs' | 'saved';
+/** Tabs that are built. The profile tab follows. */
+export type DashboardTab = 'home' | 'jobs' | 'saved' | 'resume' | 'alerts' | 'plan';
 
 interface DashboardSidebarProps {
   activeTab: DashboardTab;
@@ -28,6 +38,9 @@ const NAV_ITEMS: {
   { id: 'home', label: 'Home', icon: Home },
   { id: 'jobs', label: 'Jobs', icon: Briefcase },
   { id: 'saved', label: 'Saved', icon: Bookmark },
+  { id: 'resume', label: 'Resume', icon: FileText },
+  { id: 'alerts', label: 'Alerts', icon: Bell },
+  { id: 'plan', label: 'Plan', icon: CreditCard },
 ];
 
 function getInitials(name: string): string {

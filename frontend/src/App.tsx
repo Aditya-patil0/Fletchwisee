@@ -18,7 +18,11 @@ import { DashboardView } from './components/DashboardView';
 import { JobPreferencesStep, type JobPreferencesData } from './components/JobPreferencesStep';
 import { OnboardingSidebar } from './components/OnboardingSidebar';
 import { PersonalDetailsCard, type UserProfileData } from './components/PersonalDetailsCard';
-import { SkillsCompaniesStep, type SkillsCompaniesData } from './components/SkillsCompaniesStep';
+import {
+  SkillsCompaniesStep,
+  type ResumeFileData,
+  type SkillsCompaniesData,
+} from './components/SkillsCompaniesStep';
 import { Toast } from './components/Toast';
 import { loadOnboarding, saveOnboarding } from './lib/onboarding';
 import { loadTheme, saveTheme, type Theme } from './lib/theme';
@@ -101,6 +105,7 @@ export default function App() {
   const [skillsCompanies, setSkillsCompanies] =
     useState<SkillsCompaniesData>(DEFAULT_SKILLS_COMPANIES);
   const [selectedPlan, setSelectedPlan] = useState<PlanId | null>(null);
+  const [alertsEnabled, setAlertsEnabled] = useState(true);
   const [onboardingStep, setOnboardingStep] = useState(0);
   // Highest step completed in this session; -1 means none. Controls which sidebar steps open.
   const [maxCompletedStep, setMaxCompletedStep] = useState(-1);
@@ -149,6 +154,7 @@ export default function App() {
     setJobPreferences(saved?.preferences ?? DEFAULT_PREFERENCES);
     setSkillsCompanies(saved?.skillsCompanies ?? DEFAULT_SKILLS_COMPANIES);
     setSelectedPlan(saved?.selectedPlan ?? null);
+    setAlertsEnabled(saved?.alertsEnabled ?? true);
     setOnboardingStep(0);
     setMaxCompletedStep(-1);
     setStepDirection(1);
@@ -212,11 +218,28 @@ export default function App() {
     goToStep(LAST_STEP);
   };
 
+  // Dashboard changes are saved straight away; there is no save button.
+  const handleResumeChange = (resume: ResumeFileData | null) => {
+    const updated = { ...skillsCompanies, resume };
+    setSkillsCompanies(updated);
+    if (!saveOnboarding(profile.email, { skillsCompanies: updated })) {
+      showNotification('Could not save your resume in this browser.');
+    }
+  };
+
+  const handleAlertsEnabledChange = (enabled: boolean) => {
+    setAlertsEnabled(enabled);
+    if (!saveOnboarding(profile.email, { alertsEnabled: enabled })) {
+      showNotification('Could not save your alerts in this browser.');
+    }
+  };
+
   const handleSwitchAccount = () => {
     setProfile(EMPTY_PROFILE);
     setJobPreferences(DEFAULT_PREFERENCES);
     setSkillsCompanies(DEFAULT_SKILLS_COMPANIES);
     setSelectedPlan(null);
+    setAlertsEnabled(true);
     setStage('auth');
   };
 
@@ -233,6 +256,9 @@ export default function App() {
           jobPreferences={jobPreferences}
           skillsCompanies={skillsCompanies}
           plan={selectedPlan ?? 'free'}
+          alertsEnabled={alertsEnabled}
+          onResumeChange={handleResumeChange}
+          onAlertsEnabledChange={handleAlertsEnabledChange}
           onLogout={handleSwitchAccount}
           onNotify={showNotification}
         />

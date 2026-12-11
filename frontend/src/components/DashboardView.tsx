@@ -3,16 +3,19 @@ import { Bookmark, Search } from 'lucide-react';
 import { DASHBOARD_JOBS, type DashboardJob } from '../data/dashboardJobs';
 import { filterJobs, hasActiveFilters, NO_FILTERS, type JobFilters } from '../lib/jobFilters';
 import { getProfileCompleteness } from '../lib/profileCompleteness';
-import type { Theme } from '../lib/theme';
+import { getDashboardStyles, type Theme } from '../lib/theme';
 import { RightCanvasRings } from './BackgroundRings';
 import type { PlanId } from './ChoosePlanStep';
+import { DashboardAlertsTab } from './DashboardAlertsTab';
+import { DashboardPlanTab } from './DashboardPlanTab';
+import { DashboardResumeTab } from './DashboardResumeTab';
 import { DashboardSidebar, type DashboardTab } from './DashboardSidebar';
 import { JobCard } from './JobCard';
 import { JobDetailsModal } from './JobDetailsModal';
 import { JobFilterBar } from './JobFilterBar';
 import type { JobPreferencesData } from './JobPreferencesStep';
 import type { UserProfileData } from './PersonalDetailsCard';
-import type { SkillsCompaniesData } from './SkillsCompaniesStep';
+import type { ResumeFileData, SkillsCompaniesData } from './SkillsCompaniesStep';
 
 interface DashboardViewProps {
   theme: Theme;
@@ -21,11 +24,17 @@ interface DashboardViewProps {
   jobPreferences: JobPreferencesData;
   skillsCompanies: SkillsCompaniesData;
   plan: PlanId;
+  alertsEnabled: boolean;
+  onResumeChange: (resume: ResumeFileData | null) => void;
+  onAlertsEnabledChange: (enabled: boolean) => void;
   onLogout: () => void;
   onNotify: (message: string) => void;
 }
 
 const HOME_JOB_COUNT = 6;
+
+// Tabs that list jobs, and so show the "Sample jobs" label.
+const JOB_TABS: DashboardTab[] = ['home', 'jobs', 'saved'];
 
 const RING_RADIUS = 38;
 const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
@@ -42,7 +51,7 @@ function toggleId(ids: string[], id: string): string[] {
 }
 
 /**
- * User dashboard: home, all jobs, and saved or applied jobs.
+ * User dashboard: home, all jobs, saved or applied jobs, resume, alerts and plan.
  * The jobs are SAMPLE data. Saved and applied marks are kept in memory and lost on logout.
  */
 export function DashboardView({
@@ -52,6 +61,9 @@ export function DashboardView({
   jobPreferences,
   skillsCompanies,
   plan,
+  alertsEnabled,
+  onResumeChange,
+  onAlertsEnabledChange,
   onLogout,
   onNotify,
 }: DashboardViewProps) {
@@ -70,10 +82,8 @@ export function DashboardView({
   const firstName = profile.fullName.trim().split(/\s+/)[0] || 'there';
   const completeness = getProfileCompleteness(profile, jobPreferences, skillsCompanies);
 
-  const mutedText = isLight ? 'text-[#5E5878]' : 'text-[#9F96B8]';
-  const panel = isLight
-    ? 'border-[#DFDAFA] bg-white/90 shadow-[0_8px_24px_-16px_rgba(67,56,202,0.22)]'
-    : 'border-white/[0.09] bg-[#1E1432]/82';
+  const { panel, mutedText } = getDashboardStyles(theme);
+  const showsJobs = JOB_TABS.includes(activeTab);
 
   const changeFilters = (changes: Partial<JobFilters>) =>
     setFilters((prev) => ({ ...prev, ...changes }));
@@ -175,8 +185,8 @@ export function DashboardView({
               value={filters.search}
               onChange={(e) => {
                 changeFilters({ search: e.target.value });
-                // Search doesn't filter the saved tab, so show the results in the jobs tab.
-                if (activeTab === 'saved') setActiveTab('jobs');
+                // Only home and jobs show search results, so open the jobs tab from the others.
+                if (activeTab !== 'home') setActiveTab('jobs');
               }}
               placeholder="Search jobs, companies, skills..."
               className={`h-[38px] w-full rounded-[10px] border pl-10 pr-3.5 text-[13px] transition-colors focus:outline-none focus:ring-2 focus:ring-[#5B45F5] ${
@@ -186,15 +196,17 @@ export function DashboardView({
               }`}
             />
           </div>
-          <span
-            className={`shrink-0 rounded-full border px-3 py-1 text-[11.5px] font-semibold ${
-              isLight
-                ? 'border-[#FCD34D] bg-[#FEF3C7] text-[#92400E]'
-                : 'border-[#F59E0B]/35 bg-[#3D250E] text-[#FBBF24]'
-            }`}
-          >
-            Sample jobs
-          </span>
+          {showsJobs && (
+            <span
+              className={`shrink-0 rounded-full border px-3 py-1 text-[11.5px] font-semibold ${
+                isLight
+                  ? 'border-[#FCD34D] bg-[#FEF3C7] text-[#92400E]'
+                  : 'border-[#F59E0B]/35 bg-[#3D250E] text-[#FBBF24]'
+              }`}
+            >
+              Sample jobs
+            </span>
+          )}
         </div>
 
         <div className="relative z-10 flex-1 px-5 py-4 lg:px-7">
@@ -254,6 +266,17 @@ export function DashboardView({
                       </span>
                     </div>
                     <p className={`text-[11.5px] leading-snug ${mutedText}`}>{completenessHint}</p>
+                    {!skillsCompanies.resume && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('resume')}
+                        className={`mt-2 cursor-pointer text-[12px] font-semibold hover:underline ${
+                          isLight ? 'text-[#4F46E5]' : 'text-[#A594FF]'
+                        }`}
+                      >
+                        Add resume
+                      </button>
+                    )}
                   </section>
 
                   <section className={`rounded-[14px] border p-4 backdrop-blur-sm ${panel}`}>
@@ -348,6 +371,25 @@ export function DashboardView({
               )}
             </div>
           )}
+
+          {activeTab === 'resume' && (
+            <DashboardResumeTab
+              theme={theme}
+              skillsCompanies={skillsCompanies}
+              onResumeChange={onResumeChange}
+            />
+          )}
+
+          {activeTab === 'alerts' && (
+            <DashboardAlertsTab
+              theme={theme}
+              email={profile.email}
+              enabled={alertsEnabled}
+              onEnabledChange={onAlertsEnabledChange}
+            />
+          )}
+
+          {activeTab === 'plan' && <DashboardPlanTab theme={theme} plan={plan} />}
         </div>
       </main>
 

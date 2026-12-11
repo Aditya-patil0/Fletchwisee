@@ -130,6 +130,20 @@ describe('App', () => {
     expect(document.documentElement).not.toHaveClass('dark')
     expect(loadTheme()).toBe('light')
 
+    // Dashboard changes are saved at once.
+    fireEvent.click(screen.getAllByRole('button', { name: 'Alerts' })[0])
+    fireEvent.click(screen.getByRole('switch', { name: 'Job alerts' }))
+    expect(screen.getByText('Paused')).toBeInTheDocument()
+    fireEvent.click(screen.getAllByRole('button', { name: 'Resume' })[0])
+    fireEvent.change(screen.getByLabelText('Resume file'), {
+      target: { files: [new File(['cv'], 'asha.pdf')] },
+    })
+    expect(screen.getByText('asha.pdf')).toBeInTheDocument()
+    expect(loadOnboarding('user@example.com')).toMatchObject({
+      alertsEnabled: false,
+      skillsCompanies: { resume: { name: 'asha.pdf' } },
+    })
+
     fireEvent.click(screen.getAllByRole('button', { name: 'Logout' })[0])
     expect(screen.getByLabelText(/email/i)).toBeInTheDocument()
     expect(document.documentElement).toHaveClass('dark')
