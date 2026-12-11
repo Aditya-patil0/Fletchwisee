@@ -69,6 +69,7 @@ frontend/
     data/adminInsights.ts    SAMPLE history for the admin charts
     data/dashboardJobs.ts    SAMPLE jobs
     data/alertOptions.ts     alert channels and times, and what Free includes
+    data/plans.ts            the three plans: prices and features
     data/roles.ts            role list (placeholder)
     data/skillsAndCompanies.ts  skills, experience, company and qualification lists
     data/locations.ts        dial codes, Indian states, built-in cities, city search
@@ -139,6 +140,7 @@ Google is the only way to sign in; the first sign-in also creates the account. T
 - **To switch it on,** set it to `true`. In Docker: in the root `.env`, then `docker compose up --build`. For `npm run dev`: in `frontend/.env.local`, then restart.
 - **Build time.** Vite builds the value into the page, so every user gets the same setting, and a change needs a new build.
 - **In code,** ask `isResumeEnabled()` in `lib/features.ts`. Add new switches there. Tests run with it off; a test that needs it calls `vi.stubEnv('VITE_RESUME_ENABLED', 'true')`.
+- **Profile scores change with it.** Without the resume's 15 points the rest is scaled up, so the same profile can show 71% with resumes off and 60% with them on. Mention this in the release notes when switching it.
 - **Saved details.** Switching it off hides a resume that was added before, but does not delete its details.
 
 ## Personal details step
@@ -205,7 +207,7 @@ A new user starts with sample answers from the design already filled in for ever
 
 **There is no checkout.** Billing is out of scope for now, so the paid plans cannot be bought and no screen asks for payment details. The original design has a demo checkout that asks for card details without taking a payment; it was left out on purpose.
 
-Prices and limits are fixed text in `ChoosePlanStep` and again in `DashboardPlanTab`. They match the `plans` table today (see [schema.md](schema.md#1-plans)); change all three together, or load them from the API.
+Prices, limits and features are in `data/plans.ts`, which this step and the dashboard's plan tab both use. They match the `plans` table today (see [schema.md](schema.md#1-plans)); change both together, or load them from the API. A feature with `needsResume` shows only while resumes are switched on.
 
 **WhatsApp and SMS.** The Pro card lists them, but the backend sends email only. Build them, or change the text, before selling Pro.
 
@@ -323,7 +325,7 @@ Run `npm test` in `frontend/`. CI runs lint, tests and the build on every pull r
 | `src/components/DashboardView.test.tsx` | Sample jobs, profile score, filters and search, saved and applied lists, the details dialog, opening the other tabs, no resume while it is switched off, theme and logout buttons |
 | `src/components/DashboardResumeTab.test.tsx` | Adding and removing a resume, the wrong file type, tailoring coming soon |
 | `src/components/DashboardAlertsTab.test.tsx` | Pausing and resuming, what Free includes |
-| `src/components/DashboardPlanTab.test.tsx` | The current plan, paid plans cannot be bought |
+| `src/components/DashboardPlanTab.test.tsx` | The current plan, paid plans cannot be bought, the same features as in onboarding |
 | `src/components/DashboardProfileTab.test.tsx` | Summaries, editing with the onboarding checks, cancelling, data download, confirming deletion |
 | `src/components/AdminDashboardView.test.tsx` | Health counts, opening issues, company search, paging and form checks, role keywords, user filters and changes, focus |
 | `src/components/AdminInsightsTab.test.tsx` | Revenue and performance figures, chart readout and table, exports, plans, the activity log |

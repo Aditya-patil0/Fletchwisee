@@ -1,5 +1,5 @@
 import { Check } from 'lucide-react';
-import { isResumeEnabled } from '../lib/features';
+import { getPlanFeatures, PLANS } from '../data/plans';
 import { getDashboardStyles, type Theme } from '../lib/theme';
 import type { PlanId } from './ChoosePlanStep';
 
@@ -8,49 +8,10 @@ interface DashboardPlanTabProps {
   plan: PlanId;
 }
 
-// Shown only when resumes are switched on.
-const RESUME_INSIGHTS = 'Resume fit insights';
-
-// Must match the `plans` table and the onboarding plan step. See docs/frontend.md.
-const PLANS: Array<{
-  id: PlanId;
-  name: string;
-  price: string;
-  period: string;
-  tagline: string;
-  features: string[];
-}> = [
-  {
-    id: 'free',
-    name: 'Free',
-    price: '₹0',
-    period: '/ forever',
-    tagline: 'For casual job seekers',
-    features: ['1 alert / day', '4 jobs per email', 'Email only'],
-  },
-  {
-    id: 'pro',
-    name: 'Pro',
-    price: '₹200',
-    period: '/ month',
-    tagline: 'Best for active job hunters',
-    features: ['3 alerts / day', 'All matching jobs', 'Email + WhatsApp + SMS'],
-  },
-  {
-    id: 'premium',
-    name: 'Premium',
-    price: '₹1,000',
-    period: '/ month',
-    tagline: 'For maximum speed & insights',
-    features: ['Everything in Pro', 'On-demand alerts', RESUME_INSIGHTS],
-  },
-];
-
 /** Plan tab: the current plan, and the paid plans for information. Nothing can be bought yet. */
 export function DashboardPlanTab({ theme, plan }: DashboardPlanTabProps) {
   const isLight = theme === 'light';
   const { panel, mutedText } = getDashboardStyles(theme);
-  const isShown = (feature: string) => feature !== RESUME_INSIGHTS || isResumeEnabled();
 
   return (
     <div className="mx-auto flex w-full max-w-[1060px] flex-col gap-4">
@@ -60,7 +21,8 @@ export function DashboardPlanTab({ theme, plan }: DashboardPlanTabProps) {
       </div>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-        {PLANS.map(({ id, name, price, period, tagline, features }) => {
+        {Object.values(PLANS).map((item) => {
+          const { id, name, price, period, tagline } = item;
           const isCurrent = plan === id;
           return (
             <article
@@ -84,10 +46,10 @@ export function DashboardPlanTab({ theme, plan }: DashboardPlanTabProps) {
                   isLight ? 'border-[#EFEBFD]' : 'border-white/[0.08]'
                 }`}
               >
-                {features.filter(isShown).map((feature) => (
-                  <li key={feature} className="flex items-center gap-2">
+                {getPlanFeatures(item).map(({ label }) => (
+                  <li key={label} className="flex items-center gap-2">
                     <Check aria-hidden="true" className="h-4 w-4 shrink-0 text-[#3B82F6]" />
-                    {feature}
+                    {label}
                   </li>
                 ))}
               </ul>
