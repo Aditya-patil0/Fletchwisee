@@ -194,7 +194,7 @@ The salary filter is not applied, because `jobs` has no salary. `experience_year
 | Host shutdown, or the recent jobs cannot be loaded | Unfinished rows go back to `pending` and get their attempt back |
 | Crash mid-claim | W0 statements A and B |
 
-**Speed.** A batch of 50 users takes about 0.3 s with 4 jobs per email, so about 1 minute for 10,000 users due at the same time. Most of the time goes into saving the job links, so it grows with the number of jobs: about 1.8 s when most users get around 370 jobs each. Measured on a laptop with 60,000 jobs (2,900 of them recent) and 1.2 million past deliveries.
+**Speed.** A batch of 50 users takes about 0.4 s with 4 jobs per email, so less than 1.5 minutes for 10,000 users due at the same time. Most of the time goes into saving the job links, so it grows with the number of jobs: about 6.5 s when every user gets around 770 jobs, which only happens when nobody on a plan without a limit has had the last 48 hours of jobs yet. Measured on a laptop with 60,000 jobs (2,900 of them recent) and 1.2 million past deliveries.
 
 Do not match users against `jobs` in the database, one user at a time. PostgreSQL then reads every job ever stored for the user's roles, which took about 15 s per batch.
 
