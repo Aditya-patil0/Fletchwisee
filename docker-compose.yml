@@ -4,6 +4,7 @@ services:
       context: ./frontend
       args:
         - VITE_GOOGLE_CLIENT_ID=${Google__ClientId}
+        - VITE_RESUME_ENABLED=${VITE_RESUME_ENABLED:-false}
     ports:
       - "80:80" # the only service reachable from the host
     depends_on:

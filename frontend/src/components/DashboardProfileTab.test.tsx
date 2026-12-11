@@ -118,6 +118,7 @@ describe('DashboardProfileTab', () => {
   });
 
   it('opens the tabs that own the resume, alerts and plan', () => {
+    vi.stubEnv('VITE_RESUME_ENABLED', 'true');
     const { onSelectTab } = renderTab();
     openCard(/^Resume/);
     openCard(/^Alerts/);

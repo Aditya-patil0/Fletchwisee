@@ -76,6 +76,8 @@ dotnet ef migrations has-pending-model-changes --project src/JobAlert.Infrastruc
 | `Workers:Enabled` | `Workers__Enabled`. Workers, recovery and automatic migrations run only when true |
 | `Fetch`, `Greenhouse`, `Prepare`, `Send`, `Recovery` | `appsettings.json`. Details in [workers.md](workers.md) |
 
+`VITE_RESUME_ENABLED` is for the frontend only; see [frontend.md](frontend.md#switching-features-on).
+
 `.env` is gitignored; `.env.example` lists every variable with dummy values. With workers disabled (API only), neither migrations nor recovery run.
 
 ## Sign-in

@@ -1,5 +1,5 @@
 import { act, renderHook } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { allowedPath, dashboardTabFromPath, isAdminPath, navigate, usePath } from './navigation'
 
 describe('allowedPath', () => {
@@ -22,9 +22,15 @@ describe('allowedPath', () => {
 
 describe('addresses', () => {
   it('finds the dashboard tab, and falls back to home', () => {
-    expect(dashboardTabFromPath('/dashboard/resume')).toBe('resume')
+    expect(dashboardTabFromPath('/dashboard/alerts')).toBe('alerts')
     expect(dashboardTabFromPath('/dashboard')).toBe('home')
     expect(dashboardTabFromPath('/somewhere')).toBe('home')
+  })
+
+  it('opens the resume tab only when it is switched on', () => {
+    expect(dashboardTabFromPath('/dashboard/resume')).toBe('home')
+    vi.stubEnv('VITE_RESUME_ENABLED', 'true')
+    expect(dashboardTabFromPath('/dashboard/resume')).toBe('resume')
   })
 
   it('recognises admin addresses only', () => {

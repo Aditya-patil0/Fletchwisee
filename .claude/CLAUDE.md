@@ -52,7 +52,8 @@ docs/                               design docs
 - Documented, not written: recovery D and E.
 - Done: Google sign-in in the frontend (`src/auth/google.ts`, `src/api/auth.ts`, `SignInCard`). The client id is `VITE_GOOGLE_CLIENT_ID`, read at build time.
 - Frontend: all six onboarding steps, the user dashboard, and the admin dashboard, on mock data (`src/lib/onboarding.ts` uses localStorage; `src/data/dashboardJobs.ts`, `src/data/adminData.ts` and `src/data/adminInsights.ts` are sample data). Page addresses are in `src/lib/navigation.ts` (no router library). Admin opens at `/admin`, in local development only: it shows sample data and does not check the admin role yet, so keep it out of production builds. Only sign-in is connected to the API.
-- Not started: rate limits outside sign-in, profile, admin and webhook endpoints, billing.
+- Switched off: the resume features, with `VITE_RESUME_ENABLED` (`src/lib/features.ts`). Put new on/off settings there too.
+- Not started: rate limiting, profile, admin and webhook endpoints, billing.
 
 ## Commands
 
