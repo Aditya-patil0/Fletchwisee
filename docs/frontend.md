@@ -27,9 +27,10 @@ The React app in `frontend/`: what is built, how it is organised, and what is st
 | Dashboard: home, jobs, saved | `DashboardView`, `DashboardSidebar`, `JobCard`, `JobFilterBar`, `JobDetailsModal` | Built, on sample jobs. Saved and applied marks are lost on logout or reload |
 | Dashboard: resume, alerts, plan | `DashboardResumeTab`, `DashboardAlertsTab`, `DashboardPlanTab` | Built, saved in the browser only. Resume tailoring and paid plans are "Coming soon" |
 | Dashboard: profile | `DashboardProfileTab`, `EditDetailsDialog` | Built, saved in the browser only |
-| Admin dashboard | none yet | Planned |
+| Admin: health, catalog, users | `AdminDashboardView`, `AdminHealthTab`, `AdminCatalogTab`, `AdminUsersTab` | Built, on sample data. Local development only. Changes are lost on leaving |
+| Admin: insights, plans and billing, activity log | none yet | Planned |
 
-There is no router yet. `App.tsx` switches between screens with its `stage` state: `auth`, `onboarding`, then `dashboard`. Every sign-in goes through onboarding, with saved answers filled in. Within onboarding, `onboardingStep` is the current step. The sidebar lists all six, and a step opens once the one before it is complete. Each step saves its answers when it is completed.
+There is no router yet. `App.tsx` switches between screens with its `stage` state: `auth`, `onboarding`, then `dashboard`. The admin dashboard opens over them at `#admin`. Every sign-in goes through onboarding, with saved answers filled in. Within onboarding, `onboardingStep` is the current step. The sidebar lists all six, and a step opens once the one before it is complete. Each step saves its answers when it is completed.
 
 ## Layout
 
@@ -47,6 +48,8 @@ frontend/
     lib/jobFilters.ts        job search and filters
     lib/profileCompleteness.ts  profile score
     lib/download.ts          downloads data as a JSON file
+    lib/pagination.ts        page count and range for lists
+    data/adminData.ts        SAMPLE companies, roles, users and fetch runs for admin
     data/dashboardJobs.ts    SAMPLE jobs
     data/alertOptions.ts     alert channels and times, and what Free includes
     data/roles.ts            role list (placeholder)
@@ -70,6 +73,13 @@ frontend/
       DashboardPlanTab.tsx   current plan and paid plans
       DashboardProfileTab.tsx  saved answers, data download, account deletion
       EditDetailsDialog.tsx  opens an onboarding form to edit saved answers
+      AdminDashboardView.tsx  admin page: navigation, sample data, changes
+      AdminHealthTab.tsx     counts, issues, fetch runs, recent activity
+      AdminCatalogTab.tsx    switches between companies and roles
+      AdminCompanies.tsx     company list and form
+      AdminRoles.tsx         role list and keyword form
+      AdminUsersTab.tsx      user list and details
+      AdminControls.tsx      search, filters, paging, switch, side panel, text field
       JobCard.tsx            one job in a list
       JobFilterBar.tsx       category, location, work mode and experience filters
       JobDetailsModal.tsx    job details dialog
@@ -214,6 +224,34 @@ Shows the chosen role, work mode, locations and plan, and the time of the first 
 - **No column** for match score, salary, skills or required experience on `jobs`.
 - **Categories.** The FAANG, MANGO and GCC filters have no match in `company_types`.
 
+## Admin dashboard
+
+Run `npm run dev` and open `http://localhost:5173/#admin`. "User view" returns to the screen you were on.
+
+**It is not part of the production build.** There is no admin login yet, so `App.tsx` loads it only when `import.meta.env.DEV` is true, and Vite leaves the files out otherwise. Before changing that, build real auth that checks `users.role = 'admin'`, in the API as well as here.
+
+| Tab | Shows |
+|---|---|
+| Health | Users, plan split, emails for the chosen period, the last fetch run, what needs attention, recent fetch runs and admin changes |
+| Catalog: companies | Search, filters, add, edit, and a switch to stop fetching a company |
+| Catalog: roles | Search, add, and edit the title keywords |
+| Users | Search, filters, and a panel with preferences and recent emails. An admin can change the plan, admin access, and disable the user |
+
+- **Sample data.** Everything comes from `data/adminData.ts`. The people and companies are made up; the role names and keywords are the seeded ones. Changes stay in memory.
+- **Counts.** The Health figures are worked out from the same lists the other tabs show, so a change there shows up on Health.
+- **Needs attention.** An active company is flagged at 5 failed fetches in a row, as in [workers.md](workers.md#w1-fetch-worker).
+- **Company rules.** The name and the board slug must be unique, as in `companies`. The slug is saved in lower case. The website is optional.
+- **Role rules.** The name must be unique, with at least one keyword. Keywords are saved in lower case, without repeats.
+- **Alert times.** A lower plan uses only the first times the user chose, up to `plans.max_slots_per_day`.
+- **Recent activity.** Every change adds a line, as the API must do in `audit_log`.
+
+**For the API.**
+
+- **No retry or resend actions.** The design has buttons to retry companies, emails and fetch runs, to resend an alert, and to check a board slug. They only pretended to work, so they were left out. Each needs an endpoint.
+- **Company types.** The form offers the three in `company_types`. The design also has GCC; see [Skills and companies step](#skills-and-companies-step).
+- **Phone numbers are not shown.** They are stored encrypted. Decide whether admins need them.
+- **Role keywords.** Saving them must rebuild `job_roles` (see [flows.md](flows.md#admin-companies-and-roles)).
+
 ## Mocked parts: replace before any deployment
 
 Nothing in the UI calls the API yet.
@@ -224,6 +262,7 @@ Nothing in the UI calls the API yet.
 | Continue with Google | Never contacts Google. Uses the typed email, or a sample user | Google ID token sent to the API, which returns a JWT (see [flows.md](flows.md#sign-in-and-onboarding)) |
 | Onboarding answers and dashboard changes | Saved in localStorage under `fletchwise_onboarding_v4`, keyed by email, **unencrypted** (includes the phone number) | Profile API, which encrypts the phone number |
 | Dashboard jobs | 12 made-up jobs, the same for every user | Jobs API |
+| Admin dashboard | Made-up data, and no login. Local development only | Admin API and real admin auth |
 | Account deletion | Clears this browser only | API endpoint that deletes the user |
 | Saved and applied jobs | Kept in memory until logout or reload | New table and API |
 | Resume upload | Saves the file's details only, not the file | Upload to the API, which must check the file type itself |
@@ -249,4 +288,6 @@ Run `npm test` in `frontend/`. CI runs lint, tests and the build on every pull r
 | `src/components/DashboardAlertsTab.test.tsx` | Pausing and resuming, what Free includes |
 | `src/components/DashboardPlanTab.test.tsx` | The current plan, paid plans cannot be bought |
 | `src/components/DashboardProfileTab.test.tsx` | Summaries, editing with the onboarding checks, cancelling, data download, confirming deletion |
+| `src/components/AdminDashboardView.test.tsx` | Health counts, opening issues, company search, paging and form checks, role keywords, user filters and changes, focus |
+| `src/App.admin.test.tsx` | `#admin` opens in development and does nothing in a production build |
 | `src/main.test.tsx` | The app mounts into the real `index.html`; page title and language |

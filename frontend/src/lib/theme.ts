@@ -2,7 +2,7 @@ export type Theme = 'dark' | 'light';
 
 const THEME_KEY = 'fletchwise_theme_v1';
 
-/** Dark unless the user chose light earlier in this browser. Only the dashboard can be light. */
+/** Dark unless the user chose light earlier in this browser. Only the dashboards can be light. */
 export function loadTheme(): Theme {
   try {
     return window.localStorage.getItem(THEME_KEY) === 'light' ? 'light' : 'dark';
@@ -28,4 +28,24 @@ export function getDashboardStyles(theme: Theme): { panel: string; mutedText: st
         mutedText: 'text-[#5E5878]',
       }
     : { panel: 'border-white/[0.09] bg-[#1E1432]/82', mutedText: 'text-[#9F96B8]' };
+}
+
+/** The dashboard classes, plus the ones the admin tabs share for controls and borders. */
+export function getAdminStyles(theme: Theme) {
+  return {
+    ...getDashboardStyles(theme),
+    ...(theme === 'light'
+      ? {
+          input: 'border-[#DCD6F5] bg-white text-[#141122] placeholder:text-[#6F688C]',
+          button: 'border-[#D9D3F5] bg-white text-[#2F2A47] hover:bg-[#F5F2FE]',
+          divider: 'border-[#DFDAFA]',
+          divide: 'divide-[#ECE8FA]',
+        }
+      : {
+          input: 'border-white/[0.14] bg-[#160D28] text-white placeholder:text-[#9088AB]',
+          button: 'border-white/[0.14] bg-[#1C1230] text-[#DDD6EE] hover:bg-[#2A1D45]',
+          divider: 'border-white/[0.08]',
+          divide: 'divide-white/[0.07]',
+        }),
+  };
 }
