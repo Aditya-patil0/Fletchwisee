@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using JobAlert.Api.Auth;
+using JobAlert.Core.Email;
 using JobAlert.Infrastructure.Persistence;
 using JobAlert.Workers.Tests;
 using Microsoft.AspNetCore.Hosting;
@@ -21,6 +22,9 @@ public class ApiFactory(string connectionString, string environment = "Developme
         ["owner"] = new("sub-owner", "owner@example.com", "Owner", null),
     };
 
+    /// <summary>The emails the API sent.</summary>
+    public FakeEmailSender Emails { get; } = new();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment(environment);
@@ -28,7 +32,12 @@ public class ApiFactory(string connectionString, string environment = "Developme
         builder.UseSetting("Jwt:Key", JwtKey);
         builder.UseSetting("Admin:Emails", "someone@example.com, Owner@Example.com");
         builder.UseSetting("Email:Smtp:Password", "smtp-secret");
-        builder.ConfigureTestServices(services => services.AddSingleton<IGoogleTokenVerifier>(new FakeGoogle(Accounts)));
+        builder.UseSetting("Email:FromAddress", "alerts@example.com");
+        builder.UseSetting("Email:MessageIdDomain", "example.com");
+        builder.UseSetting("App:PublicUrl", "https://fletchwise.example/");
+        builder.ConfigureTestServices(services => services
+            .AddSingleton<IGoogleTokenVerifier>(new FakeGoogle(Accounts))
+            .AddSingleton<IEmailSender>(Emails));
     }
 
     public AppDbContext NewContext() => PostgresFixture.NewContext(connectionString);
@@ -40,6 +49,19 @@ public class ApiFactory(string connectionString, string environment = "Developme
         var response = await client.PostAsJsonAsync("/api/auth/google", new { credential = account });
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return client;
+    }
+
+    public sealed class FakeEmailSender : IEmailSender
+    {
+        public List<OutgoingEmail> Sent { get; } = [];
+
+        public SendResult Result { get; set; } = SendResult.Accepted();
+
+        public Task<SendResult> SendAsync(OutgoingEmail email, CancellationToken cancellationToken)
+        {
+            Sent.Add(email);
+            return Task.FromResult(Result);
+        }
     }
 
     private sealed class FakeGoogle(Dictionary<string, GoogleIdentity> accounts) : IGoogleTokenVerifier

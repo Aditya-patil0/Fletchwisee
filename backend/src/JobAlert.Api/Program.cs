@@ -6,7 +6,7 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddControllers();
 builder.Services.AddInfrastructure(builder.Configuration);
-builder.Services.AddGoogleSignIn(builder.Configuration);
+builder.Services.AddSignIn(builder.Configuration);
 
 if (builder.Configuration.GetValue<bool>("Workers:Enabled"))
 {
@@ -16,6 +16,8 @@ if (builder.Configuration.GetValue<bool>("Workers:Enabled"))
 
 var app = builder.Build();
 
+app.UseForwardedHeaders(); // first, so the rate limits see the client's address
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 

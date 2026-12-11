@@ -18,7 +18,11 @@ services:
       - Google__ClientId=${Google__ClientId}
       - Jwt__Key=${Jwt__Key}
       - Admin__Emails=${Admin__Emails:-}
-      - Email__ApiKey=${Email__ApiKey}
+      - App__PublicUrl=${App__PublicUrl:-}
+      - Email__Smtp__Username=${Email__Smtp__Username}
+      - Email__Smtp__Password=${Email__Smtp__Password}
+      - Email__FromAddress=${Email__FromAddress}
+      - Email__MessageIdDomain=${Email__MessageIdDomain}
       - Workers__Enabled=${Workers__Enabled}
     depends_on:
       db:

@@ -109,12 +109,16 @@ internal class UserConfiguration : IEntityTypeConfiguration<User>
         {
             t.HasCheckConstraint("ck_users_email_lowercase", "email = lower(email)");
             t.HasCheckConstraint("ck_users_role", "role IN ('user','admin')");
+            t.HasCheckConstraint("ck_users_username_lowercase", "username = lower(username)");
+            t.HasCheckConstraint("ck_users_sign_in", "google_sub IS NOT NULL OR password_hash IS NOT NULL");
         });
 
         b.HasKey(x => x.Id);
         b.Property(x => x.Id).HasDefaultValueSql("gen_random_uuid()");
-        b.Property(x => x.GoogleSub).HasMaxLength(64).IsRequired();
+        b.Property(x => x.GoogleSub).HasMaxLength(64);
         b.Property(x => x.Email).HasMaxLength(320).IsRequired();
+        b.Property(x => x.Username).HasMaxLength(30);
+        b.Property(x => x.PasswordHash);
         b.Property(x => x.FullName).HasMaxLength(200);
         b.Property(x => x.AvatarUrl);
         b.Property(x => x.PhoneEncrypted);
@@ -130,6 +134,7 @@ internal class UserConfiguration : IEntityTypeConfiguration<User>
         b.Property(x => x.UpdatedAt).HasDefaultValueSql("now()");
 
         b.HasIndex(x => x.GoogleSub).IsUnique();
+        b.HasIndex(x => x.Username).IsUnique();
         b.HasIndex(x => x.Email).IsUnique();
         b.HasIndex(x => x.PlanId);
 
