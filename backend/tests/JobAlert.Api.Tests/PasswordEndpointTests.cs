@@ -4,9 +4,12 @@ using System.Text.Json;
 using JobAlert.Api.Auth;
 using JobAlert.Core.Email;
 using JobAlert.Workers.Tests;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Tokens;
 
 namespace JobAlert.Api.Tests;
 
@@ -107,17 +110,88 @@ public class PasswordEndpointTests(PostgresFixture pg)
         Assert.Single(titles);
     }
 
+    /// <summary>A client whose requests reach nginx from this address.</summary>
+    private static HttpClient ClientAt(ApiFactory api, string address)
+    {
+        var client = api.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Forwarded-For", address);
+        return client;
+    }
+
     [Fact]
-    public async Task Guessing_is_stopped_even_with_the_right_password()
+    public async Task Guessing_locks_out_the_guesser_but_not_the_owner()
     {
         await using var api = await NewApiAsync();
         await SignUpAsync(api);
-        var client = api.CreateClient();
+        var client = ClientAt(api, "203.0.113.1");
         // Switching between email and username gives no extra guesses.
-        for (var i = 0; i < AttemptLimiter.SignInsPer15Minutes; i++)
+        for (var i = 0; i < AttemptLimiter.WrongPasswordsPer15Minutes; i++)
             Assert.Equal(HttpStatusCode.Unauthorized, (await SignInAsync(client, i % 2 == 0 ? Email : "ravi.k", "Wrong-Password-9")).StatusCode);
 
-        Assert.Equal(HttpStatusCode.TooManyRequests, (await SignInAsync(client, Email)).StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await SignInAsync(client, Email)).StatusCode); // even when right
+        Assert.Equal(HttpStatusCode.OK, (await SignInAsync(ClientAt(api, "203.0.113.2"), Email)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Signing_in_correctly_is_not_counted()
+    {
+        await using var api = await NewApiAsync();
+        await SignUpAsync(api);
+        for (var i = 0; i < AttemptLimiter.WrongPasswordsPer15Minutes + 2; i++)
+            Assert.Equal(HttpStatusCode.OK, (await SignInAsync(api.CreateClient(), Email)).StatusCode);
+    }
+
+    [Fact]
+    public void Guessing_from_many_addresses_is_stopped_too()
+    {
+        using var limiter = new AttemptLimiter();
+        for (var i = 0; i < AttemptLimiter.WrongPasswordsPerAccountPer15Minutes; i++)
+        {
+            Assert.True(limiter.MayTryPassword("ravi", $"address {i / 5}"));
+            limiter.CountWrongPassword("ravi", $"address {i / 5}");
+        }
+        Assert.False(limiter.MayTryPassword("ravi", "a new address"));
+        Assert.True(limiter.MayTryPassword("asha", "a new address"));
+    }
+
+    [Fact]
+    public async Task A_made_up_client_address_gives_no_extra_attempts()
+    {
+        await using var api = await NewApiAsync();
+        async Task<HttpStatusCode> TryAsync(string peer, string forwardedFor)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/password/link/info") { Content = JsonContent.Create(new { token = "x" }) };
+            request.Headers.Add(ApiFactory.PeerHeader, peer);
+            request.Headers.Add("X-Forwarded-For", forwardedFor);
+            return (await api.CreateClient().SendAsync(request)).StatusCode;
+        }
+
+        // Straight to the API, so not from a trusted proxy: the header is ignored.
+        for (var i = 1; i <= 30; i++) Assert.Equal(HttpStatusCode.BadRequest, await TryAsync("198.51.100.7", $"203.0.113.{i}"));
+        Assert.Equal(HttpStatusCode.TooManyRequests, await TryAsync("198.51.100.7", "203.0.113.31"));
+
+        // Through nginx, which adds the real address last: what the client wrote before it is ignored.
+        for (var i = 1; i <= 30; i++) Assert.Equal(HttpStatusCode.BadRequest, await TryAsync("172.18.0.4", $"203.0.113.{i}, 198.51.100.8"));
+        Assert.Equal(HttpStatusCode.TooManyRequests, await TryAsync("172.18.0.4", "203.0.113.31, 198.51.100.8"));
+    }
+
+    [Theory]
+    [InlineData("172.16.0.0/12, fd00::/8", 2, true)]
+    [InlineData("", 1, true)]
+    [InlineData("nginx", 1, false)]
+    [InlineData("172.16.0.0/12", 0, false)]
+    public void Proxy_settings_are_checked(string networks, int hops, bool valid) =>
+        Assert.Equal(valid, new ProxyOptions { TrustedNetworks = networks, Hops = hops }.IsValid);
+
+    [Theory]
+    [InlineData("203.0.113.9", "::ffff:203.0.113.9", true)]
+    [InlineData("2001:db8:1:2::1", "2001:db8:1:2:ffff::9", true)] // the same /64 network
+    [InlineData("2001:db8:1:2::1", "2001:db8:1:3::1", false)]
+    public void Addresses_of_one_client_count_together(string first, string second, bool same)
+    {
+        static string Read(string address) =>
+            new DefaultHttpContext { Connection = { RemoteIpAddress = IPAddress.Parse(address) } }.GetClientAddress();
+        Assert.Equal(same, Read(first) == Read(second));
     }
 
     [Fact]
@@ -130,10 +204,8 @@ public class PasswordEndpointTests(PostgresFixture pg)
 
         Assert.Equal(HttpStatusCode.TooManyRequests, last.StatusCode);
         Assert.StartsWith("Too many attempts", await TitleAsync(last));
-        // nginx adds the client's address last, so another client is not affected, and a forged entry does not help.
-        var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/password/link/info") { Content = JsonContent.Create(new { token = "x" }) };
-        request.Headers.Add("X-Forwarded-For", "1.1.1.1, 203.0.113.9");
-        Assert.Equal(HttpStatusCode.BadRequest, (await client.SendAsync(request)).StatusCode);
+        var other = ClientAt(api, "203.0.113.9"); // is not affected
+        Assert.Equal(HttpStatusCode.BadRequest, (await other.PostAsJsonAsync("/api/auth/password/link/info", new { token = "x" })).StatusCode);
     }
 
     [Fact]
@@ -219,6 +291,54 @@ public class PasswordEndpointTests(PostgresFixture pg)
 
         Assert.Equal(HttpStatusCode.Unauthorized,
             (await api.CreateClient().PutAsJsonAsync("/api/me/password", new { newPassword = Password })).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_first_password_needs_a_recent_google_sign_in_or_the_link()
+    {
+        await using var api = await NewApiAsync();
+        await api.SignedInClientAsync("asha");
+        Guid id;
+        await using (var db = api.NewContext()) id = (await db.Users.SingleAsync()).Id;
+        var client = api.CreateClient();
+        client.DefaultRequestHeaders.Add("Cookie", $"{SessionCookie.Name}={SessionFrom(id, DateTime.UtcNow.AddMinutes(-11))}");
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/me")).StatusCode);
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PutAsJsonAsync("/api/me/password", new { newPassword = Password })).StatusCode);
+
+        var token = await GetTokenAsync(api, "asha@example.com");
+        Assert.Equal(HttpStatusCode.OK, (await SetAsync(api.CreateClient(), token, username: "asha")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await SignInAsync(api.CreateClient(), "asha")).StatusCode);
+    }
+
+    private static string SessionFrom(Guid userId, DateTime start) =>
+        new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
+        {
+            Issuer = SessionCookie.Issuer, Audience = SessionCookie.Issuer,
+            IssuedAt = start, NotBefore = start, Expires = start.AddDays(7),
+            Claims = new Dictionary<string, object> { ["sub"] = userId.ToString() },
+            SigningCredentials = new SigningCredentials(
+                SessionCookie.SigningKey(new JwtOptions { Key = ApiFactory.JwtKey }), SecurityAlgorithms.HmacSha256),
+        });
+
+    [Fact]
+    public async Task The_user_is_told_about_a_new_password_but_not_when_signing_up()
+    {
+        await using var api = await NewApiAsync();
+        var client = await SignUpAsync(api);
+        async Task<int> NoticesAsync(int expected)
+        {
+            // The email goes out just after the response.
+            for (var i = 0; i < 50 && Count() < expected; i++) await Task.Delay(50);
+            return Count();
+            int Count() => api.Emails.Sent.ToArray().Count(e => e.ToAddress == Email && e.Subject == "Your Fletchwise password was changed");
+        }
+
+        await client.PutAsJsonAsync("/api/me/password", new { currentPassword = Password, newPassword = NewPassword });
+        Assert.Equal(1, await NoticesAsync(1)); // so there was none for signing up
+
+        Assert.Equal(HttpStatusCode.OK, (await SetAsync(api.CreateClient(), await GetTokenAsync(api))).StatusCode);
+        Assert.Equal(2, await NoticesAsync(2));
     }
 
     [Fact]

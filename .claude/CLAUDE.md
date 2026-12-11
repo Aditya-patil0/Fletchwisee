@@ -47,12 +47,13 @@ docs/                               design docs
 - Done: `SendWorker` and `SendProcessor` (W3), `IEmailSender` with the Brevo SMTP sender (MailKit), the three HTML email templates and renderer, `GET /api/admin/settings` (read-only, admins only, secrets masked).
 - Done: Google sign-in in the API (`JobAlert.Api/Auth/`): `POST /api/auth/google`, `POST /api/auth/logout`, `GET /api/me`. Session is a JWT in an httpOnly cookie. Every new endpoint needs a session unless marked `[AllowAnonymous]`; admin ones add `[Authorize(Roles = "admin")]`.
 - Done: password sign-in, API and screens (`PasswordService`, `PasswordController`, `SetPasswordCard`). Accounts are created only through the emailed link, never with an unverified email. The password rules are in `PasswordRules.cs` and `lib/password.ts`; change both together.
-- Stubs with documented behaviour only: `FetchWorker`, `PrepareWorker`. Recovery D to F are documented, not written.
+- Done: `FetchWorker` and `FetchProcessor` (W1), `IJobSource` with the Greenhouse client, and recovery statement F.
+- Stub with documented behaviour only: `PrepareWorker`. Recovery D and E are documented, not written.
 - Done: Google sign-in in the frontend (`src/auth/google.ts`, `src/api/auth.ts`, `SignInCard`). The client id is `VITE_GOOGLE_CLIENT_ID`, read at build time.
 - Done: onboarding and the user dashboard, API and screens (`JobAlert.Api/Profile/`, `DashboardController`, `src/api/dashboard.ts`, `App.tsx`). One call, `GET /api/dashboard`, loads everything, and signing in returns the same. Keep it that way: add new data to `DashboardReader` and its query-count test, not to a new call. Phone numbers are encrypted with `Encryption__Key`.
 - Frontend, still on sample data: the admin dashboard (`src/data/adminData.ts`, `src/data/adminInsights.ts`) and the development-only sample user (`src/data/dashboardJobs.ts`). Page addresses are in `src/lib/navigation.ts` (no router library). Admin opens at `/admin`, in local development only: it shows sample data and does not check the admin role yet, so keep it out of production builds.
 - Switched off: the resume features, with `VITE_RESUME_ENABLED` (`src/lib/features.ts`). Put new on/off settings there too.
-- Not started: `IJobSource`, Greenhouse client, rate limiting, admin and webhook endpoints, billing.
+- Not started: rate limits outside sign-in, admin and webhook endpoints, billing.
 
 ## Commands
 
@@ -65,6 +66,6 @@ cd ../frontend && npm ci && npm run dev
 docker compose up --build                       # from the repo root, after cp .env.example .env
 ```
 
-CI: `.github/workflows/tests.yml` runs on every pull request (and on pushes to main and dev). Backend job: build, then `dotnet test` for every project under `backend/tests/`, so a new test project is picked up without editing the workflow. Frontend job: lint, test, build. The Postgres tests need Docker (GitHub runners have it).
+CI: `.github/workflows/tests.yml` runs on every pull request (and on pushes to main and dev). Backend job: build, then `dotnet test` for every project under `backend/tests/`, so a new test project is picked up without editing the workflow. Frontend job: lint, test, build. The Postgres tests need Docker (GitHub runners have it). Without Docker, start a Postgres 16 yourself and set `TEST_POSTGRES_CONNECTION` to its admin connection string (for example `Host=localhost;Port=5433;Username=postgres;Password=...;Database=postgres`) before `dotnet test`.
 
 Dev database: `localhost:5433`, database `jobalert` (see `appsettings.Development.json`). Set `Workers__Enabled=true` to run migrations and recovery at startup.

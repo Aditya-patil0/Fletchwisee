@@ -199,4 +199,31 @@ describe('DashboardProfileTab', () => {
     });
     vi.unstubAllGlobals();
   });
+
+  it('emails a link to set the first password', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ title: 'We could not send the email.' }, { status: 503 }))
+      .mockResolvedValue(new Response(null, { status: 202 }));
+    vi.stubGlobal('fetch', fetchMock);
+    renderTab({
+      id: '1', email: 'asha@example.com', fullName: 'Asha Rao', avatarUrl: null, plan: 'free',
+      role: 'user', onboardingCompleted: true, username: null, hasPassword: false,
+    });
+    openCard(/^Password Not set/);
+    const dialog = screen.getByRole('dialog', { name: 'Set a password' });
+    expect(within(dialog).queryByLabelText('Password')).not.toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Email me a link' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('We could not send the email.');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Email me a link' }));
+
+    expect(await within(dialog).findByText(/A link is on its way to asha@example.com/)).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/api/auth/password/link',
+      expect.objectContaining({ body: '{"email":"asha@example.com"}' })
+    );
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    vi.unstubAllGlobals();
+  });
 });

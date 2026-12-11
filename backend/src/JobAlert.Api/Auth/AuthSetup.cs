@@ -4,7 +4,6 @@ using JobAlert.Core.Entities;
 using JobAlert.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -46,9 +45,12 @@ public static class AuthSetup
         services.AddSingleton<IPasswordHasher<User>, PasswordHasher<User>>();
         // PBKDF2 with HMAC-SHA512, at the number of rounds OWASP recommends.
         services.Configure<PasswordHasherOptions>(o => o.IterationCount = 210_000);
+        services.AddSingleton<DummyPassword>();
         services.AddSingleton<AttemptLimiter>();
+        services.AddScoped<PasswordNotice>();
         services.AddScoped<PasswordLinks>();
         services.AddScoped<PasswordService>();
+        services.AddClientAddress(configuration);
         services.AddClientRateLimits();
 
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
@@ -83,15 +85,6 @@ public static class AuthSetup
 
     private static void AddClientRateLimits(this IServiceCollection services)
     {
-        // Behind nginx every request comes from nginx's address; the real one is the last entry of
-        // X-Forwarded-For. Trusting it is safe because only nginx can reach the backend.
-        services.Configure<ForwardedHeadersOptions>(o =>
-        {
-            o.ForwardedHeaders = ForwardedHeaders.XForwardedFor;
-            o.KnownNetworks.Clear();
-            o.KnownProxies.Clear();
-        });
-
         services.AddRateLimiter(o =>
         {
             o.AddPolicy(PasswordLimit, context => PerAddress(context, 30, TimeSpan.FromMinutes(1)));
@@ -105,12 +98,16 @@ public static class AuthSetup
 
     private static RateLimitPartition<string> PerAddress(HttpContext context, int limit, TimeSpan window) =>
         RateLimitPartition.GetFixedWindowLimiter(
-            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            context.GetClientAddress(),
             _ => new FixedWindowRateLimiterOptions { PermitLimit = limit, Window = window });
 
     /// <summary>The signed-in user's id.</summary>
     public static Guid GetUserId(this ClaimsPrincipal principal) =>
         Guid.Parse(principal.FindFirstValue(JwtRegisteredClaimNames.Sub)!);
+
+    /// <summary>When the session started.</summary>
+    public static DateTimeOffset GetSessionStart(this ClaimsPrincipal principal) =>
+        DateTimeOffset.FromUnixTimeSeconds(long.Parse(principal.FindFirstValue(JwtRegisteredClaimNames.Iat)!));
 
     /// <summary>
     /// Checks the user on every request, so disabling someone, removing their admin role or changing the

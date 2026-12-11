@@ -364,6 +364,7 @@ describe('App', () => {
     render(<App />)
     expect(await screen.findByRole('heading', { name: 'Create your account' })).toBeInTheDocument()
     expect(screen.getByText('For user@example.com')).toBeInTheDocument()
+    expect(window.location.hash).toBe('') // the token does not stay in the address
     fireEvent.change(screen.getByLabelText('Full name'), { target: { value: 'Asha Rao' } })
     fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'asha' } })
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'Abcdef1!' } })
