@@ -65,15 +65,15 @@ export function LegalModal({ type, onClose }: LegalModalProps) {
                     preferences via email and WhatsApp alerts.
                   </p>
                   <p>
-                    By signing in with Google, you confirm your account details are accurate and
+                    By signing in, you confirm your account details are accurate and
                     agree to receive role alerts that you can pause or customize at any time.
                   </p>
                 </>
               ) : (
                 <>
                   <p>
-                    We use your Google sign-in strictly to authenticate your account without storing
-                    passwords. We never post anything on your behalf.
+                    We use your Google sign-in or your password only to sign you in. We store passwords
+                    in a protected form that nobody can read back. We never post anything on your behalf.
                   </p>
                   <p>
                     Your matching preferences and alert channels are used solely to filter and

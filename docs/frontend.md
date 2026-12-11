@@ -17,7 +17,8 @@ The React app in `frontend/`: what is built, how it is organised, and what is st
 
 | Screen | Component | Status |
 |---|---|---|
-| Sign-in | `SignInCard` | Built, connected to the API. Google only |
+| Sign-in | `SignInCard` | Built, connected to the API. Google, or email or username with a password |
+| Choose a password | `SetPasswordCard`, `FirstPasswordCard` | Built, connected to the API |
 | Onboarding 1: personal details | `PersonalDetailsCard`, `OnboardingSidebar` | Built, saved in the browser only |
 | Onboarding 2: job preferences | `JobPreferencesStep` | Built, saved in the browser only |
 | Onboarding 3: skills and companies | `SkillsCompaniesStep` | Built, saved in the browser only. The resume file is not kept |
@@ -35,6 +36,7 @@ The React app in `frontend/`: what is built, how it is organised, and what is st
 | Address | Page |
 |---|---|
 | `/onboarding/personal`, `preferences`, `skills`, `plan`, `alerts`, `done` | The six onboarding steps |
+| `/set-password#token=...` | Choose a password, from the emailed link. Opens for everyone |
 | `/dashboard` | Dashboard home |
 | `/dashboard/jobs`, `saved`, `resume`, `alerts`, `plan`, `profile` | The other dashboard tabs |
 | `/admin`, `/admin/catalog`, `users`, `insights`, `billing`, `activity` | Admin tabs, in local development only |
@@ -53,11 +55,12 @@ frontend/
     main.tsx                 mounts <App /> into #root
     App.tsx                  switches between sign-in, onboarding and the dashboard
     index.css                Tailwind import, theme, background animations
-    api/auth.ts              API calls: sign in, sign out, current user
+    api/auth.ts              API calls: sign in, sign out, passwords, current user
     auth/google.ts           loads Google's script and draws its button
     lib/onboarding.ts        MOCK store for onboarding answers (localStorage)
     lib/theme.ts             light or dark choice (localStorage), shared dashboard styles
     lib/resume.ts            resume file checks
+    lib/password.ts          password rules and strength, username check
     lib/jobFilters.ts        job search and filters
     lib/profileCompleteness.ts  profile score
     lib/download.ts          downloads data as a JSON or CSV file
@@ -72,7 +75,12 @@ frontend/
     data/skillsAndCompanies.ts  skills, experience, company and qualification lists
     data/locations.ts        dial codes, Indian states, built-in cities, city search
     components/
-      SignInCard.tsx         sign-in with Google
+      SignInCard.tsx         sign-in with Google or a password, asking for a link
+      SetPasswordCard.tsx    page behind the emailed link, and the offer after Google sign-in
+      NewPasswordForm.tsx    form for choosing a password
+      PasswordField.tsx      password box with show/hide and the strength bar
+      TextField.tsx          labelled text box for white cards
+      AuthCard.tsx           white card of the signed-out pages
       OnboardingSidebar.tsx  onboarding progress
       PersonalDetailsCard.tsx  onboarding step 1
       JobPreferencesStep.tsx   onboarding step 2
@@ -117,13 +125,21 @@ frontend/
 
 ## Sign-in
 
-Google is the only way to sign in; the first sign-in also creates the account. There are no passwords.
+A user signs in with Google, or with an email or username and a password. One account can have both.
+
+**With Google.** The first sign-in also creates the account.
 
 1. On load, `App` asks `GET /api/me` whether there is still a session. If so, the sign-in screen is skipped.
 2. Otherwise `SignInCard` shows Google's button. Google returns an ID token.
 3. The token goes to `POST /api/auth/google`. The API sets the session cookie, which scripts cannot read, so the frontend stores no token.
 4. "Log out" and "Switch account" call `POST /api/auth/logout`. If that fails, the user stays on the page and sees a message, because the session is still open.
 
+**With a password.** "Create an account" and "Forgot password?" both ask for the email address, and the API emails a link to `/set-password`. There the user chooses the password, and for a new account also the name and username.
+
+- **First time with Google.** A user without a password is offered one after signing in. "Not now" is remembered in this browser. Later, the dashboard's profile tab emails a link to set one. A user who has a password changes it there with the current one.
+- **The link's token** is removed from the address as soon as the page has read it. After a reload the user opens the link from the email again.
+- **Strength bar.** Five parts, one for each rule: 8 characters, lower case, upper case, a number, a symbol. Only "Strong", with all five, is accepted. The rules are in `lib/password.ts` and must match `PasswordRules.cs` in the API.
+- **Trying it locally.** Without email settings the API writes the link to its log.
 - **Client id.** `VITE_GOOGLE_CLIENT_ID`, the same id as the API's `Google__ClientId`. It is public. Vite builds it into the page, so a new id needs a new build. Docker takes it from the root `.env`; for `npm run dev`, copy `frontend/.env.example` to `frontend/.env.local`. Without it the screen says that sign-in is not set up. How to get one: [backend-architecture.md](backend-architecture.md#sign-in).
 - **The button is Google's.** Google does not give an ID token to a custom button, so its look can only be changed a little.
 - **Sample user.** "Continue as sample user" opens the app without Google or the API. It exists only in local development.
@@ -300,7 +316,8 @@ Run `npm test` in `frontend/`. CI runs lint, tests and the build on every pull r
 
 | File | Covers |
 |---|---|
-| `src/App.test.tsx` | Signing in, sign-in errors, an existing session, page addresses and the Back button, signing out, the sample user, moving on to onboarding, moving between steps, reloading saved details, opening the dashboard, the theme, saving dashboard changes, deleting saved data, the Terms dialog |
+| `src/App.test.tsx` | Signing in with Google or a password, the emailed link, the password offer, sign-in errors, an existing session, page addresses and the Back button, signing out, the sample user, moving on to onboarding, moving between steps, reloading saved details, opening the dashboard, the theme, saving dashboard changes, deleting saved data, the Terms dialog |
+| `src/components/NewPasswordForm.test.tsx` | The strength bar, show and hide, username and password checks, errors from the API |
 | `src/auth/google.test.ts` | Client id checks, loading Google's script once, trying again after a failure |
 | `src/components/PersonalDetailsCard.test.tsx` | Required fields, LinkedIn validation, clearing errors, city search while offline |
 | `src/components/JobPreferencesStep.test.tsx` | Required fields, when a city is needed, clearing cities for Remote, choosing two different roles, the two-city limit |
@@ -312,7 +329,7 @@ Run `npm test` in `frontend/`. CI runs lint, tests and the build on every pull r
 | `src/components/DashboardResumeTab.test.tsx` | Adding and removing a resume, the wrong file type, tailoring coming soon |
 | `src/components/DashboardAlertsTab.test.tsx` | Pausing and resuming, what Free includes |
 | `src/components/DashboardPlanTab.test.tsx` | The current plan, paid plans cannot be bought |
-| `src/components/DashboardProfileTab.test.tsx` | Summaries, editing with the onboarding checks, cancelling, data download, confirming deletion |
+| `src/components/DashboardProfileTab.test.tsx` | Summaries, editing with the onboarding checks, cancelling, changing the password, asking for the link to set a first one, data download, confirming deletion |
 | `src/components/AdminDashboardView.test.tsx` | Health counts, opening issues, company search, paging and form checks, role keywords, user filters and changes, focus |
 | `src/components/AdminInsightsTab.test.tsx` | Revenue and performance figures, chart readout and table, exports, plans, the activity log |
 | `src/data/adminInsights.test.ts`, `src/lib/chart.test.ts` | The sample history adds up; axis values, money and percentages |

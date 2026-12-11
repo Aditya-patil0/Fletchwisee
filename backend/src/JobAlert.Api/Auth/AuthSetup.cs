@@ -1,7 +1,10 @@
 using System.Security.Claims;
+using System.Threading.RateLimiting;
+using JobAlert.Core.Entities;
 using JobAlert.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
@@ -13,14 +16,21 @@ public static class AuthSetup
 {
     private const string RoleClaim = "role";
 
+    /// <summary>Rate limit per client address, for everything that takes a password or a link.</summary>
+    public const string PasswordLimit = "password";
+
+    /// <summary>Rate limit per client address for sending links, which costs an email each time.</summary>
+    public const string LinkLimit = "password-link";
+
     /// <summary>
-    /// Google sign-in with our own session cookie. Every endpoint needs a session unless it is marked
+    /// Google and password sign-in, with our own session cookie. Every endpoint needs a session unless it is marked
     /// <c>[AllowAnonymous]</c>; admin endpoints add <c>[Authorize(Roles = "admin")]</c>.
     /// </summary>
-    public static IServiceCollection AddGoogleSignIn(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddSignIn(this IServiceCollection services, IConfiguration configuration)
     {
         services.Configure<GoogleOptions>(configuration.GetSection(GoogleOptions.SectionName));
         services.Configure<AdminOptions>(configuration.GetSection(AdminOptions.SectionName));
+        services.Configure<AppOptions>(configuration.GetSection(AppOptions.SectionName));
         services.AddOptions<JwtOptions>()
             .Bind(configuration.GetSection(JwtOptions.SectionName))
             .Validate(o => o.HasUsableKey,
@@ -31,6 +41,17 @@ public static class AuthSetup
         services.AddSingleton<IGoogleTokenVerifier, GoogleTokenVerifier>();
         services.AddSingleton<SessionCookie>();
         services.AddScoped<SignInService>();
+
+        services.AddSingleton<IPasswordHasher<User>, PasswordHasher<User>>();
+        // PBKDF2 with HMAC-SHA512, at the number of rounds OWASP recommends.
+        services.Configure<PasswordHasherOptions>(o => o.IterationCount = 210_000);
+        services.AddSingleton<DummyPassword>();
+        services.AddSingleton<AttemptLimiter>();
+        services.AddScoped<PasswordNotice>();
+        services.AddScoped<PasswordLinks>();
+        services.AddScoped<PasswordService>();
+        services.AddClientAddress(configuration);
+        services.AddClientRateLimits();
 
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
         services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
@@ -62,24 +83,52 @@ public static class AuthSetup
         return services;
     }
 
+    private static void AddClientRateLimits(this IServiceCollection services)
+    {
+        services.AddRateLimiter(o =>
+        {
+            o.AddPolicy(PasswordLimit, context => PerAddress(context, 30, TimeSpan.FromMinutes(1)));
+            o.AddPolicy(LinkLimit, context => PerAddress(context, 10, TimeSpan.FromHours(1)));
+            o.OnRejected = async (context, _) =>
+                await Results.Problem(
+                        statusCode: StatusCodes.Status429TooManyRequests, title: "Too many attempts. Please try again later.")
+                    .ExecuteAsync(context.HttpContext);
+        });
+    }
+
+    private static RateLimitPartition<string> PerAddress(HttpContext context, int limit, TimeSpan window) =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.GetClientAddress(),
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = limit, Window = window });
+
     /// <summary>The signed-in user's id.</summary>
     public static Guid GetUserId(this ClaimsPrincipal principal) =>
         Guid.Parse(principal.FindFirstValue(JwtRegisteredClaimNames.Sub)!);
 
+    /// <summary>When the session started.</summary>
+    public static DateTimeOffset GetSessionStart(this ClaimsPrincipal principal) =>
+        DateTimeOffset.FromUnixTimeSeconds(long.Parse(principal.FindFirstValue(JwtRegisteredClaimNames.Iat)!));
+
     /// <summary>
-    /// Checks the user on every request, so disabling someone or removing their admin role works at once
-    /// instead of when the session expires.
+    /// Checks the user on every request, so disabling someone, removing their admin role or changing the
+    /// password works at once instead of when the session expires.
     /// </summary>
     private static async Task LoadUserAsync(TokenValidatedContext context)
     {
         var db = context.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
         var id = context.Principal!.GetUserId();
-        var role = await db.Users.AsNoTracking()
+        var user = await db.Users.AsNoTracking()
             .Where(u => u.Id == id && u.IsActive)
-            .Select(u => u.Role)
+            .Select(u => new { u.Role, u.PasswordChangedAt })
             .SingleOrDefaultAsync(context.HttpContext.RequestAborted);
 
-        if (role is null) context.Fail("The user does not exist or is disabled.");
-        else ((ClaimsIdentity)context.Principal!.Identity!).AddClaim(new Claim(RoleClaim, role));
+        // Tokens store their start in whole seconds, so compare seconds.
+        var startedAt = new DateTimeOffset(context.SecurityToken.ValidFrom).ToUnixTimeSeconds();
+        if (user is null)
+            context.Fail("The user does not exist or is disabled.");
+        else if (user.PasswordChangedAt is { } changedAt && startedAt < changedAt.ToUnixTimeSeconds())
+            context.Fail("The password was changed after this session started.");
+        else
+            ((ClaimsIdentity)context.Principal!.Identity!).AddClaim(new Claim(RoleClaim, user.Role));
     }
 }

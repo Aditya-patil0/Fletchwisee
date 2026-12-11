@@ -38,16 +38,21 @@ public class SignInService(AppDbContext db, IOptions<AdminOptions> admin, ILogge
 
         if (user is null)
         {
-            // Never hand over an existing account because the email matches.
-            if (emailTaken) return new SignInResult(SignInStatus.EmailInUse);
-            user = new User { GoogleSub = identity.Subject, Email = identity.Email };
-            db.Users.Add(user);
+            // Someone who signed up with a password can also use Google. Safe, because they proved that the
+            // email is theirs, and so did Google. Never hand over the account of another Google user.
+            user = await db.Users.SingleOrDefaultAsync(u => u.Email == identity.Email && u.GoogleSub == null, ct);
+            if (user is null)
+            {
+                if (emailTaken) return new SignInResult(SignInStatus.EmailInUse);
+                user = new User { Email = identity.Email };
+                db.Users.Add(user);
+            }
+            user.GoogleSub = identity.Subject;
         }
-        else if (!user.IsActive)
-        {
-            return new SignInResult(SignInStatus.Disabled);
-        }
-        else if (user.Email != identity.Email)
+
+        if (!user.IsActive) return new SignInResult(SignInStatus.Disabled);
+
+        if (user.Email != identity.Email)
         {
             if (emailTaken)
                 logger.LogWarning("User {UserId} keeps the old email: the new one belongs to another user", user.Id);
@@ -61,11 +66,7 @@ public class SignInService(AppDbContext db, IOptions<AdminOptions> admin, ILogge
         user.LastLoginAt = now;
         user.UpdatedAt = now;
 
-        if (user.Role != "admin" && admin.Value.Includes(identity.Email))
-        {
-            user.Role = "admin";
-            logger.LogWarning("User with Google id {GoogleSub} is now an admin, from Admin:Emails", identity.Subject);
-        }
+        admin.Value.GrantRole(user, logger);
 
         await db.SaveChangesAsync(ct);
         return new SignInResult(SignInStatus.Success, user.Id);

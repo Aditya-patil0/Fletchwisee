@@ -11,9 +11,11 @@ import {
   FileText,
   GraduationCap,
   MapPin,
+  KeyRound,
   Smartphone,
   Trash2,
 } from 'lucide-react';
+import { changePassword, sendPasswordLink, type CurrentUser } from '../api/auth';
 import { COUNTRY_DIAL_CODES } from '../data/locations';
 import { COMPANY_TYPES } from '../data/skillsAndCompanies';
 import { downloadJson } from '../lib/download';
@@ -27,12 +29,16 @@ import {
   type EditableSection,
 } from './EditDetailsDialog';
 import type { JobPreferencesData } from './JobPreferencesStep';
+import { NewPasswordForm } from './NewPasswordForm';
 import type { UserProfileData } from './PersonalDetailsCard';
 import type { SkillsCompaniesData } from './SkillsCompaniesStep';
 import { UserAvatar } from './UserAvatar';
 
 interface DashboardProfileTabProps {
   theme: Theme;
+  /** Null for the sample user, who has no account and so no password. */
+  account: CurrentUser | null;
+  onPasswordChange: (account: CurrentUser) => void;
   profile: UserProfileData;
   jobPreferences: JobPreferencesData;
   skillsCompanies: SkillsCompaniesData;
@@ -41,6 +47,61 @@ interface DashboardProfileTabProps {
   onDetailsChange: (changes: DetailsChanges) => void;
   onSelectTab: (tab: DashboardTab) => void;
   onDeleteData: () => void;
+}
+
+/**
+ * Emails a link to set a first password. Being signed in is not enough for that: whoever gets hold of an open
+ * session could otherwise add a password and keep it.
+ */
+function FirstPasswordRequest({ email, onClose }: { email: string; onClose: () => void }) {
+  const [state, setState] = useState<'ready' | 'sending' | 'sent'>('ready');
+  const [error, setError] = useState<string | null>(null);
+
+  const handleSend = async () => {
+    setError(null);
+    setState('sending');
+    try {
+      await sendPasswordLink(email);
+      setState('sent');
+    } catch (reason) {
+      setError((reason as Error).message);
+      setState('ready');
+    }
+  };
+
+  return (
+    <>
+      <p role="status" className="text-[13.5px] leading-relaxed break-words text-[#5C6375]">
+        {state === 'sent'
+          ? `A link is on its way to ${email}. It works once, for one hour. Also look in your spam folder.`
+          : `We will email a link to ${email}, where you choose your password. Then you can also sign in without Google.`}
+      </p>
+      {error && (
+        <p role="alert" className="mt-3 text-[13px] font-medium text-[#DC2626]">
+          {error}
+        </p>
+      )}
+      <div className="mt-5 flex justify-end gap-2">
+        <button
+          type="button"
+          onClick={onClose}
+          className="h-9 cursor-pointer rounded-lg px-4 text-[13px] font-semibold text-[#555C6E] hover:bg-[#F3F4F8]"
+        >
+          {state === 'sent' ? 'Close' : 'Cancel'}
+        </button>
+        {state !== 'sent' && (
+          <button
+            type="button"
+            disabled={state === 'sending'}
+            onClick={handleSend}
+            className="h-9 cursor-pointer rounded-lg bg-[#2563EB] px-4 text-[13px] font-semibold text-white hover:bg-[#1D4ED8] disabled:cursor-default disabled:opacity-70"
+          >
+            Email me a link
+          </button>
+        )}
+      </div>
+    </>
+  );
 }
 
 interface ProfileCard {
@@ -58,6 +119,8 @@ const shortCity = (city: string) => city.split(',')[0].trim();
 /** Profile tab: review and edit the onboarding answers, download them, or delete them. */
 export function DashboardProfileTab({
   theme,
+  account,
+  onPasswordChange,
   profile,
   jobPreferences,
   skillsCompanies,
@@ -71,6 +134,8 @@ export function DashboardProfileTab({
   const { panel, mutedText } = getDashboardStyles(theme);
   const [editing, setEditing] = useState<EditableSection | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [changingPassword, setChangingPassword] = useState(false);
+  const closePassword = useCallback(() => setChangingPassword(false), []);
   const closeConfirm = useCallback(() => setConfirmingDelete(false), []);
 
   const dialCode = COUNTRY_DIAL_CODES.find((c) => c.iso === profile.countryIso)?.dial ?? '';
@@ -142,6 +207,18 @@ export function DashboardProfileTab({
       icon: CreditCard,
       onOpen: () => onSelectTab('plan'),
     },
+    ...(account
+      ? [
+          {
+            title: 'Password',
+            summary: account.hasPassword
+              ? ['Set', account.username].filter(Boolean).join(' · ')
+              : 'Not set. You sign in with Google',
+            icon: KeyRound,
+            onOpen: () => setChangingPassword(true),
+          },
+        ]
+      : []),
   ];
 
   const handleDownload = () =>
@@ -238,6 +315,36 @@ export function DashboardProfileTab({
           }}
           onClose={() => setEditing(null)}
         />
+      )}
+
+      {account && changingPassword && (
+        <Dialog
+          labelledBy="password-title"
+          onClose={closePassword}
+          dismissible={false}
+          className="max-w-[420px] p-6"
+        >
+          <h2 id="password-title" className="mb-4 text-[17px] font-extrabold text-[#111318]">
+            {account.hasPassword ? 'Change your password' : 'Set a password'}
+          </h2>
+          {account.hasPassword ? (
+            <NewPasswordForm
+              askUsername={!account.username}
+              askCurrentPassword
+              submitLabel="Save password"
+              onSubmit={async ({ password, currentPassword, username }) => {
+                onPasswordChange(
+                  await changePassword({ newPassword: password, currentPassword, username })
+                );
+                closePassword();
+              }}
+              cancelLabel="Cancel"
+              onCancel={closePassword}
+            />
+          ) : (
+            <FirstPasswordRequest email={account.email} onClose={closePassword} />
+          )}
+        </Dialog>
       )}
 
       {confirmingDelete && (

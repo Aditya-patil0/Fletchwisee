@@ -11,8 +11,8 @@ backend/
   dotnet-tools.json                dotnet-ef 8.0.11 (local tool)
   src/
     JobAlert.Api                   Web API: Program.cs, /health, /api/health
-      Auth/                        Google sign-in, session cookie, admin role
-      Controllers/                 Auth, Me, AdminSettings
+      Auth/                        Google and password sign-in, session cookie, admin role
+      Controllers/                 Auth, Password, Me, AdminSettings
     JobAlert.Core                  Domain entities (no Npgsql or EF dependencies)
       Entities/                    One class per table; JobRoleMatch is the job_roles table
     JobAlert.Infrastructure        EF Core / Npgsql
@@ -65,6 +65,9 @@ dotnet ef migrations has-pending-model-changes --project src/JobAlert.Infrastruc
 | Setting | Source |
 |---------|--------|
 | `ConnectionStrings:Default` | `ConnectionStrings__Default` |
+| `App:PublicUrl` | `App__PublicUrl`. The address users open. Links in emails start with it; without it none are sent |
+| `Proxy:TrustedNetworks` | `Proxy__TrustedNetworks`, comma-separated networks such as `172.16.0.0/12`. Only proxies there may name the client's address. Empty means only this computer. docker-compose sets the private networks, because nginx connects from one |
+| `Proxy:Hops` | `Proxy__Hops`, 1. The number of proxies in front of the API. With a load balancer before nginx: 2, and add its network |
 | `Google:ClientId` | `Google__ClientId`. Until it is real, sign-in returns 503. Docker also builds it into the frontend, so rebuild after changing it |
 | `Jwt:Key` | `Jwt__Key`. Secret, at least 32 characters. The app does not start with a short key or the dummy one. Changing it signs everyone out |
 | `Jwt:LifetimeDays` | `appsettings.json`, 7. How long a session lasts |
@@ -77,16 +80,26 @@ dotnet ef migrations has-pending-model-changes --project src/JobAlert.Infrastruc
 
 ## Sign-in
 
-Google sign-in only. Code is in `JobAlert.Api/Auth/`; the sequence is in [flows.md](flows.md#sign-in-and-onboarding).
+With Google, with a password, or both for the same account. Code is in `JobAlert.Api/Auth/`; the sequence is in [flows.md](flows.md#sign-in-and-onboarding).
 
 - **Google token.** The signature, issuer, audience (`Google:ClientId`) and expiry are checked, and Google must have verified the email.
-- **Finding the user.** By `google_sub`, never by email. A different Google account with an email that is already in use gets 409.
+- **Finding the user.** By `google_sub`, never by email. A different Google account with an email that is already in use gets 409. The exception is an account made with a password: it has no `google_sub` yet, and both sides have proved the email, so Google is added to it.
 - **Session.** A JWT with only the user id, in the cookie `fletchwise_session`: httpOnly, SameSite=Strict, and Secure outside Development. SameSite is also the protection against CSRF, so do not loosen it.
-- **Checked on every request.** The user is read from the database each time. Disabling a user or removing the admin role works at once.
+- **Checked on every request.** The user is read from the database each time. Disabling a user, removing the admin role or changing the password works at once.
 - **Logout** clears the cookie. A copied token stays valid until it expires.
 - **Closed by default.** Every endpoint needs a session unless it is marked `[AllowAnonymous]`. Admin endpoints add `[Authorize(Roles = "admin")]`.
+- **Password sign-up.** `POST /api/auth/password/link` emails a link. The account is created only when the link is used to choose a password, so there are no accounts with an unverified email. A forgotten password uses the same link.
+- **The link** is a signed token, so nothing is stored. It lasts one hour and works once: it contains a fingerprint of the account, which changes with the password.
+- **Password rules.** At least 8 characters, with lower case, upper case, a number and a symbol. They are in `PasswordRules.cs` and again in the frontend's `lib/password.ts`; change both together.
+- **First password of a Google user.** A session alone is not enough, because it may be stolen. It works within 10 minutes of signing in with Google (`PasswordService.RecentSignIn`); after that the user needs the emailed link.
+- **Notice.** Setting or changing the password of an existing account sends an email to its owner, after the response. If that email fails, it is only logged.
+- **Guessing.** 10 wrong passwords per account and client address in 15 minutes, so a guesser locks out only themselves. On top, 100 per account from all addresses together. Correct sign-ins are not counted. Also 30 requests per client address in a minute. Links: 3 per email address and 10 per client address in an hour. The counts are in memory, so they are per instance and reset on restart.
+- **No hints.** A wrong password and an unknown user get the same answer, and asking for a link never tells whether the account exists.
 - **First admin.** Put the email in `Admin__Emails` and sign in. Removing it from the list later does not remove the role.
-- **Not built yet:** rate limiting. Behind nginx it needs the forwarded client address.
+- **Client address.** nginx adds the address it sees to the end of `X-Forwarded-For`. The API uses that entry, and only when the request comes from a network in `Proxy:TrustedNetworks`; anything the client wrote itself is ignored. If these settings do not fit the deployment, either all users share one limit or clients can make up addresses, so check them when the setup changes. IPv6 addresses count per /64 network.
+- **Email quota.** Links count towards Brevo's daily limit, but the send worker does not count them in `Send:DailyLimit`.
+- **Without email settings,** local development writes the link to the API's log; elsewhere asking for a link returns 503.
+- **Not built yet:** rate limits for the other endpoints.
 
 To get a client id: Google Cloud console, APIs & Services, Credentials, Create OAuth client ID, type "Web application". Add the site's address as an authorized JavaScript origin (`http://localhost` and `http://localhost:5173` for local work). No client secret is needed.
 
@@ -105,7 +118,12 @@ To get a client id: Google Cloud console, APIs & Services, Credentials, Create O
 | `GET /health`, `GET /api/health` | Done, returns `{ "status": "healthy" }` |
 | `POST /api/auth/google` | Done. Body `{ "credential": "<Google ID token>" }`. Sets the session cookie and returns the user. 401 invalid token, 403 disabled user, 409 email in use, 503 Google not set up or not reachable |
 | `POST /api/auth/logout` | Done. Clears the cookie, 204 |
-| `GET /api/me` | Done. Id, email, name, photo, plan, role and `onboardingCompleted`. 401 without a session |
+| `POST /api/auth/password/sign-in` | Done. Body `{ "login": "<email or username>", "password" }`. 401 wrong, 403 disabled user, 429 too many attempts |
+| `POST /api/auth/password/link` | Done. Body `{ "email" }`. Emails the link. Always 202, or 503 if email does not work |
+| `POST /api/auth/password/link/info` | Done. Body `{ "token" }`. The email and whether the account is new. 400 if the link is invalid, expired or used |
+| `POST /api/auth/password` | Done. Body `{ "token", "password", "username", "fullName" }`. Sets the password, creates the account if it is new, and signs in. 409 username taken |
+| `PUT /api/me/password` | Done. Body `{ "newPassword", "currentPassword", "username" }`. Changes the password, or sets the first one just after a Google sign-in. Ends the user's other sessions and emails the owner. 400 wrong current password, 403 first password without a recent Google sign-in |
+| `GET /api/me` | Done. One query: id, email, name, photo, plan, role, `onboardingCompleted`, `username` and `hasPassword`. 401 without a session |
 | `GET /api/admin/settings` | Done, admins only. The running app settings, with secrets masked. Connection string, `Jwt` and environment variables are left out. Read-only; editing comes later |
 | Preferences, other admin endpoints, bounce and unsubscribe webhooks | Not started |
 
