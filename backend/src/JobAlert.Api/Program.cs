@@ -1,4 +1,5 @@
 using JobAlert.Api.Auth;
+using JobAlert.Api.Profile;
 using JobAlert.Infrastructure;
 using JobAlert.Workers;
 
@@ -7,6 +8,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllers();
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddSignIn(builder.Configuration);
+builder.Services.AddProfile(builder.Configuration);
 
 if (builder.Configuration.GetValue<bool>("Workers:Enabled"))
 {

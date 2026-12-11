@@ -30,6 +30,7 @@ public class ApiFactory(string connectionString, string environment = "Developme
         builder.UseEnvironment(environment);
         builder.UseSetting("ConnectionStrings:Default", connectionString);
         builder.UseSetting("Jwt:Key", JwtKey);
+        builder.UseSetting("Encryption:Key", Convert.ToBase64String(new byte[32]));
         builder.UseSetting("Admin:Emails", "someone@example.com, Owner@Example.com");
         builder.UseSetting("Email:Smtp:Password", "smtp-secret");
         builder.UseSetting("Email:FromAddress", "alerts@example.com");
