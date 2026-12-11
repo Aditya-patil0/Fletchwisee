@@ -1,0 +1,337 @@
+using JobAlert.Core.Entities;
+using JobAlert.Infrastructure.Persistence;
+using JobAlert.Workers.Prepare;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+
+namespace JobAlert.Workers.Tests;
+
+[Collection(PostgresCollection.Name)]
+public class PrepareProcessorTests(PostgresFixture pg) : IAsyncLifetime
+{
+    // Seeded by the InitCore migration.
+    private const int Backend = 1;
+    private const int Frontend = 2;
+    private const short Service = 1;
+    private const short Product = 2;
+    private const short Free = 1;
+    private const short Pro = 2;
+
+    private static readonly DateTimeOffset Now = DateTimeOffset.UtcNow;
+
+    private string _cs = string.Empty;
+    private AppDbContext _db = null!;
+
+    public async Task InitializeAsync()
+    {
+        _cs = await pg.CreateDatabaseAsync();
+        _db = PostgresFixture.NewContext(_cs);
+        foreach (var type in new[] { Service, Product })
+        {
+            _db.Companies.Add(new Company
+            {
+                Name = $"Company {type}", AtsSlug = $"company-{type}", CompanyTypeId = type, CreatedAt = Now, UpdatedAt = Now,
+            });
+        }
+        await _db.SaveChangesAsync();
+    }
+
+    public Task DisposeAsync() => _db.DisposeAsync().AsTask();
+
+    private static PrepareProcessor Processor(AppDbContext db, PrepareOptions? options = null) =>
+        new(db, Options.Create(options ?? new PrepareOptions()), NullLogger<PrepareProcessor>.Instance);
+
+    private Task<PrepareBatchResult> RunAsync(PrepareOptions? options = null) => Processor(_db, options).ProcessBatchAsync(default);
+
+    /// <summary>Adds a user who follows backend roles at product companies, with one slot that is due.</summary>
+    private async Task<User> AddUserAsync(
+        short plan = Pro, Action<User>? user = null, Action<UserPreferences>? preferences = null, string[]? slots = null)
+    {
+        var u = new User
+        {
+            Id = Guid.NewGuid(), GoogleSub = Guid.NewGuid().ToString("N"), Email = $"{Guid.NewGuid():N}@example.com",
+            PlanId = plan, OnboardingCompleted = true, CreatedAt = Now, UpdatedAt = Now,
+        };
+        user?.Invoke(u);
+        _db.Users.Add(u);
+        _db.UserRoles.Add(new UserRole { UserId = u.Id, RoleId = Backend });
+        _db.UserCompanyTypes.Add(new UserCompanyType { UserId = u.Id, CompanyTypeId = Product });
+        if (preferences is not null)
+        {
+            var p = new UserPreferences { UserId = u.Id, CreatedAt = Now, UpdatedAt = Now };
+            preferences(p);
+            _db.UserPreferences.Add(p);
+        }
+        foreach (var slot in slots ?? ["morning"])
+        {
+            _db.NotificationSchedules.Add(new NotificationSchedule
+            {
+                UserId = u.Id, SlotType = slot, LocalTime = new TimeOnly(7, 30), Status = "pending",
+                NextRunAt = DateTimeOffset.UtcNow.AddMinutes(-1), CreatedAt = Now, UpdatedAt = Now,
+            });
+        }
+        await _db.SaveChangesAsync();
+        return u;
+    }
+
+    /// <summary>Adds a job at a product company that matches the backend role.</summary>
+    private async Task<long> AddJobAsync(
+        string title = "Backend Engineer", double hoursAgo = 1, short companyType = Product, int[]? roles = null,
+        string? location = "Pune, India", string workMode = "onsite", bool active = true)
+    {
+        var job = new Job
+        {
+            CompanyId = await _db.Companies.Where(c => c.CompanyTypeId == companyType).Select(c => c.Id).SingleAsync(),
+            ExternalId = Guid.NewGuid().ToString("N"), Title = title, Location = location, WorkMode = workMode,
+            Url = "https://example.com/job", IsActive = active,
+            FirstSeenAt = Now.AddHours(-hoursAgo), LastSeenAt = Now,
+        };
+        _db.Jobs.Add(job);
+        await _db.SaveChangesAsync();
+        _db.JobRoleMatches.AddRange((roles ?? [Backend]).Select(r => new JobRoleMatch { JobId = job.Id, RoleId = r }));
+        await _db.SaveChangesAsync();
+        return job.Id;
+    }
+
+    private Task<List<long>> SentJobsAsync(Guid userId) =>
+        _db.UserJobDeliveries.AsNoTracking().Where(d => d.UserId == userId)
+            .OrderBy(d => d.DeliveryId).ThenBy(d => d.Position).Select(d => d.JobId).ToListAsync();
+
+    private Task<NotificationSchedule> SlotAsync(Guid userId) =>
+        _db.NotificationSchedules.AsNoTracking().SingleAsync(s => s.UserId == userId);
+
+    /// <summary>Makes the user's slots due again, as W1 does for the next slot or day.</summary>
+    private Task MakeDueAsync(DateTimeOffset? at = null) =>
+        _db.NotificationSchedules.ExecuteUpdateAsync(set => set
+            .SetProperty(s => s.Status, "pending")
+            .SetProperty(s => s.Attempts, (short)0)
+            .SetProperty(s => s.NextRunAt, at ?? DateTimeOffset.UtcNow.AddMinutes(-1)));
+
+    [Fact]
+    public async Task Prepares_one_email_with_the_newest_jobs_first()
+    {
+        var user = await AddUserAsync();
+        var older = await AddJobAsync(hoursAgo: 5);
+        var newer = await AddJobAsync(hoursAgo: 1, roles: [Backend, Frontend]); // two roles, still one job
+
+        var result = await RunAsync();
+
+        Assert.Equal(new PrepareBatchResult(1, 1, 0, 0, 0, 0), result);
+        Assert.Equal([newer, older], await SentJobsAsync(user.Id));
+        var email = await _db.EmailDeliveries.AsNoTracking().SingleAsync();
+        Assert.Equal("ready", email.Status);
+        Assert.Equal("pro", email.PlanCode);
+        Assert.Equal("morning", email.SlotType);
+        Assert.Equal((2, 2, 0), (email.JobCount, email.TotalMatches, email.Attempts));
+        Assert.NotNull(email.NextAttemptAt);
+        var slot = await SlotAsync(user.Id);
+        Assert.Equal(email.ScheduleId, slot.Id);
+        Assert.Equal("idle", slot.Status);
+        Assert.Null(slot.NextRunAt);
+        Assert.Null(slot.LockedAt);
+    }
+
+    [Fact]
+    public async Task Leaves_out_jobs_that_do_not_fit_the_user()
+    {
+        var user = await AddUserAsync();
+        await AddJobAsync(roles: [Frontend]);
+        await AddJobAsync(companyType: Service);
+        await AddJobAsync(active: false);
+        await AddJobAsync(hoursAgo: 49); // older than CutoffHours
+
+        Assert.Equal(new PrepareBatchResult(1, 0, 1, 0, 0, 0), await RunAsync());
+
+        Assert.False(await _db.EmailDeliveries.AnyAsync());
+        Assert.Equal("idle", (await SlotAsync(user.Id)).Status);
+    }
+
+    [Fact]
+    public async Task Applies_the_optional_filters()
+    {
+        var user = await AddUserAsync(preferences: p =>
+        {
+            p.WorkModes = ["remote", "hybrid"];
+            p.PreferredLocations = ["Pune, Maharashtra"];
+            p.ExcludedKeywords = ["Senior", " "]; // a blank entry must not exclude everything
+        });
+        var hybrid = await AddJobAsync(hoursAgo: 1, workMode: "hybrid", location: "PUNE, India");
+        var remote = await AddJobAsync(hoursAgo: 2, workMode: "remote", location: "Anywhere"); // the city does not matter
+        await AddJobAsync(workMode: "onsite");
+        await AddJobAsync(workMode: "hybrid", location: "Delhi");
+        await AddJobAsync(workMode: "hybrid", location: null);
+        await AddJobAsync(workMode: "hybrid", title: "SENIOR Backend Engineer");
+
+        await RunAsync();
+
+        Assert.Equal([hybrid, remote], await SentJobsAsync(user.Id));
+    }
+
+    [Fact]
+    public async Task Free_plan_gets_four_jobs_and_the_full_count()
+    {
+        var user = await AddUserAsync(Free);
+        var jobs = new List<long>();
+        for (var i = 1; i <= 6; i++) jobs.Add(await AddJobAsync(hoursAgo: i));
+
+        await RunAsync();
+
+        Assert.Equal(jobs.Take(4), await SentJobsAsync(user.Id));
+        var email = await _db.EmailDeliveries.SingleAsync();
+        Assert.Equal((4, 6), (email.JobCount, email.TotalMatches));
+    }
+
+    [Fact]
+    public async Task Next_email_has_only_jobs_newer_than_the_last_one()
+    {
+        var user = await AddUserAsync();
+        var first = await AddJobAsync(hoursAgo: 3);
+        await RunAsync();
+
+        await AddJobAsync(hoursAgo: 5); // older than the last delivered job
+        var second = await AddJobAsync(hoursAgo: 1);
+        await _db.EmailDeliveries.ExecuteUpdateAsync(s => s.SetProperty(d => d.SlotType, "evening")); // free the slot
+        await MakeDueAsync();
+        await RunAsync();
+
+        Assert.Equal([first, second], await SentJobsAsync(user.Id));
+    }
+
+    [Fact]
+    public async Task Same_slot_and_day_is_prepared_only_once()
+    {
+        var user = await AddUserAsync();
+        var first = await AddJobAsync(hoursAgo: 3);
+        await RunAsync();
+        await AddJobAsync(hoursAgo: 1);
+        await MakeDueAsync();
+
+        Assert.Equal(new PrepareBatchResult(1, 0, 0, 0, 1, 0), await RunAsync());
+
+        Assert.Equal([first], await SentJobsAsync(user.Id));
+        Assert.Equal("idle", (await SlotAsync(user.Id)).Status);
+    }
+
+    [Fact]
+    public async Task Two_due_slots_of_one_user_never_send_a_job_twice()
+    {
+        var user = await AddUserAsync(slots: ["morning", "afternoon"]);
+        var job = await AddJobAsync();
+
+        Assert.Equal(new PrepareBatchResult(2, 1, 1, 0, 0, 0), await RunAsync());
+
+        Assert.Equal([job], await SentJobsAsync(user.Id));
+    }
+
+    [Fact]
+    public async Task Local_date_is_the_day_of_the_slot_in_the_users_timezone()
+    {
+        var user = await AddUserAsync(user: u => u.Timezone = "Pacific/Kiritimati"); // UTC+14
+        await AddJobAsync();
+        var yesterdayNoonUtc = new DateTimeOffset(Now.UtcDateTime.Date.AddDays(-1).AddHours(12), TimeSpan.Zero);
+        await MakeDueAsync(yesterdayNoonUtc);
+
+        await RunAsync();
+
+        // 12:00 UTC yesterday is 02:00 today on Kiritimati.
+        Assert.Equal(DateOnly.FromDateTime(Now.UtcDateTime), (await _db.EmailDeliveries.SingleAsync(d => d.UserId == user.Id)).LocalDate);
+    }
+
+    [Fact]
+    public async Task Users_who_should_not_get_email_are_skipped()
+    {
+        await AddUserAsync(user: u => u.IsActive = false);
+        await AddUserAsync(user: u => u.AlertsEnabled = false);
+        await AddUserAsync(user: u => u.UnsubscribedAt = Now);
+        await AddJobAsync();
+
+        Assert.Equal(new PrepareBatchResult(3, 0, 0, 3, 0, 0), await RunAsync());
+
+        Assert.False(await _db.EmailDeliveries.AnyAsync());
+        Assert.Equal(3, await _db.NotificationSchedules.CountAsync(s => s.Status == "idle"));
+    }
+
+    [Fact]
+    public async Task One_bad_row_is_retried_without_stopping_the_others()
+    {
+        var bad = await AddUserAsync(user: u => u.Timezone = "Nowhere/City"); // makes the SQL statement fail
+        var good = await AddUserAsync();
+        var job = await AddJobAsync();
+
+        Assert.Equal(new PrepareBatchResult(2, 1, 0, 0, 0, 1), await RunAsync());
+
+        Assert.Equal([job], await SentJobsAsync(good.Id));
+        Assert.Empty(await SentJobsAsync(bad.Id));
+        var slot = await SlotAsync(bad.Id);
+        Assert.Equal(("pending", 1), (slot.Status, slot.Attempts));
+        Assert.Contains("Nowhere/City", slot.LastError);
+        Assert.InRange(slot.NextRunAt!.Value, DateTimeOffset.UtcNow.AddSeconds(30), DateTimeOffset.UtcNow.AddSeconds(90));
+    }
+
+    [Fact]
+    public async Task Last_attempt_marks_the_row_failed()
+    {
+        var bad = await AddUserAsync(user: u => u.Timezone = "Nowhere/City");
+        await _db.NotificationSchedules.ExecuteUpdateAsync(s => s.SetProperty(x => x.Attempts, (short)2));
+
+        await RunAsync();
+
+        var slot = await SlotAsync(bad.Id);
+        Assert.Equal(("failed", 3), (slot.Status, slot.Attempts));
+        Assert.Null(slot.LockedAt);
+    }
+
+    [Fact]
+    public async Task Only_due_rows_are_claimed_up_to_the_batch_size()
+    {
+        for (var i = 0; i < 3; i++) await AddUserAsync();
+        var later = await AddUserAsync();
+        await _db.NotificationSchedules.Where(s => s.UserId == later.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.NextRunAt, DateTimeOffset.UtcNow.AddHours(1)));
+
+        var options = new PrepareOptions { BatchSize = 2 };
+        Assert.Equal(2, (await RunAsync(options)).Claimed);
+        Assert.Equal(1, (await RunAsync(options)).Claimed);
+        Assert.Equal(0, (await RunAsync(options)).Claimed);
+        Assert.Equal("pending", (await SlotAsync(later.Id)).Status);
+    }
+
+    [Fact]
+    public async Task Shutdown_gives_the_rows_and_their_attempt_back()
+    {
+        var user = await AddUserAsync();
+        await AddJobAsync();
+        // Holds the lock the insert into user_job_deliveries needs, so the run waits until it is cancelled.
+        await using var blocker = PostgresFixture.NewContext(_cs);
+        await using var tx = await blocker.Database.BeginTransactionAsync();
+        await blocker.Database.ExecuteSqlRawAsync("LOCK TABLE user_job_deliveries IN ACCESS EXCLUSIVE MODE");
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Processor(_db).ProcessBatchAsync(stop.Token));
+
+        await tx.RollbackAsync();
+        var slot = await SlotAsync(user.Id);
+        Assert.Equal(("pending", 0), (slot.Status, slot.Attempts));
+        Assert.Null(slot.LockedAt);
+        Assert.False(await _db.EmailDeliveries.AnyAsync());
+    }
+
+    [Fact]
+    public async Task Two_processors_never_prepare_the_same_row()
+    {
+        for (var i = 0; i < 20; i++) await AddUserAsync();
+        await AddJobAsync();
+        await using var dbA = PostgresFixture.NewContext(_cs);
+        await using var dbB = PostgresFixture.NewContext(_cs);
+
+        var results = await Task.WhenAll(
+            Processor(dbA, new PrepareOptions { BatchSize = 15 }).ProcessBatchAsync(default),
+            Processor(dbB, new PrepareOptions { BatchSize = 15 }).ProcessBatchAsync(default));
+        var rest = await RunAsync(); // rows skipped while the other one was claiming
+
+        Assert.Equal(20, results.Sum(r => r.Prepared) + rest.Prepared);
+        Assert.Equal(20, await _db.EmailDeliveries.CountAsync());
+        Assert.Equal(0, results.Sum(r => r.Errors + r.Duplicates));
+    }
+}

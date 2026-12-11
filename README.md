@@ -2,7 +2,7 @@
 
 Users sign in with Google, save their job preferences, and receive emails of fresh job openings at the times they choose. Jobs come from the public Greenhouse Job Board API for a company list that admins maintain from a UI.
 
-Work in progress. In place: the database schema (17 tables, 5 migrations), startup recovery statements A to C, email sending (W3), Google sign-in, and the first UI screens: sign-in, all six onboarding steps (Free plan only), the user dashboard (sample jobs), and the admin dashboard (sample data, local development only). Every page has its own address. Only sign-in is connected to the API; onboarding answers are still saved **only in the browser**. Not implemented yet: the fetch and prepare workers, the rest of the API behind the UI, and billing. See [docs/frontend.md](docs/frontend.md) for what is built and what is mocked. The full design is in the High-Level Design document (`Job-Alert-App-HLD.pdf`, draft v1).
+Work in progress. In place: the database schema (17 tables, 5 migrations), startup recovery statements A to C, email preparation (W2) and sending (W3), Google sign-in, and the first UI screens: sign-in, all six onboarding steps (Free plan only), the user dashboard (sample jobs), and the admin dashboard (sample data, local development only). Every page has its own address. Only sign-in is connected to the API; onboarding answers are still saved **only in the browser**. Not implemented yet: the fetch worker (W1), so no jobs come in, the rest of the API behind the UI, and billing. See [docs/frontend.md](docs/frontend.md) for what is built and what is mocked. The full design is in the High-Level Design document (`Job-Alert-App-HLD.pdf`, draft v1).
 
 ## Tech stack
 
@@ -26,7 +26,7 @@ backend/
     JobAlert.Workers        startup recovery and the three workers (references Core, Infrastructure)
       Recovery/             W0 StartupRecoveryService
       Fetch/                W1 FetchWorker, FetchOptions
-      Prepare/              W2 PrepareWorker, PrepareOptions
+      Prepare/              W2 PrepareWorker, PrepareProcessor, PrepareOptions
       Send/                 W3 SendWorker, SendProcessor, SendOptions, email templates
   tests/
     JobAlert.Core.Tests     xUnit placeholder test
@@ -78,7 +78,7 @@ W0 startup recovery runs once, first: migrations, then repairs stuck rows in bot
 |---|--------|------|-----|--------|
 | W0 | `StartupRecoveryService` | once at start | migrate, repair stuck rows | migrations and A to C done, D to F planned |
 | W1 | `FetchWorker` | checks every minute, fetches at 3 slot times | jobs in, role matches stored, slots planned | stub |
-| W2 | `PrepareWorker` | every 1 minute | match jobs to each due user, create the email record | stub |
+| W2 | `PrepareWorker` | every 1 minute | match jobs to each due user, create the email record | done |
 | W3 | `SendWorker` | every 150 seconds | send via Brevo SMTP, retry, record the result | done, smoke test pending |
 
 The detailed steps of each worker are in the XML comments on its class. Settings are in the `Fetch`, `Prepare`, `Send` and `Recovery` sections of `appsettings.json`.

@@ -2,7 +2,7 @@
 
 How data moves through the system, from a user signing in to an email arriving. Diagrams are Mermaid (rendered by GitHub and the VS Code Markdown preview). Behaviour details and SQL are in [workers.md](workers.md); tables are in [schema.md](schema.md).
 
-Legend: **planned** means designed but not coded yet. The schema, migrations, `/health`, recovery statements A to C, email sending (W3) and Google sign-in exist today.
+Legend: **planned** means designed but not coded yet. The schema, migrations, `/health`, recovery statements A to C, email preparation (W2), email sending (W3) and Google sign-in exist today.
 
 ## 1. System overview
 
@@ -120,24 +120,29 @@ flowchart TD
     T[Every 1 min] --> Claim[claim up to 50 schedule rows<br/>pending and next_run_at due<br/>status to processing, attempts + 1]
     Claim --> Any{Rows claimed?}
     Any -->|no| T
-    Any -->|yes| Each[for each row]
-    Each --> U{User active, subscribed,<br/>alerts on?}
-    U -->|no| Idle1[schedule row idle]
-    U -->|yes| Cut[cutoff = GREATEST of last delivered job time<br/>and now minus 48 h]
-    Cut --> Match[match query:<br/>user_roles to job_roles to jobs to companies,<br/>company types, NOT EXISTS user_job_deliveries,<br/>optional filters]
-    Match --> Has{Any jobs?}
-    Has -->|no| Idle2[schedule row idle<br/>log skipped: no jobs]
-    Has -->|yes| Limit[plan limit: free keeps 4 newest,<br/>others keep all.<br/>save total_matches]
-    Limit --> Tx[BEGIN<br/>insert email_deliveries ready<br/>insert user_job_deliveries with position<br/>schedule row idle<br/>COMMIT]
-    Tx --> Dup{Unique key<br/>user, slot, local_date hit?}
-    Dup -->|yes: already prepared| Idle3[schedule row idle]
-    Dup -->|no| Done[done]
-    Tx -.->|exception, rollback| Err{attempts < 3?}
+    Any -->|yes| Stmt[one SQL statement for the whole batch]
+    subgraph One[One statement, one transaction]
+        Stmt --> Due[due: active users with alerts on,<br/>their plan, roles, company types, filters]
+        Due --> Recent[recent: active jobs of the last 48 h<br/>with their roles, read once]
+        Recent --> Match[matches: newer than the last delivered job,<br/>never delivered before, filters,<br/>plan limit, total count]
+        Match --> Ins[insert email_deliveries ready<br/>and user_job_deliveries<br/>for users with matches]
+        Ins --> Idle[all schedule rows idle]
+    end
+    Idle --> Full{Batch was full?}
+    Full -->|yes| Claim
+    Full -->|no| T
+    Stmt -.->|error, nothing saved| Single[try each row on its own]
+    Single -->|ok| Full
+    Single -->|row fails| Err{attempts < 3?}
     Err -->|yes| Back[pending, next_run_at = now + 1, 5 or 15 min]
     Err -->|no| Failed[schedule row failed]
-    Claim --> Full{Batch was full?}
-    Full -->|yes| Claim
+    Back --> Full
+    Failed --> Full
 ```
+
+Notes:
+- No matching jobs, an inactive user, or an email that already exists for that slot and day: no email, and the row goes to `idle`.
+- The matching rules are listed in [workers.md](workers.md#w2-prepare-worker).
 
 ## 6. W3 Send worker flow
 
@@ -211,7 +216,7 @@ stateDiagram-v2
 | Crash point | Left behind | Fixed by |
 |-------------|-------------|----------|
 | W1 mid-run | `fetch_runs` stuck `running` | Recovery F, then the next minute's check retries the slot |
-| W2 after claim, before commit | schedule row `processing` | Recovery A (attempts left) or B (attempts used) |
+| W2 after claim, before commit | schedule row `processing` | Recovery A (attempts left) or B (attempts used). A normal shutdown gives the rows back itself |
 | W2 before claim finishes retry | schedule row `pending` for hours | Recovery C: set to `idle`, skipped rather than sent late |
 | W3 after claim, before result | delivery `sending` | Recovery D: back to `ready`, or `failed` with jobs released |
 | Email prepared but never sent for 3 h | delivery `ready` | Recovery E: `failed`, jobs released |
@@ -302,7 +307,7 @@ sequenceDiagram
 | Startup, recovery A to C | `JobAlert.Workers/Recovery/StartupRecoveryService.cs` | done |
 | Recovery D to F | same file, documented in its comments | planned |
 | Fetch (W1) | `JobAlert.Workers/Fetch/FetchWorker.cs` | stub with documented steps |
-| Prepare (W2) | `JobAlert.Workers/Prepare/PrepareWorker.cs` | stub with documented steps |
+| Prepare (W2) | `JobAlert.Workers/Prepare/PrepareWorker.cs` and `PrepareProcessor.cs` | done |
 | Send (W3) | `JobAlert.Workers/Send/SendWorker.cs` and `SendProcessor.cs` | done; real Brevo smoke test pending |
 | Tables, constraints, indexes | `JobAlert.Infrastructure/Persistence/Configurations/*.cs` and `Migrations/` | done |
 | Greenhouse client, `IJobSource` | not created | planned |

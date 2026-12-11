@@ -27,9 +27,5 @@ public class SendOptions
     public int MaxAgeHours { get; set; } = 3;
 
     /// <summary>Delay in minutes before the retry that follows the given (1-based) failed attempt.</summary>
-    public int BackoffMinutesFor(int attempt)
-    {
-        if (BackoffMinutes.Length == 0) return 1;
-        return BackoffMinutes[Math.Clamp(attempt - 1, 0, BackoffMinutes.Length - 1)];
-    }
+    public int BackoffMinutesFor(int attempt) => Backoff.MinutesFor(BackoffMinutes, attempt);
 }
