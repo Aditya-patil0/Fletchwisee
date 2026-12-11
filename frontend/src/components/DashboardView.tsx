@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { Bookmark, Search } from 'lucide-react';
 import { DASHBOARD_JOBS, type DashboardJob } from '../data/dashboardJobs';
 import { filterJobs, hasActiveFilters, NO_FILTERS, type JobFilters } from '../lib/jobFilters';
+import { dashboardPath, dashboardTabFromPath, navigate, usePath } from '../lib/navigation';
 import { getProfileCompleteness } from '../lib/profileCompleteness';
 import { getDashboardStyles, type Theme } from '../lib/theme';
 import { RightCanvasRings } from './BackgroundRings';
@@ -74,7 +75,8 @@ export function DashboardView({
   onNotify,
 }: DashboardViewProps) {
   const isLight = theme === 'light';
-  const [activeTab, setActiveTab] = useState<DashboardTab>('home');
+  const activeTab = dashboardTabFromPath(usePath());
+  const setActiveTab = (tab: DashboardTab) => navigate(dashboardPath(tab));
   const [filters, setFilters] = useState<JobFilters>(NO_FILTERS);
   const [savedIds, setSavedIds] = useState<string[]>([]);
   const [appliedIds, setAppliedIds] = useState<string[]>([]);

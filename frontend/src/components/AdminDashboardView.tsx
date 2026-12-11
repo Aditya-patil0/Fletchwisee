@@ -18,6 +18,7 @@ import {
   SAMPLE_USERS,
   type AdminActivity,
 } from '../data/adminData';
+import { navigate, usePath } from '../lib/navigation';
 import { getAdminStyles, type Theme } from '../lib/theme';
 import { AdminActivityTab } from './AdminActivityTab';
 import { AdminBillingTab } from './AdminBillingTab';
@@ -43,13 +44,27 @@ type OpenTab =
   | { tab: 'catalog'; filter: CompanyFilter }
   | { tab: 'users'; filter: UserFilter };
 
-const NAV: { label: string; icon: typeof Activity; opens: OpenTab }[] = [
-  { label: 'Health', icon: Activity, opens: { tab: 'health' } },
-  { label: 'Catalog', icon: LayoutGrid, opens: { tab: 'catalog', filter: 'All' } },
-  { label: 'Users', icon: Users, opens: { tab: 'users', filter: 'All' } },
-  { label: 'Insights', icon: LineChart, opens: { tab: 'insights' } },
-  { label: 'Plans & billing', icon: CreditCard, opens: { tab: 'billing' } },
-  { label: 'Activity log', icon: History, opens: { tab: 'activity' } },
+const HEALTH: OpenTab = { tab: 'health' };
+
+// Every address of the admin dashboard. The last two open a tab with a filter already chosen.
+const PAGES: Record<string, OpenTab> = {
+  '/admin': HEALTH,
+  '/admin/catalog': { tab: 'catalog', filter: 'All' },
+  '/admin/users': { tab: 'users', filter: 'All' },
+  '/admin/insights': { tab: 'insights' },
+  '/admin/billing': { tab: 'billing' },
+  '/admin/activity': { tab: 'activity' },
+  '/admin/catalog?filter=failing': { tab: 'catalog', filter: 'Failing' },
+  '/admin/users?filter=failed-email': { tab: 'users', filter: 'Failed email' },
+};
+
+const NAV: { label: string; icon: typeof Activity; path: string }[] = [
+  { label: 'Health', icon: Activity, path: '/admin' },
+  { label: 'Catalog', icon: LayoutGrid, path: '/admin/catalog' },
+  { label: 'Users', icon: Users, path: '/admin/users' },
+  { label: 'Insights', icon: LineChart, path: '/admin/insights' },
+  { label: 'Plans & billing', icon: CreditCard, path: '/admin/billing' },
+  { label: 'Activity log', icon: History, path: '/admin/activity' },
 ];
 
 /** Id for a new row. The database will assign these. */
@@ -59,7 +74,7 @@ function nextId(rows: { id: number }[]): number {
 
 /**
  * Admin dashboard on sample data. Changes stay in memory until the page is left.
- * There is no admin login yet, so App.tsx opens this in local development only.
+ * It does not check the admin role yet, so App.tsx opens this in local development only.
  */
 export default function AdminDashboardView({
   theme,
@@ -69,7 +84,7 @@ export default function AdminDashboardView({
 }: AdminDashboardViewProps) {
   const { button, divider } = getAdminStyles(theme);
   const isLight = theme === 'light';
-  const [open, setOpen] = useState<OpenTab>({ tab: 'health' });
+  const open = PAGES[usePath()] ?? HEALTH;
   const [companies, setCompanies] = useState(SAMPLE_COMPANIES);
   const [roles, setRoles] = useState(SAMPLE_ROLES);
   const [users, setUsers] = useState(SAMPLE_USERS);
@@ -152,14 +167,14 @@ export default function AdminDashboardView({
         </div>
 
         <nav aria-label="Admin" className="relative z-10 flex gap-1 overflow-x-auto lg:flex-col">
-          {NAV.map(({ label, icon: Icon, opens }) => {
-            const isOpen = opens.tab === open.tab;
+          {NAV.map(({ label, icon: Icon, path }) => {
+            const isOpen = PAGES[path].tab === open.tab;
             return (
               <button
                 key={label}
                 type="button"
                 aria-current={isOpen ? 'page' : undefined}
-                onClick={() => setOpen(opens)}
+                onClick={() => navigate(path)}
                 className={`flex h-9 shrink-0 cursor-pointer items-center gap-2.5 rounded-[10px] px-3 text-[13.5px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#8565FF] ${
                   isOpen ? 'bg-[#2563EB] text-white' : 'hover:bg-[#7C5CFF]/15'
                 }`}
@@ -215,9 +230,9 @@ export default function AdminDashboardView({
               users={users}
               fetchRuns={SAMPLE_FETCH_RUNS}
               activity={activity}
-              onOpenFailingCompanies={() => setOpen({ tab: 'catalog', filter: 'Failing' })}
-              onOpenFailedEmails={() => setOpen({ tab: 'users', filter: 'Failed email' })}
-              onOpenActivity={() => setOpen({ tab: 'activity' })}
+              onOpenFailingCompanies={() => navigate('/admin/catalog?filter=failing')}
+              onOpenFailedEmails={() => navigate('/admin/users?filter=failed-email')}
+              onOpenActivity={() => navigate('/admin/activity')}
             />
           )}
           {open.tab === 'catalog' && (

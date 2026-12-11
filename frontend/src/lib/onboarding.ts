@@ -35,6 +35,17 @@ export function loadOnboarding(email: string): OnboardingRecord | null {
   return readAll()[email.toLowerCase()] ?? null;
 }
 
+/**
+ * The highest onboarding step these saved answers complete, or -1 for none. Step 2 is not counted on
+ * its own, because step 1 already saves a first version of its answers.
+ */
+export function getMaxCompletedStep(saved: OnboardingRecord | null): number {
+  if (saved?.alerts) return 5; // the last step has no answers, so this means everything is done
+  if (saved?.selectedPlan) return 3;
+  if (saved?.skillsCompanies) return 2;
+  return saved?.profile ? 0 : -1;
+}
+
 /** Deletes everything saved for this user. Returns false if the browser refused. */
 export function deleteOnboarding(email: string): boolean {
   try {

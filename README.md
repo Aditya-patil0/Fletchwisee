@@ -2,7 +2,7 @@
 
 Users sign in with Google, save their job preferences, and receive emails of fresh job openings at the times they choose. Jobs come from the public Greenhouse Job Board API for a company list that admins maintain from a UI.
 
-Work in progress. In place: the database schema (17 tables, 5 migrations), startup recovery statements A to C, email sending (W3), Google sign-in, and the first UI screens: sign-in, all six onboarding steps (Free plan only), the user dashboard (sample jobs), and the admin dashboard (sample data, local development only). Only sign-in is connected to the API; onboarding answers are still saved **only in the browser**. Not implemented yet: the fetch and prepare workers, the rest of the API behind the UI, and billing. See [docs/frontend.md](docs/frontend.md) for what is built and what is mocked. The full design is in the High-Level Design document (`Job-Alert-App-HLD.pdf`, draft v1).
+Work in progress. In place: the database schema (17 tables, 5 migrations), startup recovery statements A to C, email sending (W3), Google sign-in, and the first UI screens: sign-in, all six onboarding steps (Free plan only), the user dashboard (sample jobs), and the admin dashboard (sample data, local development only). Every page has its own address. Only sign-in is connected to the API; onboarding answers are still saved **only in the browser**. Not implemented yet: the fetch and prepare workers, the rest of the API behind the UI, and billing. See [docs/frontend.md](docs/frontend.md) for what is built and what is mocked. The full design is in the High-Level Design document (`Job-Alert-App-HLD.pdf`, draft v1).
 
 ## Tech stack
 

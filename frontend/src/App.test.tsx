@@ -53,7 +53,6 @@ async function signIn() {
 describe('App', () => {
   beforeEach(() => {
     window.localStorage.clear()
-    window.history.replaceState(null, '', '/')
     answers['/api/me'] = () => new Response(null, { status: 401 })
     answers['/api/auth/google'] = () => Response.json(USER)
     answers['/api/auth/logout'] = () => new Response(null, { status: 204 })
@@ -102,10 +101,13 @@ describe('App', () => {
     expect(await screen.findByLabelText('Full name')).toBeInTheDocument()
   })
 
-  it('keeps the user signed in after a reload, and fills in saved details', async () => {
+  it('keeps the user signed in after a reload, and continues where they stopped', async () => {
     answers['/api/me'] = () => Response.json(USER)
     saveOnboarding('user@example.com', { profile: SAVED_PROFILE })
     render(<App />)
+    expect(await screen.findByRole('heading', { name: 'What roles are you looking for?' })).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/onboarding/preferences')
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
     expect(await screen.findByLabelText('Mobile number')).toHaveValue('9000000000')
     expect(screen.queryByRole('heading', { name: 'Welcome' })).not.toBeInTheDocument()
   })
@@ -118,6 +120,23 @@ describe('App', () => {
     })
     render(<App />)
     expect(await screen.findByRole('button', { name: 'Light mode' })).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/dashboard')
+  })
+
+  it('opens the page in the address after sign-in, and follows the Back button', async () => {
+    window.history.replaceState(null, '', '/dashboard/jobs')
+    saveOnboarding('user@example.com', {
+      profile: SAVED_PROFILE,
+      alerts: { channels: ['email'], slots: ['morning'] },
+    })
+    render(<App />)
+    await signIn()
+    expect(await screen.findByRole('heading', { name: 'Matched jobs' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Plan' })[0])
+    expect(window.location.pathname).toBe('/dashboard/plan')
+    window.history.back()
+    expect(await screen.findByRole('heading', { name: 'Matched jobs' })).toBeInTheDocument()
   })
 
   it('signs out only when the API confirms it', async () => {
@@ -143,6 +162,8 @@ describe('App', () => {
   })
 
   it('moves through the onboarding steps and saves the answers', async () => {
+    // Step 1 is already saved, so ask for it by address to start there.
+    window.history.replaceState(null, '', '/onboarding/personal')
     saveOnboarding('user@example.com', { profile: SAVED_PROFILE })
     render(<App />)
     await signIn()
