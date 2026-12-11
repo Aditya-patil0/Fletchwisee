@@ -1,47 +1,52 @@
 import type { WorkMode } from '../components/JobPreferencesStep';
 import type { ExperienceLevel } from './skillsAndCompanies';
 
-export type JobCategory =
-  | 'All'
-  | 'FAANG'
-  | 'MANGO'
-  | 'Product'
-  | 'GCC'
-  | 'Startups'
-  | 'Service-based';
-
-export const JOB_CATEGORIES: JobCategory[] = [
-  'All',
-  'FAANG',
-  'MANGO',
-  'Product',
-  'GCC',
-  'Startups',
-  'Service-based',
-];
-
+/** A job as the dashboard shows it. The optional parts are only known for the sample jobs. */
 export interface DashboardJob {
   id: string;
   monogram: string;
   title: string;
   company: string;
   city: string;
-  workMode: WorkMode;
+  /** Missing when the job board does not say. */
+  workMode?: WorkMode;
   postedAgo: string;
-  category: Exclude<JobCategory, 'All'>;
-  experience: ExperienceLevel;
-  salary: string;
-  matchScore: number;
-  skills: string[];
+  category: string;
+  experience?: ExperienceLevel;
+  salary?: string;
+  matchScore?: number;
+  skills?: string[];
   summary: string;
-  applyUrl: string;
+  /** Page of the job at the company. Sample jobs have none. */
+  applyUrl?: string;
+  /** False for a saved or applied job that does not match the preferences any more. */
+  isMatch: boolean;
+  isSaved: boolean;
+  isApplied: boolean;
 }
 
+/** The order of the category filter. Other categories come after these. */
+export const CATEGORY_ORDER = [
+  'FAANG',
+  'MANGO',
+  'Product',
+  'Product-based',
+  'GCC',
+  'Startups',
+  'Startup',
+  'Service-based',
+];
+
+type SampleJob = Omit<DashboardJob, 'isMatch' | 'isSaved' | 'isApplied'>;
+
+const toDashboardJobs = (jobs: SampleJob[]): DashboardJob[] =>
+  jobs.map((job) => ({ ...job, isMatch: true, isSaved: false, isApplied: false }));
+
 /**
- * SAMPLE jobs from the design, not real openings. Replace with jobs from the API.
- * See docs/frontend.md.
+ * SAMPLE jobs from the design, not real openings. Only the sample user sees them.
+ * Marked as pure, so that a production build can leave them out.
  */
-export const DASHBOARD_JOBS: DashboardJob[] = [
+export const SAMPLE_JOBS = /* @__PURE__ */ toDashboardJobs([
   {
     id: 'job-tv-1',
     monogram: 'TV',
@@ -57,7 +62,6 @@ export const DASHBOARD_JOBS: DashboardJob[] = [
     skills: ['React', 'Node.js', 'TypeScript', 'PostgreSQL', 'AWS'],
     summary:
       'Own end-to-end architecture for high-throughput SaaS analytics workflows alongside a product-first engineering squad.',
-    applyUrl: 'https://careers.techvantage.example/senior-full-stack',
   },
   {
     id: 'job-cs-2',
@@ -74,7 +78,6 @@ export const DASHBOARD_JOBS: DashboardJob[] = [
     skills: ['Node.js', 'Go', 'PostgreSQL', 'Redis', 'Docker'],
     summary:
       'Design resilient microservices and low-latency ingestion APIs powering multi-region cloud orchestration.',
-    applyUrl: 'https://careers.cloudscale.example/backend-developer',
   },
   {
     id: 'job-ai-3',
@@ -91,7 +94,6 @@ export const DASHBOARD_JOBS: DashboardJob[] = [
     skills: ['React', 'TypeScript', 'Node.js', 'GraphQL', 'Tailwind CSS'],
     summary:
       'Ship fast, responsive web experiences and real-time collaboration modules at a Series B developer tools startup.',
-    applyUrl: 'https://careers.aurainnovations.example/swe-react-node',
   },
   {
     id: 'job-np-4',
@@ -108,7 +110,6 @@ export const DASHBOARD_JOBS: DashboardJob[] = [
     skills: ['Kubernetes', 'Docker', 'AWS', 'Terraform', 'CI/CD'],
     summary:
       'Automate zero-downtime deployments, observability pipelines, and cluster autoscaling across global production clusters.',
-    applyUrl: 'https://careers.nexusplatform.example/devops',
   },
   {
     id: 'job-zl-5',
@@ -125,7 +126,6 @@ export const DASHBOARD_JOBS: DashboardJob[] = [
     skills: ['Next.js', 'React', 'Node.js', 'MongoDB', 'Docker'],
     summary:
       'Build fintech merchant dashboards and instant settlement APIs with direct ownership from spec to production.',
-    applyUrl: 'https://careers.zetalabs.example/full-stack',
   },
   {
     id: 'job-it-6',
@@ -142,7 +142,6 @@ export const DASHBOARD_JOBS: DashboardJob[] = [
     skills: ['JavaScript', 'React', 'Java', 'SQL', 'Git'],
     summary:
       'Join the Bengaluru global capability center building internal developer platforms with structured mentorship.',
-    applyUrl: 'https://careers.innotechgcc.example/junior-swe',
   },
   {
     id: 'job-gg-7',
@@ -159,7 +158,6 @@ export const DASHBOARD_JOBS: DashboardJob[] = [
     skills: ['Go', 'TypeScript', 'Kubernetes', 'Distributed Systems', 'C++'],
     summary:
       'Build control-plane tooling and developer workflows for next-generation managed cloud infrastructure.',
-    applyUrl: 'https://careers.google.example/swe-ii-cloud',
   },
   {
     id: 'job-az-8',
@@ -176,7 +174,6 @@ export const DASHBOARD_JOBS: DashboardJob[] = [
     skills: ['Java', 'AWS', 'Microservices', 'PostgreSQL', 'Kafka'],
     summary:
       'Architect high-availability checkout and ledger services handling millions of daily transactions.',
-    applyUrl: 'https://careers.amazon.example/sde-2-payments',
   },
   {
     id: 'job-ms-9',
@@ -193,7 +190,6 @@ export const DASHBOARD_JOBS: DashboardJob[] = [
     skills: ['TypeScript', 'React', 'C#', '.NET', 'Azure'],
     summary:
       'Craft collaborative productivity experiences and cloud APIs used by tens of millions of engineers worldwide.',
-    applyUrl: 'https://careers.microsoft.example/swe-fullstack',
   },
   {
     id: 'job-nf-10',
@@ -210,7 +206,6 @@ export const DASHBOARD_JOBS: DashboardJob[] = [
     skills: ['React', 'TypeScript', 'GraphQL', 'Node.js', 'Performance'],
     summary:
       'Lead studio tooling frontend architecture with an obsession for sub-50ms interaction responsiveness.',
-    applyUrl: 'https://careers.netflix.example/senior-ui',
   },
   {
     id: 'job-at-11',
@@ -227,7 +222,6 @@ export const DASHBOARD_JOBS: DashboardJob[] = [
     skills: ['React', 'TypeScript', 'Accessibility', 'CSS', 'Testing'],
     summary:
       'Build accessible, composable UI primitives and performance benchmarks shared across Jira and Confluence.',
-    applyUrl: 'https://careers.atlassian.example/frontend-ds',
   },
   {
     id: 'job-id-12',
@@ -244,6 +238,5 @@ export const DASHBOARD_JOBS: DashboardJob[] = [
     skills: ['React', 'Node.js', 'Java', 'SQL', 'AWS'],
     summary:
       'Modernize enterprise client portals into cloud-native React and Node.js applications across global accounts.',
-    applyUrl: 'https://careers.infosys.example/fullstack-cloud',
   },
-];
+]);

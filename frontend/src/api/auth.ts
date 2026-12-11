@@ -1,4 +1,7 @@
-/** The signed-in user, as returned by `GET /api/me` and by every way to sign in. */
+import { send } from './client';
+import { readDashboard, type Dashboard } from './dashboard';
+
+/** The signed-in user, as the API knows them. */
 export interface CurrentUser {
   id: string;
   email: string;
@@ -20,74 +23,31 @@ export interface PasswordLink {
   username: string | null;
 }
 
-const TIMEOUT_MS = 15_000;
 // Sending an email waits for the mail server, up to 30 seconds.
 const EMAIL_TIMEOUT_MS = 40_000;
 
-// Problems the API explains in a way we can show to the user.
-const EXPLAINED_STATUSES = [400, 401, 403, 409, 429, 503];
-
-/** Sends JSON. Throws an Error with a message to show to the user. */
-async function send(
-  url: string,
-  body: object,
-  { method = 'POST', timeout = TIMEOUT_MS } = {}
-): Promise<Response> {
-  let response: Response;
-  try {
-    response = await fetch(url, {
-      method,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(timeout),
-    });
-  } catch {
-    throw new Error('Could not reach Fletchwise. Check your connection and try again.');
-  }
-  if (response.ok) return response;
-
-  const problem = (await response.json().catch(() => null)) as
-    | { title?: string; errors?: object }
-    | null;
-  // With `errors` it is a message for developers, about the form of the request.
-  throw new Error(
-    EXPLAINED_STATUSES.includes(response.status) && problem?.title && !problem.errors
-      ? problem.title
-      : 'Something went wrong. Please try again.'
-  );
-}
-
-/** Returns the user of the current session, or null if there is none or the API cannot be reached. */
-export async function getCurrentUser(): Promise<CurrentUser | null> {
-  try {
-    const response = await fetch('/api/me', { signal: AbortSignal.timeout(TIMEOUT_MS) });
-    return response.ok ? ((await response.json()) as CurrentUser) : null;
-  } catch {
-    return null;
-  }
-}
-
 /*
  * Signing in starts a session. The API keeps it in an httpOnly cookie, so there is no token to
- * store here. All of these throw an Error with a message to show to the user.
+ * store here. The answer is the whole dashboard, so no second call is needed. All of these throw an
+ * Error with a message to show to the user.
  */
 
-export async function signInWithGoogle(credential: string): Promise<CurrentUser> {
-  return (await send('/api/auth/google', { credential })).json();
+export async function signInWithGoogle(credential: string): Promise<Dashboard> {
+  return readDashboard(await send('/api/auth/google', { body: { credential } }));
 }
 
 /** @param login Email or username. */
-export async function signInWithPassword(login: string, password: string): Promise<CurrentUser> {
-  return (await send('/api/auth/password/sign-in', { login, password })).json();
+export async function signInWithPassword(login: string, password: string): Promise<Dashboard> {
+  return readDashboard(await send('/api/auth/password/sign-in', { body: { login, password } }));
 }
 
 /** Emails a link to choose a password. Does not tell whether the address has an account. */
 export async function sendPasswordLink(email: string): Promise<void> {
-  await send('/api/auth/password/link', { email }, { timeout: EMAIL_TIMEOUT_MS });
+  await send('/api/auth/password/link', { body: { email }, timeout: EMAIL_TIMEOUT_MS });
 }
 
 export async function getPasswordLink(token: string): Promise<PasswordLink> {
-  return (await send('/api/auth/password/link/info', { token })).json();
+  return (await send('/api/auth/password/link/info', { body: { token } })).json();
 }
 
 /** Sets the password with the token of an emailed link. Creates the account if it is new. */
@@ -96,8 +56,8 @@ export async function setPasswordWithLink(values: {
   password: string;
   username: string;
   fullName: string;
-}): Promise<CurrentUser> {
-  return (await send('/api/auth/password', values)).json();
+}): Promise<Dashboard> {
+  return readDashboard(await send('/api/auth/password', { body: values }));
 }
 
 /**
@@ -109,17 +69,14 @@ export async function changePassword(values: {
   currentPassword?: string;
   username?: string;
 }): Promise<CurrentUser> {
-  return (await send('/api/me/password', values, { method: 'PUT' })).json();
+  return (await send('/api/me/password', { method: 'PUT', body: values })).json();
 }
 
 /** Ends the session. Returns false if the API did not confirm it, so the user is still signed in. */
 export async function signOut(): Promise<boolean> {
   try {
-    const response = await fetch('/api/auth/logout', {
-      method: 'POST',
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
-    return response.ok;
+    await send('/api/auth/logout');
+    return true;
   } catch {
     return false;
   }

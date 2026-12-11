@@ -46,7 +46,7 @@ public class AuthEndpointTests(PostgresFixture pg)
         var response = await SignInAsync(client, "asha");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var body = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("user");
         Assert.Equal("asha@example.com", body.GetProperty("email").GetString());
         Assert.Equal("free", body.GetProperty("plan").GetString());
         Assert.Equal("user", body.GetProperty("role").GetString());

@@ -20,6 +20,7 @@ public class AppDbContext : DbContext
     public DbSet<Company> Companies => Set<Company>();
     public DbSet<Job> Jobs => Set<Job>();
     public DbSet<JobRoleMatch> JobRoleMatches => Set<JobRoleMatch>();
+    public DbSet<UserJob> UserJobs => Set<UserJob>();
     public DbSet<FetchRun> FetchRuns => Set<FetchRun>();
 
     public DbSet<NotificationSchedule> NotificationSchedules => Set<NotificationSchedule>();

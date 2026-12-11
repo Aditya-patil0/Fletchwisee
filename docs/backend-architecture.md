@@ -12,7 +12,8 @@ backend/
   src/
     JobAlert.Api                   Web API: Program.cs, /health, /api/health
       Auth/                        Google and password sign-in, session cookie, admin role
-      Controllers/                 Auth, Password, Me, AdminSettings
+      Profile/                     Dashboard reader, profile writer, phone encryption
+      Controllers/                 Auth, Password, Me, Dashboard, AdminSettings
     JobAlert.Core                  Domain entities (no Npgsql or EF dependencies)
       Entities/                    One class per table; JobRoleMatch is the job_roles table
     JobAlert.Infrastructure        EF Core / Npgsql
@@ -71,6 +72,7 @@ dotnet ef migrations has-pending-model-changes --project src/JobAlert.Infrastruc
 | `Google:ClientId` | `Google__ClientId`. Until it is real, sign-in returns 503. Docker also builds it into the frontend, so rebuild after changing it |
 | `Jwt:Key` | `Jwt__Key`. Secret, at least 32 characters. The app does not start with a short key or the dummy one. Changing it signs everyone out |
 | `Jwt:LifetimeDays` | `appsettings.json`, 7. How long a session lasts |
+| `Encryption:Key` | `Encryption__Key`. Secret, 32 random bytes in base64. Encrypts phone numbers. The app does not start without it. Keep it safe: with another key, saved numbers cannot be read any more |
 | `Admin:Emails` | `Admin__Emails`, comma-separated. These users become admin when they sign in |
 | `Email` (Brevo SMTP: host, port, security, `FromAddress`, `FromName`, `MessageIdDomain`) | `appsettings.json`. Secrets `Email__Smtp__Username`, `Email__Smtp__Password` |
 | `Workers:Enabled` | `Workers__Enabled`. Workers, recovery and automatic migrations run only when true |
@@ -105,6 +107,18 @@ With Google, with a password, or both for the same account. Code is in `JobAlert
 
 To get a client id: Google Cloud console, APIs & Services, Credentials, Create OAuth client ID, type "Web application". Add the site's address as an authorized JavaScript origin (`http://localhost` and `http://localhost:5173` for local work). No client secret is needed.
 
+## Dashboard and profile
+
+Code is in `JobAlert.Api/Profile/`. The app makes one call to open, and one for each change.
+
+- **One call.** `GET /api/dashboard` returns the user, the saved answers, the list of roles, the jobs and the recent alerts. Signing in returns the same, so it needs no second call.
+- **At most six queries,** however much data there is: one for the session and five in `DashboardReader`. A test counts them. With 60,000 jobs the answer takes about 0.1 to 0.2 seconds.
+- **Which jobs.** Active, first seen in the last 30 days, and matching the user's roles, company types, work modes and cities. Remote jobs match every city. The newest 100 are sent, and `hasMoreJobs` tells whether there are more. Saved and applied jobs are always included, up to 200.
+- **Same rules as the emails.** The prepare worker must match jobs in the same way. Change both together.
+- **Saving.** `PUT /api/me/details` takes any of the four parts and leaves the others as they are. Saving `alertSlots` is the last onboarding step: it creates the `notification_schedule` rows (07:30, 13:30, 18:30), limited by the plan, and sets `onboarding_completed`.
+- **Phone numbers** are encrypted with AES-256-GCM, tied to the user's id. A number that cannot be read is logged and returned as null, so the user enters it again.
+- **Deleting the account** deletes the `users` row. The other tables follow by cascade.
+
 ## Planned abstractions (not created yet)
 
 | Name | Project | Purpose |
@@ -118,16 +132,21 @@ To get a client id: Google Cloud console, APIs & Services, Credentials, Create O
 | Route | Status |
 |-------|--------|
 | `GET /health`, `GET /api/health` | Done, returns `{ "status": "healthy" }` |
-| `POST /api/auth/google` | Done. Body `{ "credential": "<Google ID token>" }`. Sets the session cookie and returns the user. 401 invalid token, 403 disabled user, 409 email in use, 503 Google not set up or not reachable |
+| `POST /api/auth/google` | Done. Body `{ "credential": "<Google ID token>" }`. Sets the session cookie and returns the dashboard. 401 invalid token, 403 disabled user, 409 email in use, 503 Google not set up or not reachable |
 | `POST /api/auth/logout` | Done. Clears the cookie, 204 |
-| `POST /api/auth/password/sign-in` | Done. Body `{ "login": "<email or username>", "password" }`. 401 wrong, 403 disabled user, 429 too many attempts |
+| `POST /api/auth/password/sign-in` | Done. Body `{ "login": "<email or username>", "password" }`. Returns the dashboard. 401 wrong, 403 disabled user, 429 too many attempts |
 | `POST /api/auth/password/link` | Done. Body `{ "email" }`. Emails the link. Always 202, or 503 if email does not work |
 | `POST /api/auth/password/link/info` | Done. Body `{ "token" }`. The email and whether the account is new. 400 if the link is invalid, expired or used |
-| `POST /api/auth/password` | Done. Body `{ "token", "password", "username", "fullName" }`. Sets the password, creates the account if it is new, and signs in. 409 username taken |
+| `POST /api/auth/password` | Done. Body `{ "token", "password", "username", "fullName" }`. Sets the password, creates the account if it is new, signs in, and returns the dashboard. 409 username taken |
 | `PUT /api/me/password` | Done. Body `{ "newPassword", "currentPassword", "username" }`. Changes the password, or sets the first one just after a Google sign-in. Ends the user's other sessions and emails the owner. 400 wrong current password, 403 first password without a recent Google sign-in |
-| `GET /api/me` | Done. One query: id, email, name, photo, plan, role, `onboardingCompleted`, `username` and `hasPassword`. 401 without a session |
+| `GET /api/dashboard` | Done. Everything the app shows; see [Dashboard and profile](#dashboard-and-profile). 401 without a session |
+| `PUT /api/me/details` | Done. Body with any of `profile`, `preferences`, `skills`, `alertSlots`. Returns the new dashboard, because other preferences match other jobs. 400 if something is not valid |
+| `PUT /api/me/alerts` | Done. Body `{ "enabled" }`. Pauses or resumes all alerts, 204 |
+| `PUT /api/me/jobs/{id}` | Done. Body `{ "saved", "applied" }`, 204. 404 if the job is gone |
+| `DELETE /api/me` | Done. Deletes the account and signs out, 204 |
+| `GET /api/me` | Done. Not used by the app, which gets this with the dashboard. One query: id, email, name, photo, plan, role, `onboardingCompleted`, `username` and `hasPassword`. 401 without a session |
 | `GET /api/admin/settings` | Done, admins only. The running app settings, with secrets masked. Connection string, `Jwt` and environment variables are left out. Read-only; editing comes later |
-| Preferences, other admin endpoints, bounce and unsubscribe webhooks | Not started |
+| Other admin endpoints, bounce and unsubscribe webhooks | Not started |
 
 ## CI
 
@@ -135,4 +154,4 @@ To get a client id: Google Cloud console, APIs & Services, Credentials, Create O
 
 ## Docker
 
-`docker-compose.yml` has three services: `frontend` (nginx on port 80, proxies `/api/` to the backend), `backend` (port 8080, not published) and `db` (Postgres 16, port not published, named volume `pgdata`).
+`docker-compose.yml` has three services: `frontend` (nginx on port 80, proxies `/api/` to the backend and compresses the answers), `backend` (port 8080, not published) and `db` (Postgres 16, port not published, named volume `pgdata`).

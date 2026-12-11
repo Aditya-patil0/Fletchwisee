@@ -2,7 +2,7 @@
 
 How data moves through the system, from a user signing in to an email arriving. Diagrams are Mermaid (rendered by GitHub and the VS Code Markdown preview). Behaviour details and SQL are in [workers.md](workers.md); tables are in [schema.md](schema.md).
 
-Legend: **planned** means designed but not coded yet. The schema, migrations, `/health`, recovery statements A to C and F, job fetching (W1), email preparation (W2), email sending (W3) and Google sign-in exist today.
+Legend: **planned** means designed but not coded yet. The schema, migrations, `/health`, recovery statements A to C and F, job fetching (W1), email sending (W3), sign-in, onboarding and the dashboard exist today.
 
 ## 1. System overview
 
@@ -257,12 +257,12 @@ sequenceDiagram
     FE->>API: POST /api/auth/password
     API->>API: check the link and the password rules, hash the password
     API->>DB: create the user, or update password_hash
-    API-->>FE: session cookie and user
+    API-->>FE: session cookie and dashboard
 ```
 
 ### Sign-in and onboarding
 
-Sign-in is built; saving the profile is not. The onboarding and user dashboard screens exist, but use browser storage instead of these API calls, and do not collect a date of birth; see [frontend.md](frontend.md#mocked-parts-replace-before-any-deployment).
+Built.
 
 ```mermaid
 sequenceDiagram
@@ -274,25 +274,54 @@ sequenceDiagram
     FE->>API: Google ID token
     API->>API: validate token (Google:ClientId)
     API->>DB: create or update users by google_sub (plan free, timezone Asia/Kolkata)
-    API-->>FE: session cookie (JWT signed with Jwt:Key), user and onboardingCompleted
+    API-->>FE: session cookie (JWT signed with Jwt:Key) and the dashboard
     opt first time, no password yet (within 10 minutes of signing in)
         U->>FE: username and password, or "Not now"
         FE->>API: PUT /api/me/password
     end
-    U->>FE: onboarding: phone, date of birth, roles (1 to 5), company types (1 to 3), optional filters, slot times
-    FE->>API: save profile
-    API->>API: encrypt phone and date of birth
-    API->>DB: update users, user_preferences, user_roles, user_company_types
-    API->>DB: upsert notification_schedule rows (status idle, local_time per slot), enabled slots capped by the plan
+    loop steps 1 to 3: personal details, preferences, skills
+        U->>FE: fills in a step
+        FE->>API: PUT /api/me/details with that part
+        API->>DB: update users (phone encrypted), user_preferences, user_roles, user_company_types
+    end
+    U->>FE: chooses the plan (Free only, nothing to save) and finishes
+    FE->>API: PUT /api/me/details with the alert slots
+    API->>DB: insert notification_schedule rows (status idle, local_time per slot), capped by the plan
     API->>DB: users.onboarding_completed = true
+    API-->>FE: dashboard with the matching jobs
 ```
 
 Until `onboarding_completed` is true, W1's slot plan skips the user.
 
+### Opening and using the dashboard
+
+Built. One call loads everything. Tabs, search and filters work on what is loaded.
+
+```mermaid
+sequenceDiagram
+    actor U as User
+    participant FE as Frontend
+    participant API as JobAlert.Api
+    participant DB as PostgreSQL
+    U->>FE: opens the app
+    FE->>API: GET /api/dashboard
+    API->>DB: at most 6 queries: session, answers, roles, matching jobs, saved jobs, recent alerts
+    API-->>FE: dashboard, or 401 for the sign-in screen
+    opt saves a job or marks it as applied
+        U->>FE: click, shown at once
+        FE->>API: PUT /api/me/jobs/{id}
+        API->>DB: insert, update or delete the user_jobs row
+    end
+    opt edits the profile
+        FE->>API: PUT /api/me/details
+        API-->>FE: new dashboard, with the jobs for the new preferences
+    end
+```
+
 ### Changing a slot time or pausing alerts
 
 - A new `local_time` for a slot updates its `notification_schedule` row; if a slot is already due today the API may set it `pending` with the new `next_run_at`.
-- `users.alerts_enabled = false` is a global pause: W1 does not plan the user and W2 returns the row to `idle`.
+- `users.alerts_enabled = false` is a global pause (built: the switch on the Alerts tab, `PUT /api/me/alerts`): W1 does not plan the user and W2 returns the row to `idle`.
 - Unsubscribe (link in the email, or complaint webhook) sets `users.unsubscribed_at`: W1 does not plan, W2 and W3 drop the work.
 
 ### Admin: companies and roles
@@ -339,4 +368,5 @@ sequenceDiagram
 | `IEmailSender` and Brevo SMTP sender | `JobAlert.Core/Email/`, `JobAlert.Infrastructure/Email/SmtpEmailSender.cs` | done |
 | Google sign-in, session, admin role | `JobAlert.Api/Auth/`, `Controllers/AuthController.cs`, `MeController.cs`; `frontend/src/auth/`, `src/api/` | done; a test with a real Google client id is pending |
 | Password sign-up, sign-in and change | `JobAlert.Api/Auth/Password*.cs`, `Controllers/PasswordController.cs`; `frontend/src/components/SetPasswordCard.tsx`, `NewPasswordForm.tsx` | done; a test with real Brevo settings is pending |
-| Onboarding, admin, webhooks | `JobAlert.Api` | planned |
+| Onboarding, dashboard, saved jobs, account deletion | `JobAlert.Api/Profile/`, `Controllers/DashboardController.cs`; `frontend/src/api/dashboard.ts`, `src/App.tsx` | done; jobs show once the fetch worker exists |
+| Admin, webhooks | `JobAlert.Api` | planned |

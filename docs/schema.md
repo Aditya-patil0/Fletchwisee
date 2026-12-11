@@ -1,6 +1,6 @@
 # Database schema
 
-PostgreSQL 16, accessed only through EF Core (Npgsql). 17 tables, created by 6 migrations. This is the v2 schema for the 3-worker flow.
+PostgreSQL 16, accessed only through EF Core (Npgsql). 18 tables, created by 7 migrations. This is the v2 schema for the 3-worker flow.
 
 Flow diagrams are in [flows.md](flows.md).
 
@@ -22,11 +22,11 @@ Source of truth in code: entities in `backend/src/JobAlert.Core/Entities/`, mapp
 | # | Table | Migration | Group | Purpose |
 |---|-------|-----------|-------|---------|
 | 1 | plans | InitCore | Lookup (seed) | Plan limits: slots per day, jobs per email |
-| 2 | company_types | InitCore | Lookup (seed) | service, product, startup |
+| 2 | company_types | InitCore, ProfileAndDashboard | Lookup (seed) | service, product, startup, gcc |
 | 3 | roles | InitCore | Lookup (admin) | Job roles with title keywords for matching |
-| 4 | users | InitCore, PasswordSignIn | Identity | One row per user, who signs in with Google, a password or both |
-| 5 | user_preferences | InitCore | Preferences | Optional filters, 1:1 with users |
-| 6 | user_roles | InitCore | Preferences (join) | Roles each user follows |
+| 4 | users | InitCore, PasswordSignIn, ProfileAndDashboard | Identity | One row per user, who signs in with Google, a password or both |
+| 5 | user_preferences | InitCore, ProfileAndDashboard | Preferences | Filters, skills and experience, 1:1 with users |
+| 6 | user_roles | InitCore, ProfileAndDashboard | Preferences (join) | Roles each user follows |
 | 7 | user_company_types | InitCore | Preferences (join) | Company types each user follows |
 | 8 | companies | JobsAndCompanies | Jobs | Companies the fetch worker pulls from |
 | 9 | jobs | JobsAndCompanies | Jobs | Jobs fetched from Greenhouse |
@@ -38,6 +38,7 @@ Source of truth in code: entities in `backend/src/JobAlert.Core/Entities/`, mapp
 | 15 | subscriptions | BillingAndAudit | Billing (later) | Paid plan periods |
 | 16 | payments | BillingAndAudit | Billing (later) | Payment records |
 | 17 | audit_log | BillingAndAudit | Audit | Admin changes with before and after |
+| 18 | user_jobs | ProfileAndDashboard | Jobs | Jobs a user saved or marked as applied |
 
 ## Migrations
 
@@ -49,6 +50,7 @@ Source of truth in code: entities in `backend/src/JobAlert.Core/Entities/`, mapp
 | `BillingAndAudit` | subscriptions, payments, audit_log |
 | `WorkerOutbox` | **v2.** Creates `job_roles`. Adds `total_matches`, `attempts`, `next_attempt_at`, `locked_at`, the `ready`/`sending` statuses and two partial indexes to `email_deliveries`. Converts v1 `queued` rows to `ready` (claimable now). `Down` maps `ready`/`sending` back to `queued` |
 | `PasswordSignIn` | `users`: adds `username`, `password_hash` and `password_changed_at`, and makes `google_sub` nullable. `Down` gives password-only users a placeholder `google_sub` |
+| `ProfileAndDashboard` | Creates `user_jobs` and adds the company type `gcc`. Adds the profile columns to `users`, `is_primary` to `user_roles`, and `experience`, `dream_companies` and `qualification` to `user_preferences`. `Down` turns GCC companies into product companies and removes GCC from the users' choices |
 
 Rules: migrations are generated with `dotnet ef migrations add <Name> --project src/JobAlert.Infrastructure --startup-project src/JobAlert.Api` from `backend/`, committed, and applied by the startup recovery service (`Database.MigrateAsync()`). Never edit a migration that has already been committed; add a new one. No hand-run SQL against a shared database.
 
@@ -72,10 +74,10 @@ Seed: (1, free, Free, 0, 1, 4, false), (2, pro, Pro, 200, 3, NULL, false), (3, p
 | Column | Type | Null | Notes |
 |--------|------|------|-------|
 | id | smallint | N | PK, fixed ids |
-| code | varchar(20) | N | UNIQUE: service, product, startup |
+| code | varchar(20) | N | UNIQUE: service, product, startup, gcc |
 | name | varchar(50) | N | |
 
-Seed: (1, service, Service-based), (2, product, Product-based), (3, startup, Startup).
+Seed: (1, service, Service-based), (2, product, Product-based), (3, startup, Startup), (4, gcc, GCC).
 
 ## 3. roles (entity `JobRole`)
 
@@ -101,8 +103,13 @@ Seed: (1, service, Service-based), (2, product, Product-based), (3, startup, Sta
 | password_changed_at | timestamptz | Y | none | Sessions that started earlier are no longer valid |
 | full_name | varchar(200) | Y | none | |
 | avatar_url | text | Y | none | |
-| phone_encrypted | text | Y | none | E.164, encrypted. NULL until onboarding |
-| date_of_birth_encrypted | text | Y | none | Encrypted. NULL until onboarding |
+| phone_encrypted | text | Y | none | E.164, encrypted with AES-256-GCM and `Encryption:Key`. NULL until onboarding |
+| phone_country | varchar(2) | Y | none | Country of the number. Some countries share a dialling code |
+| phone_on_whatsapp | boolean | N | false | |
+| city | varchar(120) | Y | none | Where the user lives. NULL until onboarding step 1 is saved |
+| linkedin_url | varchar(300) | Y | none | |
+| photo | text | Y | none | A small picture as a data URL, at most 60,000 characters |
+| date_of_birth_encrypted | text | Y | none | Not used: no screen asks for it |
 | timezone | varchar(64) | N | 'Asia/Kolkata' | IANA name |
 | role | varchar(16) | N | 'user' | CHECK in ('user','admin') |
 | plan_id | smallint | N | 1 | FK plans(id) |
@@ -124,21 +131,24 @@ Indexes: UNIQUE on `google_sub`, `email` and `username`; `(plan_id)`.
 | Column | Type | Null | Default | Notes |
 |--------|------|------|---------|-------|
 | user_id | uuid | N | none | PK and FK users(id) ON DELETE CASCADE |
-| experience_years | smallint | Y | none | CHECK between 0 and 60 |
+| experience | varchar(20) | Y | none | As the user chose it, for example `3–5 yrs`. NULL until onboarding step 3 is saved |
+| experience_years | smallint | Y | none | The lower end of `experience` in whole years. CHECK between 0 and 60 |
 | work_modes | text[] | N | '{}' | Subset of remote, hybrid, onsite. Empty means no filter |
 | preferred_locations | text[] | N | '{}' | |
 | salary_min_lpa, salary_max_lpa | numeric(6,2) | Y | none | CHECK min <= max when both set |
 | skills | text[] | N | '{}' | |
-| excluded_keywords | text[] | N | '{}' | |
+| dream_companies | text[] | N | '{}' | Not used for matching |
+| qualification | varchar(100) | Y | none | Not used for matching |
+| excluded_keywords | text[] | N | '{}' | No screen sets it yet |
 | created_at, updated_at | timestamptz | N | now() | |
 
 ## 6. user_roles
 
-`user_id` uuid (FK users, CASCADE), `role_id` int (FK roles, **RESTRICT**). PK `(user_id, role_id)`, index `(role_id)`. The limit of 1 to 5 roles is enforced in the app.
+`user_id` uuid (FK users, CASCADE), `role_id` int (FK roles, **RESTRICT**), `is_primary` boolean default false. PK `(user_id, role_id)`, index `(role_id)`. The app allows a primary and an optional secondary role. Jobs are matched on both in the same way.
 
 ## 7. user_company_types
 
-`user_id` uuid (FK users, CASCADE), `company_type_id` smallint (FK company_types). PK `(user_id, company_type_id)`. The limit of 1 to 3 is enforced in the app.
+`user_id` uuid (FK users, CASCADE), `company_type_id` smallint (FK company_types). PK `(user_id, company_type_id)`. The app asks for at least 2.
 
 ## 8. companies
 
@@ -271,7 +281,11 @@ id uuid PK; subscription_id (FK subscriptions, SET NULL); user_id (FK users, CAS
 
 id bigint PK; actor_user_id (FK users, SET NULL); action varchar(100), for example `company.update`; entity_type varchar(50); entity_id varchar(64); before_json, after_json jsonb; created_at. Index `(entity_type, entity_id, created_at DESC)`.
 
-## Seed data (InitCore migration)
+## 18. user_jobs
+
+`user_id` uuid (FK users, CASCADE), `job_id` bigint (FK jobs, CASCADE), `is_saved` boolean, `applied_at` timestamptz (NULL if not applied), `created_at`. PK `(user_id, job_id)`, index `(job_id)`. CHECK `ck_user_jobs_marked`: a row is saved, applied, or both. The app deletes it when neither is true any more.
+
+## Seed data
 
 `plans` and `company_types` are listed in their sections above. `roles` is seeded with a starter list. The title keywords are a product decision and should be reviewed; they are matched as phrases against `jobs.title_tsv` with `phraseto_tsquery('english', keyword)`. Seed timestamps are fixed (2026-01-01 UTC) so the rows are stable across migrations.
 
@@ -292,10 +306,10 @@ Companies are not seeded; admins add them from the UI.
 
 | Child | Parent | On delete |
 |-------|--------|-----------|
-| user_preferences, user_roles, user_company_types, notification_schedule, email_deliveries, user_job_deliveries, subscriptions, payments | users | CASCADE |
+| user_preferences, user_roles, user_company_types, notification_schedule, email_deliveries, user_job_deliveries, user_jobs, subscriptions, payments | users | CASCADE |
 | user_roles | roles | RESTRICT |
 | job_roles | roles | CASCADE |
-| job_roles, user_job_deliveries | jobs | CASCADE |
+| job_roles, user_job_deliveries, user_jobs | jobs | CASCADE |
 | jobs | companies | CASCADE |
 | user_job_deliveries | email_deliveries | CASCADE |
 | email_deliveries.schedule_id | notification_schedule | SET NULL |

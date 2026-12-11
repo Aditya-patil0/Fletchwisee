@@ -26,7 +26,7 @@ export function filterJobs(jobs: DashboardJob[], filters: JobFilters): Dashboard
       (filters.city === 'All' || job.city === filters.city) &&
       (filters.workMode === 'All' || job.workMode === filters.workMode) &&
       (filters.experience === 'All' || job.experience === filters.experience) &&
-      `${job.title} ${job.company} ${job.city} ${job.skills.join(' ')}`
+      `${job.title} ${job.company} ${job.city} ${job.skills?.join(' ') ?? ''}`
         .toLowerCase()
         .includes(search)
   );

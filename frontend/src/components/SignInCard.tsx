@@ -4,8 +4,8 @@ import {
   sendPasswordLink,
   signInWithGoogle,
   signInWithPassword,
-  type CurrentUser,
 } from '../api/auth';
+import type { Dashboard } from '../api/dashboard';
 import { isGoogleConfigured, renderGoogleButton } from '../auth/google';
 import { AuthCard } from './AuthCard';
 import { PrivacyShieldIcon } from './Icons';
@@ -13,7 +13,7 @@ import { PasswordField } from './PasswordField';
 import { TextField } from './TextField';
 
 interface SignInCardProps {
-  onSignedIn: (user: CurrentUser) => void;
+  onSignedIn: (dashboard: Dashboard) => void;
   /** Opens the app without Google or the API. Only shown in local development. */
   onUseSampleUser: () => void;
 }

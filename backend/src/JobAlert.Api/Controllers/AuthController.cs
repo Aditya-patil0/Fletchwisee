@@ -1,6 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using JobAlert.Api.Auth;
-using JobAlert.Infrastructure.Persistence;
+using JobAlert.Api.Profile;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -17,12 +17,15 @@ public class AuthController(
     IGoogleTokenVerifier google,
     SignInService signIn,
     SessionCookie session,
-    AppDbContext db,
+    DashboardReader dashboard,
     ILogger<AuthController> logger) : ControllerBase
 {
-    /// <summary>Exchanges a Google ID token for a session cookie. Creates the user on first sign-in.</summary>
+    /// <summary>
+    /// Exchanges a Google ID token for a session cookie. Creates the user on first sign-in. Returns the dashboard,
+    /// so the app needs no second call.
+    /// </summary>
     [HttpPost("google")]
-    public async Task<ActionResult<CurrentUser>> Google(GoogleSignInRequest request, CancellationToken ct)
+    public async Task<ActionResult<Dashboard>> Google(GoogleSignInRequest request, CancellationToken ct)
     {
         GoogleIdentity? identity;
         try
@@ -48,7 +51,7 @@ public class AuthController(
         }
 
         session.Append(Response, result.UserId);
-        return await db.GetCurrentUserAsync(result.UserId, ct);
+        return await dashboard.GetAsync(result.UserId, ct);
     }
 
     /// <summary>Removes the session cookie. Also works without a session.</summary>

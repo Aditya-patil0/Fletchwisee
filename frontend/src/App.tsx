@@ -9,7 +9,16 @@ import React, {
 } from 'react';
 import { Loader2 } from 'lucide-react';
 import { motion, MotionConfig } from 'motion/react';
-import { getCurrentUser, signOut, type CurrentUser } from './api/auth';
+import { signOut, type CurrentUser } from './api/auth';
+import { errorMessage } from './api/client';
+import {
+  deleteAccount,
+  getDashboard,
+  markJob,
+  saveDetails,
+  setAlertsEnabled as saveAlertsEnabled,
+  type Dashboard,
+} from './api/dashboard';
 import {
   ClockFeatureIcon,
   FletchwiseLogoIcon,
@@ -23,7 +32,7 @@ import { AlertsStep, type AlertsPreferencesData } from './components/AlertsStep'
 import { AllSetStep } from './components/AllSetStep';
 import { CelebrationCanvas } from './components/CelebrationCanvas';
 import { ChoosePlanStep, type PlanId } from './components/ChoosePlanStep';
-import { DashboardView } from './components/DashboardView';
+import { DashboardView, type JobMarks } from './components/DashboardView';
 import type { DetailsChanges } from './components/EditDetailsDialog';
 import { JobPreferencesStep, type JobPreferencesData } from './components/JobPreferencesStep';
 import { OnboardingSidebar } from './components/OnboardingSidebar';
@@ -36,6 +45,8 @@ import {
 import { FirstPasswordCard, SetPasswordCard } from './components/SetPasswordCard';
 import { SignInCard } from './components/SignInCard';
 import { Toast } from './components/Toast';
+import { SAMPLE_JOBS, type DashboardJob } from './data/dashboardJobs';
+import { SAMPLE_ROLES } from './data/roles';
 import {
   allowedPath,
   isAdminPath,
@@ -47,10 +58,11 @@ import {
   usePath,
 } from './lib/navigation';
 import {
-  deleteOnboarding,
+  deleteSampleAnswers,
   getMaxCompletedStep,
-  loadOnboarding,
-  saveOnboarding,
+  loadSampleAnswers,
+  saveSampleAnswers,
+  type OnboardingRecord,
 } from './lib/onboarding';
 import { hasSkippedPassword, skipPassword } from './lib/password';
 import { loadTheme, saveTheme, type Theme } from './lib/theme';
@@ -103,8 +115,8 @@ const EMPTY_PROFILE: UserProfileData = {
 
 // The two sets of starting answers below come from the design. The user can change them.
 const DEFAULT_PREFERENCES: JobPreferencesData = {
-  primaryRole: 'Full Stack Developer',
-  secondaryRole: 'Backend Developer',
+  primaryRole: 'Full Stack Engineer',
+  secondaryRole: 'Backend Engineer',
   workModes: ['Hybrid'],
   preferredLocations: [],
 };
@@ -118,8 +130,28 @@ const DEFAULT_SKILLS_COMPANIES: SkillsCompaniesData = {
   resume: null,
 };
 
+/** The parts of the dashboard that are not answers of the user. */
+type DashboardLists = Pick<Dashboard, 'roles' | 'jobs' | 'hasMoreJobs' | 'recentAlerts'>;
+
+const NO_LISTS: DashboardLists = { roles: [], jobs: [], hasMoreJobs: false, recentAlerts: [] };
+
 // Used by the development-only button on the sign-in screen. Has no session in the API.
 const SAMPLE_USER = { email: 'sample@example.com', fullName: 'Sample User' };
+const SAMPLE_LISTS: DashboardLists = import.meta.env.DEV
+  ? { ...NO_LISTS, roles: SAMPLE_ROLES, jobs: SAMPLE_JOBS }
+  : NO_LISTS; // leaves the sample jobs out of a production build
+
+/** The starting answers of step 2, without roles that an admin removed. */
+function getDefaultPreferences(roles: string[], city = ''): JobPreferencesData {
+  const { primaryRole, secondaryRole } = DEFAULT_PREFERENCES;
+  return {
+    ...DEFAULT_PREFERENCES,
+    primaryRole: roles.includes(primaryRole) ? primaryRole : '',
+    secondaryRole: roles.includes(secondaryRole) ? secondaryRole : '',
+    // Suggest the current city as the first preferred location.
+    preferredLocations: city.trim() ? [city.trim()] : [],
+  };
+}
 
 // Heading id of each step, used to label it for screen readers.
 const STEP_HEADING_IDS = [
@@ -137,8 +169,9 @@ export default function App() {
   const [checkingSession, setCheckingSession] = useState(true);
   // The user as the API knows them. Null when signed out, and for the sample user.
   const [account, setAccount] = useState<CurrentUser | null>(null);
+  const [lists, setLists] = useState<DashboardLists>(NO_LISTS);
   // Just signed in with Google and still without a password, so offer to set one.
-  const [passwordOffer, setPasswordOffer] = useState<CurrentUser | null>(null);
+  const [passwordOffer, setPasswordOffer] = useState<Dashboard | null>(null);
   const [theme, setTheme] = useState<Theme>(loadTheme);
   const [profile, setProfile] = useState<UserProfileData>(EMPTY_PROFILE);
   const [jobPreferences, setJobPreferences] = useState<JobPreferencesData>(DEFAULT_PREFERENCES);
@@ -148,9 +181,17 @@ export default function App() {
   const [alertsEnabled, setAlertsEnabled] = useState(true);
   // Highest completed step; -1 means none. Controls which steps and pages open.
   const [maxCompletedStep, setMaxCompletedStep] = useState(-1);
+  const [isSaving, setIsSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [legalModal, setLegalModal] = useState<LegalModalType>(null);
   const dismissRef = useRef<number | null>(null);
+  const savingRef = useRef(false);
+  // Changes with every sign-in and sign-out, so a late answer cannot end up with the wrong user.
+  const sessionRef = useRef(0);
+  // Small changes are sent one after the other, so the last click wins.
+  const queueRef = useRef<Promise<void>>(Promise.resolve());
+  // The marks of changed jobs as the API has them, to go back to when a change fails.
+  const storedMarksRef = useRef(new Map<string, JobMarks>());
 
   // What to show comes from the address and from who is signed in. A signed-out user gets the
   // sign-in screen at any address, and goes on to that address afterwards.
@@ -201,44 +242,53 @@ export default function App() {
     }, 4500);
   };
 
-  // Fills in anything this user saved earlier in this browser, so they continue where they stopped.
-  const handleSignedIn = (user: Pick<CurrentUser, 'email' | 'fullName'>) => {
-    const saved = loadOnboarding(user.email);
+  /** Opens the app with the answers saved so far, so the user continues where they stopped. */
+  const openUser = (
+    user: Pick<CurrentUser, 'email' | 'fullName'>,
+    saved: OnboardingRecord,
+    newLists: DashboardLists
+  ) => {
+    sessionRef.current += 1;
+    storedMarksRef.current.clear();
+    setPasswordOffer(null);
+    setLists(newLists);
     setProfile({
       ...EMPTY_PROFILE,
       fullName: user.fullName ?? '',
-      ...saved?.profile,
-      // The email always comes from the current sign-in, never from saved data.
+      ...saved.profile,
+      // The email always comes from the sign-in, never from saved answers.
       email: user.email,
     });
-    setJobPreferences(saved?.preferences ?? DEFAULT_PREFERENCES);
-    setSkillsCompanies(saved?.skillsCompanies ?? DEFAULT_SKILLS_COMPANIES);
-    setSelectedPlan(saved?.selectedPlan ?? null);
-    setAlertsEnabled(saved?.alertsEnabled ?? true);
+    setJobPreferences(
+      saved.preferences ?? getDefaultPreferences(newLists.roles, saved.profile?.city)
+    );
+    setSkillsCompanies(saved.skillsCompanies ?? DEFAULT_SKILLS_COMPANIES);
+    setSelectedPlan(saved.selectedPlan ?? null);
+    setAlertsEnabled(saved.alertsEnabled ?? true);
     setMaxCompletedStep(getMaxCompletedStep(saved));
   };
 
   /** Opens the app for a user from the API. */
-  const openAccount = (user: CurrentUser) => {
+  const openAccount = ({ user, saved, ...newLists }: Dashboard) => {
     setAccount(user);
-    setPasswordOffer(null);
-    handleSignedIn(user);
+    openUser(user, saved, newLists);
   };
 
-  const handleSignInCard = (user: CurrentUser) => {
-    if (user.hasPassword === false && !hasSkippedPassword(user.id)) setPasswordOffer(user);
-    else openAccount(user);
+  const handleSignInCard = (dashboard: Dashboard) => {
+    const { user } = dashboard;
+    if (!user.hasPassword && !hasSkippedPassword(user.id)) setPasswordOffer(dashboard);
+    else openAccount(dashboard);
   };
 
-  const finishSessionCheck = useEffectEvent((user: CurrentUser | null) => {
-    if (user) openAccount(user);
+  const finishSessionCheck = useEffectEvent((dashboard: Dashboard | null) => {
+    if (dashboard) openAccount(dashboard);
     setCheckingSession(false);
   });
 
   useEffect(() => {
     let ignore = false;
-    void getCurrentUser().then((user) => {
-      if (!ignore) finishSessionCheck(user);
+    void getDashboard().then((dashboard) => {
+      if (!ignore) finishSessionCheck(dashboard);
     });
     return () => {
       ignore = true;
@@ -250,112 +300,169 @@ export default function App() {
     navigate(stepPath(next));
   };
 
-  const handlePersonalDetailsComplete = (completed: UserProfileData) => {
-    // Suggest the current city as the first preferred location if none is chosen yet.
-    const city = completed.city.trim();
-    const preferences =
-      jobPreferences.preferredLocations.length === 0 && city
-        ? { ...jobPreferences, preferredLocations: [city] }
-        : jobPreferences;
-    setJobPreferences(preferences);
-
-    if (!saveOnboarding(completed.email, { profile: completed, preferences })) {
-      showNotification('Could not save your details in this browser. Try a smaller photo.');
+  /**
+   * Saves one or more parts of the answers. Returns false if that failed: the user then sees why, and
+   * their input stays as it is.
+   */
+  const save = async (changes: OnboardingRecord): Promise<boolean> => {
+    if (savingRef.current) return false; // clicked twice
+    const session = sessionRef.current;
+    savingRef.current = true;
+    setIsSaving(true);
+    try {
+      let stored = changes;
+      if (account) {
+        const { user, saved, ...newLists } = await saveDetails(changes);
+        if (session !== sessionRef.current) return false;
+        stored = saved;
+        setAccount(user);
+        setLists(newLists); // other preferences match other jobs
+      } else {
+        saveSampleAnswers(changes);
+      }
+      // Only the saved parts: another step may hold input that is not saved yet.
+      if (changes.profile && stored.profile) setProfile(stored.profile);
+      if (changes.preferences && stored.preferences) setJobPreferences(stored.preferences);
+      if (changes.skillsCompanies && stored.skillsCompanies) {
+        const { resume } = changes.skillsCompanies; // the API does not store it yet
+        setSkillsCompanies({ ...stored.skillsCompanies, resume });
+      }
+      setMaxCompletedStep((prev) => Math.max(prev, getMaxCompletedStep(stored)));
+      return true;
+    } catch (error) {
+      if (session === sessionRef.current) showNotification(errorMessage(error));
+      return false;
+    } finally {
+      savingRef.current = false;
+      setIsSaving(false);
     }
-    setMaxCompletedStep((prev) => Math.max(prev, 0));
+  };
+
+  const handlePersonalDetailsComplete = async (completed: UserProfileData) => {
+    if (!(await save({ profile: completed }))) return;
+    const isFirstTime = maxCompletedStep < 1;
+    if (isFirstTime && jobPreferences.preferredLocations.length === 0) {
+      setJobPreferences({ ...jobPreferences, preferredLocations: [completed.city.trim()] });
+    }
     goToStep(1);
   };
 
-  const handleJobPreferencesComplete = (completed: JobPreferencesData) => {
-    setJobPreferences(completed);
-    if (!saveOnboarding(profile.email, { preferences: completed })) {
-      showNotification('Could not save your preferences in this browser.');
-    }
-    setMaxCompletedStep((prev) => Math.max(prev, 1));
-    goToStep(2);
+  const handleJobPreferencesComplete = async (completed: JobPreferencesData) => {
+    if (await save({ preferences: completed })) goToStep(2);
   };
 
-  const handleSkillsCompaniesComplete = (completed: SkillsCompaniesData) => {
-    setSkillsCompanies(completed);
-    if (!saveOnboarding(profile.email, { skillsCompanies: completed })) {
-      showNotification('Could not save your skills in this browser.');
-    }
-    setMaxCompletedStep((prev) => Math.max(prev, 2));
-    goToStep(3);
+  const handleSkillsCompaniesComplete = async (completed: SkillsCompaniesData) => {
+    if (await save({ skillsCompanies: completed })) goToStep(3);
   };
 
+  // Not sent to the API: only Free can be chosen, which every account starts with.
   const handlePlanSelect = (plan: PlanId) => {
     setSelectedPlan(plan);
-    if (!saveOnboarding(profile.email, { selectedPlan: plan })) {
-      showNotification('Could not save your plan in this browser.');
-    }
+    if (!account) saveSampleAnswers({ selectedPlan: plan });
     setMaxCompletedStep((prev) => Math.max(prev, 3));
     goToStep(4);
   };
 
-  const handleAlertsComplete = (alerts: AlertsPreferencesData) => {
-    if (!saveOnboarding(profile.email, { alerts })) {
-      showNotification('Could not save your alerts in this browser.');
-    }
-    setMaxCompletedStep(LAST_STEP);
-    goToStep(LAST_STEP);
+  // The last answers. The API completes the onboarding with them.
+  const handleAlertsComplete = async (alerts: AlertsPreferencesData) => {
+    if (await save({ alerts })) goToStep(LAST_STEP);
   };
 
-  // Dashboard changes are saved straight away; there is no save button.
+  // Not sent to the API, which cannot store resumes yet. The feature is switched off until then.
   const handleResumeChange = (resume: ResumeFileData | null) => {
     const updated = { ...skillsCompanies, resume };
     setSkillsCompanies(updated);
-    if (!saveOnboarding(profile.email, { skillsCompanies: updated })) {
-      showNotification('Could not save your resume in this browser.');
-    }
+    if (!account) saveSampleAnswers({ skillsCompanies: updated });
+  };
+
+  /** Sends a change that the page shows already, and takes it back if it fails. */
+  const sendInBackground = (call: () => Promise<void>, undo: () => void) => {
+    const session = sessionRef.current;
+    queueRef.current = queueRef.current.then(async () => {
+      if (session !== sessionRef.current) return;
+      try {
+        await call();
+      } catch (error) {
+        if (session !== sessionRef.current) return;
+        undo();
+        showNotification(errorMessage(error));
+      }
+    });
   };
 
   const handleAlertsEnabledChange = (enabled: boolean) => {
     setAlertsEnabled(enabled);
-    if (!saveOnboarding(profile.email, { alertsEnabled: enabled })) {
-      showNotification('Could not save your alerts in this browser.');
+    if (!account) {
+      saveSampleAnswers({ alertsEnabled: enabled });
+      return;
     }
+    sendInBackground(
+      () => saveAlertsEnabled(enabled),
+      () => setAlertsEnabled(!enabled)
+    );
   };
 
-  /** Ends the session and returns to the sign-in screen. Returns false if the API did not answer. */
-  const handleSignOut = async (): Promise<boolean> => {
-    // Leaving the screen while the session is still open would only look like signing out.
-    if (profile.email !== SAMPLE_USER.email && !(await signOut())) {
-      showNotification('Could not sign you out. Check your connection and try again.');
-      return false;
+  const handleJobMarksChange = (job: DashboardJob, marks: JobMarks) => {
+    const showMarks = (shown: JobMarks) =>
+      setLists((prev) => ({
+        ...prev,
+        jobs: prev.jobs.map((other) => (other.id === job.id ? { ...other, ...shown } : other)),
+      }));
+    showMarks(marks);
+    if (!account) return; // the marks of the sample user are lost on reload
+
+    const stored = storedMarksRef.current;
+    if (!stored.has(job.id)) {
+      stored.set(job.id, { isSaved: job.isSaved, isApplied: job.isApplied });
     }
+    sendInBackground(
+      async () => {
+        await markJob(job.id, { saved: marks.isSaved, applied: marks.isApplied });
+        stored.set(job.id, marks);
+      },
+      () => showMarks(stored.get(job.id)!)
+    );
+  };
+
+  /** Forgets the user and returns to the sign-in screen. */
+  const closeUser = () => {
+    sessionRef.current += 1;
     setAccount(null);
+    setLists(NO_LISTS);
     setProfile(EMPTY_PROFILE);
     setJobPreferences(DEFAULT_PREFERENCES);
     setSkillsCompanies(DEFAULT_SKILLS_COMPANIES);
     setSelectedPlan(null);
     setAlertsEnabled(true);
     navigate('/', { replace: true });
-    return true;
+  };
+
+  const handleSignOut = async () => {
+    // Leaving the screen while the session is still open would only look like signing out.
+    if (account && !(await signOut())) {
+      showNotification('Could not sign you out. Check your connection and try again.');
+      return;
+    }
+    closeUser();
   };
 
   // Saves one edited form from the dashboard's profile tab.
-  const handleDetailsChange = (changes: DetailsChanges) => {
-    if (changes.profile) setProfile(changes.profile);
-    if (changes.preferences) setJobPreferences(changes.preferences);
-    if (changes.skillsCompanies) setSkillsCompanies(changes.skillsCompanies);
-    showNotification(
-      saveOnboarding(profile.email, changes)
-        ? 'Your changes are saved.'
-        : changes.profile
-          ? 'Could not save your details in this browser. Try a smaller photo.'
-          : 'Could not save your changes in this browser.'
-    );
+  const handleDetailsChange = async (changes: DetailsChanges): Promise<boolean> => {
+    const isSaved = await save(changes);
+    if (isSaved) showNotification('Your changes are saved.');
+    return isSaved;
   };
 
-  // The answers are only in this browser. The account is in the API, which cannot delete it yet.
-  const handleDeleteData = async () => {
-    if (!(await handleSignOut())) return;
-    showNotification(
-      deleteOnboarding(profile.email)
-        ? 'Your saved data is deleted from this browser.'
-        : 'You are signed out, but your saved data could not be deleted from this browser.'
-    );
+  const handleDeleteAccount = async () => {
+    try {
+      if (account) await deleteAccount();
+      else deleteSampleAnswers();
+    } catch (error) {
+      showNotification(errorMessage(error));
+      return;
+    }
+    closeUser();
+    showNotification(account ? 'Your account is deleted.' : 'The sample answers are deleted.');
   };
 
   const isCelebrating = onboardingStep === LAST_STEP;
@@ -385,15 +492,20 @@ export default function App() {
           onToggleTheme={handleThemeChange}
           account={account}
           onAccountChange={setAccount}
+          roles={lists.roles}
+          jobs={lists.jobs}
+          hasMoreJobs={lists.hasMoreJobs}
+          recentAlerts={lists.recentAlerts}
           profile={profile}
           jobPreferences={jobPreferences}
           skillsCompanies={skillsCompanies}
           plan={selectedPlan ?? 'free'}
           alertsEnabled={alertsEnabled}
+          onJobMarksChange={handleJobMarksChange}
           onResumeChange={handleResumeChange}
           onAlertsEnabledChange={handleAlertsEnabledChange}
           onDetailsChange={handleDetailsChange}
-          onDeleteData={handleDeleteData}
+          onDeleteAccount={handleDeleteAccount}
           onLogout={handleSignOut}
           onNotify={showNotification}
         />
@@ -540,25 +652,25 @@ export default function App() {
                   />
                 ) : showSetPassword ? (
                   <SetPasswordCard
-                    onSignedIn={(user) => {
-                      openAccount(user);
+                    onSignedIn={(dashboard) => {
+                      openAccount(dashboard);
                       navigate('/', { replace: true });
                     }}
                     onGiveUp={() => navigate('/', { replace: true })}
                   />
                 ) : passwordOffer ? (
                   <FirstPasswordCard
-                    user={passwordOffer}
-                    onDone={openAccount}
+                    user={passwordOffer.user}
+                    onDone={(user) => openAccount({ ...passwordOffer, user })}
                     onSkip={() => {
-                      skipPassword(passwordOffer.id);
+                      skipPassword(passwordOffer.user.id);
                       openAccount(passwordOffer);
                     }}
                   />
                 ) : (
                   <SignInCard
                     onSignedIn={handleSignInCard}
-                    onUseSampleUser={() => handleSignedIn(SAMPLE_USER)}
+                    onUseSampleUser={() => openUser(SAMPLE_USER, loadSampleAnswers(), SAMPLE_LISTS)}
                   />
                 )}
               </motion.div>
@@ -566,6 +678,7 @@ export default function App() {
               <motion.section
                 key={`onboarding-step-${onboardingStep}`}
                 aria-labelledby={STEP_HEADING_IDS[onboardingStep]}
+                aria-busy={isSaving}
                 initial={{ opacity: 0, x: 12 * slide.direction }}
                 animate={{ opacity: 1, x: 0 }}
                 transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
@@ -573,7 +686,7 @@ export default function App() {
                 className={
                   onboardingStep === 3
                     ? 'flex w-full justify-center'
-                    : 'w-full max-w-[640px] rounded-[18px] bg-white px-5 py-6 shadow-[0_24px_60px_-14px_rgba(6,2,18,0.65)] sm:px-9 sm:py-8'
+                    : 'dim-while-busy w-full max-w-[640px] rounded-[18px] bg-white px-5 py-6 shadow-[0_24px_60px_-14px_rgba(6,2,18,0.65)] sm:px-9 sm:py-8'
                 }
               >
                 {onboardingStep === 0 && (
@@ -585,6 +698,7 @@ export default function App() {
                 )}
                 {onboardingStep === 1 && (
                   <JobPreferencesStep
+                    roles={lists.roles}
                     data={jobPreferences}
                     onChange={setJobPreferences}
                     onBack={() => goToStep(0)}

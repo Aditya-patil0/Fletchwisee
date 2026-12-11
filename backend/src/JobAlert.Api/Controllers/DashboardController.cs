@@ -1,0 +1,83 @@
+using System.ComponentModel.DataAnnotations;
+using JobAlert.Api.Auth;
+using JobAlert.Api.Profile;
+using JobAlert.Core.Entities;
+using JobAlert.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace JobAlert.Api.Controllers;
+
+public record AlertsRequest([Required] bool? Enabled);
+
+public record JobMarksRequest([Required] bool? Saved, [Required] bool? Applied);
+
+/// <summary>The signed-in user's dashboard: one call to load it, and one for each change.</summary>
+[ApiController]
+public class DashboardController(
+    AppDbContext db, DashboardReader reader, ProfileWriter writer, SessionCookie session) : ControllerBase
+{
+    /// <summary>Profile, preferences, jobs, saved jobs and recent alerts. 401 without a session.</summary>
+    [HttpGet("api/dashboard")]
+    public Task<Dashboard> Get(CancellationToken ct) => reader.GetAsync(User.GetUserId(), ct);
+
+    /// <summary>
+    /// Saves one or more parts of the answers. Returns the new dashboard, because other preferences match
+    /// other jobs.
+    /// </summary>
+    [HttpPut("api/me/details")]
+    [RequestSizeLimit(200_000)]
+    public async Task<ActionResult<Dashboard>> SaveDetails(SaveDetailsRequest request, CancellationToken ct)
+    {
+        var userId = User.GetUserId();
+        return await writer.SaveAsync(userId, request, ct) is { } problem
+            ? Problem(statusCode: StatusCodes.Status400BadRequest, title: problem)
+            : await reader.GetAsync(userId, ct);
+    }
+
+    /// <summary>Pauses or resumes all alerts.</summary>
+    [HttpPut("api/me/alerts")]
+    public async Task<IActionResult> SetAlerts(AlertsRequest request, CancellationToken ct)
+    {
+        var userId = User.GetUserId();
+        await db.Users.Where(u => u.Id == userId).ExecuteUpdateAsync(set => set
+            .SetProperty(u => u.AlertsEnabled, request.Enabled!.Value)
+            .SetProperty(u => u.UpdatedAt, DateTimeOffset.UtcNow), ct);
+        return NoContent();
+    }
+
+    /// <summary>Marks a job as saved, applied, both or neither.</summary>
+    [HttpPut("api/me/jobs/{jobId:long}")]
+    public async Task<IActionResult> MarkJob(long jobId, JobMarksRequest request, CancellationToken ct)
+    {
+        var userId = User.GetUserId();
+        bool saved = request.Saved!.Value, applied = request.Applied!.Value;
+        if (!saved && !applied)
+        {
+            await db.UserJobs.Where(m => m.UserId == userId && m.JobId == jobId).ExecuteDeleteAsync(ct);
+            return NoContent();
+        }
+
+        var mark = await db.UserJobs.SingleOrDefaultAsync(m => m.UserId == userId && m.JobId == jobId, ct);
+        if (mark is null)
+        {
+            if (!await db.Jobs.AnyAsync(j => j.Id == jobId, ct))
+                return Problem(statusCode: StatusCodes.Status404NotFound, title: "This job is no longer available.");
+            db.UserJobs.Add(mark = new UserJob { UserId = userId, JobId = jobId });
+        }
+        mark.IsSaved = saved;
+        mark.AppliedAt = applied ? mark.AppliedAt ?? DateTimeOffset.UtcNow : null;
+        await db.SaveChangesAsync(ct);
+        return NoContent();
+    }
+
+    /// <summary>Deletes the account with everything that belongs to it, and signs out.</summary>
+    [HttpDelete("api/me")]
+    public async Task<IActionResult> DeleteAccount(CancellationToken ct)
+    {
+        var userId = User.GetUserId();
+        await db.Users.Where(u => u.Id == userId).ExecuteDeleteAsync(ct); // the other tables follow by cascade
+        session.Delete(Response);
+        return NoContent();
+    }
+}

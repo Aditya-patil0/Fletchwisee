@@ -41,13 +41,16 @@ interface DashboardProfileTabProps {
   account: CurrentUser | null;
   onPasswordChange: (account: CurrentUser) => void;
   profile: UserProfileData;
+  /** Names of the roles to choose from. */
+  roles: string[];
   jobPreferences: JobPreferencesData;
   skillsCompanies: SkillsCompaniesData;
   plan: PlanId;
   alertsEnabled: boolean;
-  onDetailsChange: (changes: DetailsChanges) => void;
+  /** Returns false if the changes could not be saved. */
+  onDetailsChange: (changes: DetailsChanges) => Promise<boolean>;
   onSelectTab: (tab: DashboardTab) => void;
-  onDeleteData: () => void;
+  onDeleteAccount: () => Promise<void>;
 }
 
 /**
@@ -117,24 +120,26 @@ const PLAN_NAMES: Record<PlanId, string> = { free: 'Free', pro: 'Pro', premium: 
 /** Cities are saved as "Pune, Maharashtra"; the cards show only the first part. */
 const shortCity = (city: string) => city.split(',')[0].trim();
 
-/** Profile tab: review and edit the onboarding answers, download them, or delete them. */
+/** Profile tab: review and edit the onboarding answers, download them, or delete the account. */
 export function DashboardProfileTab({
   theme,
   account,
   onPasswordChange,
   profile,
+  roles,
   jobPreferences,
   skillsCompanies,
   plan,
   alertsEnabled,
   onDetailsChange,
   onSelectTab,
-  onDeleteData,
+  onDeleteAccount,
 }: DashboardProfileTabProps) {
   const isLight = theme === 'light';
   const { panel, mutedText } = getDashboardStyles(theme);
   const [editing, setEditing] = useState<EditableSection | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
   const closePassword = useCallback(() => setChangingPassword(false), []);
   const closeConfirm = useCallback(() => setConfirmingDelete(false), []);
@@ -226,6 +231,12 @@ export function DashboardProfileTab({
       : []),
   ];
 
+  const handleDelete = async () => {
+    setIsDeleting(true);
+    await onDeleteAccount();
+    setIsDeleting(false); // only matters if it failed, because otherwise this page is gone
+  };
+
   const handleDownload = () =>
     downloadJson('fletchwise-data.json', {
       exportedAt: new Date().toISOString(),
@@ -304,7 +315,7 @@ export function DashboardProfileTab({
           }`}
         >
           <Trash2 aria-hidden="true" className="h-4 w-4" />
-          Delete saved data
+          Delete account
         </button>
       </div>
 
@@ -312,12 +323,10 @@ export function DashboardProfileTab({
         <EditDetailsDialog
           section={editing}
           profile={profile}
+          roles={roles}
           jobPreferences={jobPreferences}
           skillsCompanies={skillsCompanies}
-          onSave={(changes) => {
-            onDetailsChange(changes);
-            setEditing(null);
-          }}
+          onSave={onDetailsChange}
           onClose={() => setEditing(null)}
         />
       )}
@@ -359,11 +368,11 @@ export function DashboardProfileTab({
           className="max-w-[420px] p-6"
         >
           <h2 id="delete-account-title" className="text-[17px] font-extrabold text-[#111318]">
-            Delete your saved data?
+            Delete your account?
           </h2>
           <p className="mt-2 text-[13.5px] leading-relaxed text-[#5C6375]">
-            Your profile, preferences and alert settings will be deleted from this browser, and you
-            will be signed out. This cannot be undone. Your Fletchwise account itself stays.
+            Your account, profile, preferences, saved jobs and alert history will be deleted, and
+            you will be signed out. This cannot be undone.
           </p>
           <div className="mt-5 flex justify-end gap-2">
             <button
@@ -375,10 +384,11 @@ export function DashboardProfileTab({
             </button>
             <button
               type="button"
-              onClick={onDeleteData}
-              className="h-9 cursor-pointer rounded-lg bg-[#DC2626] px-4 text-[13px] font-semibold text-white hover:bg-[#B91C1C]"
+              onClick={handleDelete}
+              disabled={isDeleting}
+              className="h-9 cursor-pointer rounded-lg bg-[#DC2626] px-4 text-[13px] font-semibold text-white hover:bg-[#B91C1C] disabled:opacity-60"
             >
-              Delete saved data
+              Delete account
             </button>
           </div>
         </Dialog>

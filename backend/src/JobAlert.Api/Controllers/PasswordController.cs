@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.Net.Mail;
 using JobAlert.Api.Auth;
+using JobAlert.Api.Profile;
 using JobAlert.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -32,15 +33,14 @@ public record ChangePasswordRequest(string? CurrentPassword, [Required] string N
 [ApiController]
 [EnableRateLimiting(AuthSetup.PasswordLimit)]
 public class PasswordController(
-    PasswordService passwords, PasswordNotice notice, SessionCookie session, AppDbContext db) : ControllerBase
+    PasswordService passwords, PasswordNotice notice, SessionCookie session, AppDbContext db,
+    DashboardReader dashboard) : ControllerBase
 {
-    /// <summary>Signs in with an email or username.</summary>
+    /// <summary>Signs in with an email or username. Returns the dashboard, so the app needs no second call.</summary>
     [AllowAnonymous]
     [HttpPost("api/auth/password/sign-in")]
-    public async Task<ActionResult<CurrentUser>> SignIn(PasswordSignInRequest request, CancellationToken ct) =>
-        await FinishAsync(
-            await passwords.SignInAsync(request.Login, request.Password, HttpContext.GetClientAddress(), ct),
-            "The email, username or password is not right.", ct);
+    public async Task<ActionResult<Dashboard>> SignIn(PasswordSignInRequest request, CancellationToken ct) =>
+        await OpenDashboardAsync(await passwords.SignInAsync(request.Login, request.Password, HttpContext.GetClientAddress(), ct), ct);
 
     /// <summary>
     /// Emails a link to choose a password, to sign up or after forgetting it. The answer is the same whether or
@@ -72,13 +72,13 @@ public class PasswordController(
     /// <summary>Sets the password with the token from the link, and signs in.</summary>
     [AllowAnonymous]
     [HttpPost("api/auth/password")]
-    public async Task<ActionResult<CurrentUser>> Set(SetPasswordRequest request, CancellationToken ct)
+    public async Task<ActionResult<Dashboard>> Set(SetPasswordRequest request, CancellationToken ct)
     {
         var username = Clean(request.Username)?.ToLowerInvariant();
         if (Check(request.Password, username) is { } problem) return problem;
 
-        var result = await passwords.SetWithLinkAsync(request.Token, request.Password, username, Clean(request.FullName), ct);
-        return await FinishAsync(result, string.Empty, ct);
+        return await OpenDashboardAsync(
+            await passwords.SetWithLinkAsync(request.Token, request.Password, username, Clean(request.FullName), ct), ct);
     }
 
     /// <summary>
@@ -94,9 +94,8 @@ public class PasswordController(
             User.GetUserId(), User.GetSessionStart(), request.CurrentPassword, request.NewPassword, username,
             HttpContext.GetClientAddress(), ct);
         // Not 401, which would mean that the session has ended.
-        return result.Status == PasswordStatus.WrongPassword
-            ? Invalid("The current password is not right.")
-            : await FinishAsync(result, string.Empty, ct);
+        if (result.Status == PasswordStatus.WrongPassword) return Invalid("The current password is not right.");
+        return StartSession(result) ?? (ActionResult<CurrentUser>)await db.GetCurrentUserAsync(result.UserId, ct);
     }
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
@@ -113,8 +112,11 @@ public class PasswordController(
 
     private ObjectResult InvalidLink() => Invalid("This link has expired or was already used. Please ask for a new one.");
 
-    /// <summary>Starts a new session after success, or explains the problem.</summary>
-    private async Task<ActionResult<CurrentUser>> FinishAsync(PasswordResult result, string wrongPassword, CancellationToken ct)
+    private async Task<ActionResult<Dashboard>> OpenDashboardAsync(PasswordResult result, CancellationToken ct) =>
+        StartSession(result) ?? (ActionResult<Dashboard>)await dashboard.GetAsync(result.UserId, ct);
+
+    /// <summary>Starts a new session and returns null, or returns the problem.</summary>
+    private ObjectResult? StartSession(PasswordResult result)
     {
         switch (result.Status)
         {
@@ -122,7 +124,7 @@ public class PasswordController(
                 session.Append(Response, result.UserId);
                 // After the response, because sending an email can take long and must not hold the user up.
                 if (result.ChangedFor is { } email) Response.OnCompleted(() => notice.SendAsync(email));
-                return await db.GetCurrentUserAsync(result.UserId, ct);
+                return null;
             case PasswordStatus.InvalidLink:
                 return InvalidLink();
             case PasswordStatus.NeedsUsername:
@@ -137,7 +139,7 @@ public class PasswordController(
             case PasswordStatus.TooManyAttempts:
                 return Problem(statusCode: StatusCodes.Status429TooManyRequests, title: "Too many attempts. Please try again in 15 minutes.");
             default:
-                return Problem(statusCode: StatusCodes.Status401Unauthorized, title: wrongPassword);
+                return Problem(statusCode: StatusCodes.Status401Unauthorized, title: "The email, username or password is not right.");
         }
     }
 }

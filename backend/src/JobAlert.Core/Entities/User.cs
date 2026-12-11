@@ -15,6 +15,14 @@ public class User
     public string? FullName { get; set; }
     public string? AvatarUrl { get; set; }
     public string? PhoneEncrypted { get; set; }
+    /// <summary>Two-letter country of the phone number. Some countries share a dialling code.</summary>
+    public string? PhoneCountry { get; set; }
+    public bool PhoneOnWhatsApp { get; set; }
+    /// <summary>Where the user lives. Null until the first onboarding step is saved.</summary>
+    public string? City { get; set; }
+    public string? LinkedinUrl { get; set; }
+    /// <summary>A small picture the user chose, as a data URL.</summary>
+    public string? Photo { get; set; }
     public string? DateOfBirthEncrypted { get; set; }
     public string Timezone { get; set; } = "Asia/Kolkata";
     public string Role { get; set; } = "user";

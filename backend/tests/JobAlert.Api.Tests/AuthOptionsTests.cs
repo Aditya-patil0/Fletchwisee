@@ -14,7 +14,9 @@ public class AuthOptionsTests
     public void The_app_does_not_start_with_a_public_or_short_key(string key)
     {
         using var factory = new WebApplicationFactory<Program>()
-            .WithWebHostBuilder(b => b.UseEnvironment("Production").UseSetting("Jwt:Key", key));
+            .WithWebHostBuilder(b => b.UseEnvironment("Production")
+                .UseSetting("Encryption:Key", Convert.ToBase64String(new byte[32]))
+                .UseSetting("Jwt:Key", key));
 
         var error = Assert.Throws<OptionsValidationException>(() => factory.CreateClient());
         Assert.Contains("Jwt__Key", error.Message);
