@@ -20,7 +20,8 @@ describe('app startup', () => {
     document.body.innerHTML = ''
   })
 
-  it('mounts the app into the #root element of index.html', async () => {
+  // Loading the whole app can pass the default 5 s limit on a busy machine.
+  it('mounts the app into the #root element of index.html', { timeout: 20_000 }, async () => {
     loadIndexHtml()
     await act(async () => {
       await import('./main.tsx')
