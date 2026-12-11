@@ -26,7 +26,7 @@ backend/
     JobAlert.Workers        startup recovery and the three workers (references Core, Infrastructure)
       Recovery/             W0 StartupRecoveryService
       Fetch/                W1 FetchWorker, FetchOptions
-      Prepare/              W2 PrepareWorker, PrepareOptions
+      Prepare/              W2 PrepareWorker, PrepareProcessor, PrepareOptions
       Send/                 W3 SendWorker, SendProcessor, SendOptions, email templates
   tests/
     JobAlert.Core.Tests     xUnit placeholder test
@@ -68,7 +68,7 @@ Workers never call each other. They only read and write tables, through two queu
 ```
 Greenhouse -> W1 fetch -> jobs, job_roles, fetch_runs, companies
                        -> notification_schedule (pending, at the user's time)   QUEUE 1
-              W2 prepare (claims with SKIP LOCKED, every 1 min)
+              W2 prepare (claims due rows, every 1 min)
                        -> email_deliveries (ready) + user_job_deliveries         QUEUE 2 (outbox)
               W3 send (claims with SKIP LOCKED, every 150 s)
                        -> email provider -> sent / retry / failed

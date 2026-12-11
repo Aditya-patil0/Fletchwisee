@@ -180,6 +180,18 @@ A user signs in with Google, or with an email or username and a password. One ac
 - **Not ready to switch on.** The API cannot store a resume yet, so its details are lost on reload.
 - **Profile scores change with it.** Without the resume's 15 points the rest is scaled up, so the same profile can show 71% with resumes off and 60% with them on. Mention this in the release notes when switching it.
 
+## Switching features on
+
+| Setting | Default | Shows |
+|---|---|---|
+| `VITE_RESUME_ENABLED` | `false` | Resume upload in onboarding step 3, the Resume tab and profile card, the resume part of the profile score, and "Resume fit insights" in the Premium plan |
+
+- **To switch it on,** set it to `true`. In Docker: in the root `.env`, then `docker compose up --build`. For `npm run dev`: in `frontend/.env.local`, then restart.
+- **Build time.** Vite builds the value into the page, so every user gets the same setting, and a change needs a new build.
+- **In code,** ask `isResumeEnabled()` in `lib/features.ts`. Add new switches there. Tests run with it off; a test that needs it calls `vi.stubEnv('VITE_RESUME_ENABLED', 'true')`.
+- **Profile scores change with it.** Without the resume's 15 points the rest is scaled up, so the same profile can show 71% with resumes off and 60% with them on. Mention this in the release notes when switching it.
+- **Saved details.** Switching it off hides a resume that was added before, but does not delete its details.
+
 ## Personal details step
 
 | Field | Required | Validation |

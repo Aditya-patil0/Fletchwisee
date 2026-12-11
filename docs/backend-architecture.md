@@ -27,7 +27,7 @@ backend/
   tests/
     JobAlert.Core.Tests            xUnit (placeholder)
     JobAlert.Api.Tests             xUnit, endpoints through WebApplicationFactory<Program>, with Postgres
-    JobAlert.Workers.Tests         xUnit, email template renderer
+    JobAlert.Workers.Tests         xUnit, prepare and send workers with Postgres, email templates
 ```
 
 Project references: `Api -> Core, Infrastructure, Workers`; `Infrastructure -> Core`; `Workers -> Core, Infrastructure`. Core references nothing.
@@ -41,7 +41,7 @@ Project references: `Api -> Core, Infrastructure, Workers`; `Infrastructure -> C
 - **Time.** Use `DateTimeOffset` in C#, `timestamptz` in SQL. In workers prefer the database clock (`now()`, or `DateTimeOffset.UtcNow` inside an `ExecuteUpdateAsync` expression, which Npgsql translates to `now()`).
 - **DbContext lifetime.** Scoped. `BackgroundService` is a singleton, so inject `IServiceScopeFactory` and create a new scope per loop iteration.
 - **Read-only queries** use `AsNoTracking()`. Pass the `CancellationToken` to every EF call.
-- **Raw SQL** only where LINQ cannot express the feature: `FOR UPDATE SKIP LOCKED`, advisory locks, `unnest`, `phraseto_tsquery`, `ON CONFLICT`. Always parameterised.
+- **Raw SQL** only where LINQ cannot express the feature: `FOR UPDATE SKIP LOCKED`, advisory locks, `unnest`, `phraseto_tsquery`, `ON CONFLICT`. Always parameterised. The prepare worker (W2) uses none.
 - **Tests that touch the database** use Testcontainers PostgreSQL, never the EF in-memory provider.
 
 ## Migrations
