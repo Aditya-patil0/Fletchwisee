@@ -15,19 +15,27 @@ namespace JobAlert.Workers.Prepare;
 public sealed record PrepareBatchResult(int Claimed, int Prepared, int NoJobs, int Inactive, int Duplicates, int Errors);
 
 /// <summary>
-/// One W2 run: claim a batch of due schedule rows (Queue 1), match jobs to their users and add the emails
-/// to the outbox (Queue 2). Scoped, because it uses the DbContext. <see cref="PrepareWorker"/> only owns the timer.
+/// The work of W2: claim a batch of due schedule rows (Queue 1), match jobs to their users and add the emails
+/// to the outbox (Queue 2). Scoped: <see cref="PrepareWorker"/> uses one instance for all batches of a run.
 /// </summary>
 /// <remarks>
 /// All database access is EF Core LINQ. Each query loads what the whole batch needs, so the number of queries
-/// does not grow with the number of users. Jobs are matched in memory, against the short list of recent jobs.
+/// does not grow with the number of users. Jobs are matched in memory, against the short list of recent jobs,
+/// which is kept from one batch to the next.
 /// If a batch fails, its rows are tried one by one, so one bad row cannot hold up the others.
 /// </remarks>
 public sealed class PrepareProcessor
 {
+    /// <summary>Used when a user's timezone is not a known one. The same as the default of users.timezone.</summary>
+    private const string FallbackTimezone = "Asia/Kolkata";
+
     private readonly AppDbContext _db;
     private readonly PrepareOptions _options;
     private readonly ILogger<PrepareProcessor> _logger;
+
+    private List<RecentJob> _recentJobs = [];
+    /// <summary>The database's time just before <see cref="_recentJobs"/> was loaded.</summary>
+    private DateTimeOffset _recentJobsAt = DateTimeOffset.MinValue;
 
     public PrepareProcessor(AppDbContext db, IOptions<PrepareOptions> options, ILogger<PrepareProcessor> logger)
     {
@@ -36,7 +44,8 @@ public sealed class PrepareProcessor
         _logger = logger;
     }
 
-    private sealed record ClaimedSlot(long Id, Guid UserId, short Attempts);
+    private sealed record ClaimedSlot(
+        long Id, Guid UserId, short Attempts, DateTimeOffset NextRunAt, DateTimeOffset LockedAt);
 
     /// <summary>A claimed row with the user's plan and filters.</summary>
     private sealed record DueSlot(
@@ -54,7 +63,7 @@ public sealed class PrepareProcessor
 
         try
         {
-            var recentJobs = await LoadRecentJobsAsync(ct);
+            await RefreshRecentJobsAsync(claimed, ct);
 
             // Two slots of one user would match the same jobs, so a user's second slot goes in a second
             // round, which sees what the first one delivered. Almost always there is only one round.
@@ -63,7 +72,7 @@ public sealed class PrepareProcessor
                 .SelectMany(slots => slots.OrderBy(s => s.Id).Select((slot, round) => (slot, round)))
                 .GroupBy(x => x.round, x => x.slot);
             foreach (var round in rounds)
-                total = await ProcessRoundAsync(round.ToList(), recentJobs, total, ct);
+                total = await ProcessRoundAsync(round.ToList(), total, ct);
             return total;
         }
         catch
@@ -104,7 +113,7 @@ public sealed class PrepareProcessor
             // commit, so it finds exactly the rows this transaction updated.
             var claimed = await _db.NotificationSchedules
                 .Where(s => ids.Contains(s.Id) && s.Status == "processing" && s.LockedAt == DateTimeOffset.UtcNow)
-                .Select(s => new ClaimedSlot(s.Id, s.UserId, s.Attempts))
+                .Select(s => new ClaimedSlot(s.Id, s.UserId, s.Attempts, s.NextRunAt!.Value, s.LockedAt!.Value))
                 .ToListAsync(ct);
             // Only possible if two workers started in the same microsecond. Rolls back; the next run tries again.
             if (claimed.Count != updated)
@@ -115,11 +124,26 @@ public sealed class PrepareProcessor
         }
     }
 
-    /// <summary>The active jobs of the last CutoffHours, newest first. Without the long description.</summary>
+    /// <summary>
+    /// Loads the recent jobs, unless the list of an earlier batch is still good. W1 stores its jobs before it plans
+    /// a slot, and never plans one for an earlier time. So if all these rows were due before the list was loaded,
+    /// it has the jobs they were planned for.
+    /// </summary>
+    private async Task RefreshRecentJobsAsync(List<ClaimedSlot> claimed, CancellationToken ct)
+    {
+        if (claimed.Max(s => s.NextRunAt) <= _recentJobsAt) return;
+        _recentJobs = await LoadRecentJobsAsync(ct);
+        _recentJobsAt = claimed[0].LockedAt;
+    }
+
+    /// <summary>
+    /// The active jobs of the last CutoffHours that match a role, newest first. Without the long description.
+    /// </summary>
     private Task<List<RecentJob>> LoadRecentJobsAsync(CancellationToken ct) =>
         (from job in _db.Jobs.AsNoTracking()
          join company in _db.Companies on job.CompanyId equals company.Id
          where job.IsActive && job.FirstSeenAt > DateTimeOffset.UtcNow.AddHours(-_options.CutoffHours)
+               && _db.JobRoleMatches.Any(r => r.JobId == job.Id)
          orderby job.FirstSeenAt descending, job.Id descending
          select new RecentJob(
              job.Id, job.Title, job.Location, job.WorkMode, job.FirstSeenAt, company.CompanyTypeId,
@@ -127,16 +151,19 @@ public sealed class PrepareProcessor
         .ToListAsync(ct);
 
     private async Task<PrepareBatchResult> ProcessRoundAsync(
-        List<ClaimedSlot> slots, List<RecentJob> recentJobs, PrepareBatchResult total, CancellationToken ct)
+        List<ClaimedSlot> slots, PrepareBatchResult total, CancellationToken ct)
     {
-        try
+        // A single row goes straight to the loop below, so that it is not tried twice.
+        if (slots.Count > 1)
         {
-            return await PrepareSlotsAsync(slots, recentJobs, total, ct);
-        }
-        catch (Exception ex) when (!ct.IsCancellationRequested)
-        {
-            if (slots.Count > 1)
+            try
+            {
+                return await PrepareSlotsAsync(slots, total, ct);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
                 _logger.LogWarning(ex, "Prepare: a batch of {Count} failed, trying its rows one by one", slots.Count);
+            }
         }
 
         // Nothing of the failed batch was saved. Find the bad row by trying each on its own.
@@ -144,7 +171,7 @@ public sealed class PrepareProcessor
         {
             try
             {
-                total = await PrepareSlotsAsync([slot], recentJobs, total, ct);
+                total = await PrepareSlotsAsync([slot], total, ct);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
@@ -161,7 +188,7 @@ public sealed class PrepareProcessor
     /// idle, in one transaction. The rows must belong to different users. Returns the total with them added.
     /// </summary>
     private async Task<PrepareBatchResult> PrepareSlotsAsync(
-        List<ClaimedSlot> slots, List<RecentJob> recentJobs, PrepareBatchResult total, CancellationToken ct)
+        List<ClaimedSlot> slots, PrepareBatchResult total, CancellationToken ct)
     {
         var slotIds = slots.Select(s => s.Id).ToList();
         var due = await LoadDueSlotsAsync(slotIds, ct);
@@ -171,14 +198,14 @@ public sealed class PrepareProcessor
             .ToLookup(r => r.UserId, r => r.RoleId);
         var companyTypes = (await _db.UserCompanyTypes.AsNoTracking().Where(t => userIds.Contains(t.UserId)).ToListAsync(ct))
             .ToLookup(t => t.UserId, t => t.CompanyTypeId);
-        var lastDelivered = await LoadLastDeliveredAsync(userIds, ct);
+        var delivered = await LoadDeliveredAsync(userIds, ct);
 
         var emails = new List<(EmailDelivery Email, List<RecentJob> Jobs)>();
         foreach (var slot in due)
         {
             var matches = Match(
-                slot, recentJobs, roles[slot.UserId].ToHashSet(), companyTypes[slot.UserId].ToHashSet(),
-                lastDelivered.GetValueOrDefault(slot.UserId));
+                slot, _recentJobs, roles[slot.UserId].ToHashSet(), companyTypes[slot.UserId].ToHashSet(),
+                delivered[slot.UserId].ToHashSet());
             if (matches.Count == 0) continue;
 
             var included = matches.Take(slot.MaxJobs ?? int.MaxValue).ToList();
@@ -226,25 +253,28 @@ public sealed class PrepareProcessor
         .ToListAsync(ct);
 
     /// <summary>
-    /// When the newest job already delivered to each user was first seen. Only looks at recent emails, so a
-    /// long history does not slow it down: an older email cannot contain a job of the last CutoffHours.
+    /// Which of the recent jobs each user already got. Only looks at recent emails, so a long history does not
+    /// slow it down: an email older than the oldest of these jobs cannot contain any of them.
     /// </summary>
-    private Task<Dictionary<Guid, DateTimeOffset>> LoadLastDeliveredAsync(List<Guid> userIds, CancellationToken ct) =>
-        (from email in _db.EmailDeliveries.AsNoTracking()
-         join delivered in _db.UserJobDeliveries on email.Id equals delivered.DeliveryId
-         join job in _db.Jobs on delivered.JobId equals job.Id
-         where userIds.Contains(email.UserId)
-               && email.QueuedAt > DateTimeOffset.UtcNow.AddHours(-_options.CutoffHours)
-         group job.FirstSeenAt by email.UserId into seen
-         select new { UserId = seen.Key, Last = seen.Max() })
-        .ToDictionaryAsync(x => x.UserId, x => x.Last, ct);
+    private async Task<ILookup<Guid, long>> LoadDeliveredAsync(List<Guid> userIds, CancellationToken ct)
+    {
+        if (_recentJobs.Count == 0) return Array.Empty<Guid>().ToLookup(id => id, _ => 0L);
+
+        var oldest = _recentJobs[^1].FirstSeenAt; // newest first
+        var delivered = await (
+            from email in _db.EmailDeliveries.AsNoTracking()
+            join job in _db.UserJobDeliveries on email.Id equals job.DeliveryId
+            where userIds.Contains(email.UserId) && email.QueuedAt >= oldest
+            select new { job.UserId, job.JobId })
+            .ToListAsync(ct);
+        return delivered.ToLookup(d => d.UserId, d => d.JobId);
+    }
 
     /// <summary>
-    /// The jobs for one user, newest first. Only jobs newer than the last delivered one, so no job is sent twice.
-    /// An empty filter means no filter.
+    /// The jobs for one user, newest first, without those the user already got. An empty filter means no filter.
     /// </summary>
     private static List<RecentJob> Match(
-        DueSlot slot, List<RecentJob> recentJobs, HashSet<int> roleIds, HashSet<short> companyTypeIds, DateTimeOffset lastDelivered)
+        DueSlot slot, List<RecentJob> recentJobs, HashSet<int> roleIds, HashSet<short> companyTypeIds, HashSet<long> delivered)
     {
         var workModes = slot.WorkModes ?? [];
         // "Pune, Maharashtra" is matched as "Pune", because job boards write "Pune, India".
@@ -252,8 +282,8 @@ public sealed class PrepareProcessor
         var excludedWords = NotBlank(slot.ExcludedWords ?? []);
 
         return recentJobs
-            .TakeWhile(job => job.FirstSeenAt > lastDelivered)
-            .Where(job => companyTypeIds.Contains(job.CompanyTypeId)
+            .Where(job => !delivered.Contains(job.Id)
+                && companyTypeIds.Contains(job.CompanyTypeId)
                 && job.RoleIds.Any(roleIds.Contains)
                 && (workModes.Length == 0 || workModes.Contains(job.WorkMode))
                 && (cities.Count == 0 || job.WorkMode == "remote" || ContainsAny(job.Location, cities))
@@ -268,9 +298,15 @@ public sealed class PrepareProcessor
         text is not null && words.Any(w => text.Contains(w, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>The user's day the slot was planned for, even if it runs just after midnight.</summary>
-    private static DateOnly LocalDate(DueSlot slot)
+    private DateOnly LocalDate(DueSlot slot)
     {
-        var timezone = TimeZoneInfo.FindSystemTimeZoneById(slot.Timezone);
+        if (!TimeZoneInfo.TryFindSystemTimeZoneById(slot.Timezone, out var timezone))
+        {
+            _logger.LogWarning(
+                "Prepare: user {UserId} has the unknown timezone {Timezone}, using {Fallback}",
+                slot.UserId, slot.Timezone, FallbackTimezone);
+            timezone = TimeZoneInfo.FindSystemTimeZoneById(FallbackTimezone);
+        }
         return DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(slot.NextRunAt, timezone).DateTime);
     }
 

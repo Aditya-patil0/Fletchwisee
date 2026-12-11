@@ -101,6 +101,13 @@ public class PrepareProcessorTests(PostgresFixture pg) : IAsyncLifetime
     private Task<NotificationSchedule> SlotAsync(Guid userId) =>
         _db.NotificationSchedules.AsNoTracking().SingleAsync(s => s.UserId == userId);
 
+    /// <summary>Lets the same slot be prepared a second time today.</summary>
+    private Task FreeSlotAsync() =>
+        _db.EmailDeliveries.ExecuteUpdateAsync(s => s.SetProperty(d => d.SlotType, "evening"));
+
+    /// <summary>A user whose row always fails: an empty (null) location cannot be matched.</summary>
+    private Task<User> AddBadUserAsync() => AddUserAsync(preferences: p => p.PreferredLocations = [null!]);
+
     /// <summary>Makes the user's slots due again, as W1 does for the next slot or day.</summary>
     private Task MakeDueAsync(DateTimeOffset? at = null) =>
         _db.NotificationSchedules.ExecuteUpdateAsync(set => set
@@ -183,19 +190,44 @@ public class PrepareProcessorTests(PostgresFixture pg) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Next_email_has_only_jobs_newer_than_the_last_one()
+    public async Task Next_email_has_every_recent_job_that_was_not_sent_yet()
     {
         var user = await AddUserAsync();
         var first = await AddJobAsync(hoursAgo: 3);
+        var otherRole = await AddJobAsync(hoursAgo: 4, roles: [Frontend]);
         await RunAsync();
 
-        await AddJobAsync(hoursAgo: 5); // older than the last delivered job
-        var second = await AddJobAsync(hoursAgo: 1);
-        await _db.EmailDeliveries.ExecuteUpdateAsync(s => s.SetProperty(d => d.SlotType, "evening")); // free the slot
+        var newer = await AddJobAsync(hoursAgo: 1);
+        var storedLate = await AddJobAsync(hoursAgo: 5); // first seen before the job that was already sent
+        _db.UserRoles.Add(new UserRole { UserId = user.Id, RoleId = Frontend }); // the user now follows this role too
+        await _db.SaveChangesAsync();
+        await FreeSlotAsync();
         await MakeDueAsync();
         await RunAsync();
 
-        Assert.Equal([first, second], await SentJobsAsync(user.Id));
+        Assert.Equal([first, newer, otherRole, storedLate], await SentJobsAsync(user.Id));
+    }
+
+    [Fact]
+    public async Task One_job_list_serves_a_run_until_a_later_slot_is_due()
+    {
+        var processor = Processor(_db);
+        await AddUserAsync();
+        var first = await AddJobAsync(hoursAgo: 2);
+        await processor.ProcessBatchAsync(default);
+
+        // Was due before the list was loaded, so the list is used again and does not have the new job.
+        var second = await AddJobAsync(hoursAgo: 1);
+        var sameRun = await AddUserAsync();
+        await processor.ProcessBatchAsync(default);
+        Assert.Equal([first], await SentJobsAsync(sameRun.Id));
+
+        // Became due later, as when W1 plans a slot during the run, so the jobs are loaded again.
+        var plannedLater = await AddUserAsync();
+        await _db.NotificationSchedules.Where(s => s.UserId == plannedLater.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.NextRunAt, DateTimeOffset.UtcNow));
+        await processor.ProcessBatchAsync(default);
+        Assert.Equal([second, first], await SentJobsAsync(plannedLater.Id));
     }
 
     [Fact]
@@ -239,6 +271,20 @@ public class PrepareProcessorTests(PostgresFixture pg) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task An_unknown_timezone_counts_as_india()
+    {
+        var user = await AddUserAsync(user: u => u.Timezone = "Nowhere/City");
+        await AddJobAsync();
+        var lateYesterdayUtc = new DateTimeOffset(Now.UtcDateTime.Date.AddDays(-1).AddHours(20), TimeSpan.Zero);
+        await MakeDueAsync(lateYesterdayUtc);
+
+        Assert.Equal(new PrepareBatchResult(1, 1, 0, 0, 0, 0), await RunAsync());
+
+        // 20:00 UTC yesterday is 01:30 today in India.
+        Assert.Equal(DateOnly.FromDateTime(Now.UtcDateTime), (await _db.EmailDeliveries.SingleAsync(d => d.UserId == user.Id)).LocalDate);
+    }
+
+    [Fact]
     public async Task Users_who_should_not_get_email_are_skipped()
     {
         await AddUserAsync(user: u => u.IsActive = false);
@@ -255,7 +301,7 @@ public class PrepareProcessorTests(PostgresFixture pg) : IAsyncLifetime
     [Fact]
     public async Task One_bad_row_is_retried_without_stopping_the_others()
     {
-        var bad = await AddUserAsync(user: u => u.Timezone = "Nowhere/City"); // makes the whole batch fail
+        var bad = await AddBadUserAsync(); // makes the whole batch fail
         var good = await AddUserAsync();
         var job = await AddJobAsync();
 
@@ -265,14 +311,14 @@ public class PrepareProcessorTests(PostgresFixture pg) : IAsyncLifetime
         Assert.Empty(await SentJobsAsync(bad.Id));
         var slot = await SlotAsync(bad.Id);
         Assert.Equal(("pending", 1), (slot.Status, slot.Attempts));
-        Assert.Contains("Nowhere/City", slot.LastError);
+        Assert.NotNull(slot.LastError);
         Assert.InRange(slot.NextRunAt!.Value, DateTimeOffset.UtcNow.AddSeconds(30), DateTimeOffset.UtcNow.AddSeconds(90));
     }
 
     [Fact]
     public async Task Last_attempt_marks_the_row_failed()
     {
-        var bad = await AddUserAsync(user: u => u.Timezone = "Nowhere/City");
+        var bad = await AddBadUserAsync();
         await AddJobAsync();
         await _db.NotificationSchedules.ExecuteUpdateAsync(s => s.SetProperty(x => x.Attempts, (short)2));
 

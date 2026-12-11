@@ -38,7 +38,7 @@ public class PrepareWorker : BackgroundService
         {
             do
             {
-                while (await RunOnceAsync(stoppingToken)) { }
+                await RunOnceAsync(stoppingToken);
             }
             while (await timer.WaitForNextTickAsync(stoppingToken));
         }
@@ -48,21 +48,24 @@ public class PrepareWorker : BackgroundService
         }
     }
 
-    /// <summary>Runs one batch. Returns true if it found work, so there may be more.</summary>
-    private async Task<bool> RunOnceAsync(CancellationToken ct)
+    /// <summary>Runs batch after batch until no row is due. They share one processor, and so its list of jobs.</summary>
+    private async Task RunOnceAsync(CancellationToken ct)
     {
-        var started = System.Diagnostics.Stopwatch.GetTimestamp();
         try
         {
             using var scope = _scopeFactory.CreateScope();
-            var r = await scope.ServiceProvider.GetRequiredService<PrepareProcessor>().ProcessBatchAsync(ct);
-            if (r.Claimed > 0)
+            var processor = scope.ServiceProvider.GetRequiredService<PrepareProcessor>();
+            while (true)
+            {
+                var started = System.Diagnostics.Stopwatch.GetTimestamp();
+                var r = await processor.ProcessBatchAsync(ct);
+                if (r.Claimed == 0) return;
                 _logger.LogInformation(
-                    "Prepare run: {Claimed} claimed, {Prepared} prepared, {NoJobs} skipped: no jobs, {Inactive} inactive, "
+                    "Prepare batch: {Claimed} claimed, {Prepared} prepared, {NoJobs} skipped: no jobs, {Inactive} inactive, "
                     + "{Duplicates} already prepared, {Errors} errors in {Ms:F0} ms",
                     r.Claimed, r.Prepared, r.NoJobs, r.Inactive, r.Duplicates, r.Errors,
                     System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
-            return r.Claimed > 0;
+            }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -71,7 +74,6 @@ public class PrepareWorker : BackgroundService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Prepare run failed; will try again at the next interval");
-            return false;
         }
     }
 }
