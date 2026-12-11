@@ -2,7 +2,7 @@
 
 ASP.NET Core (.NET 8) `BackgroundService`s in `backend/src/JobAlert.Workers/`, using EF Core with Npgsql for all database work. They are registered only when `Workers:Enabled` is true.
 
-**Implementation status:** W0 has migrations and statements A to C. D to F are planned. W1, W2 and W3 are documented stubs; the full behaviour is also written as XML comments on each class.
+**Implementation status:** W0 has migrations and statements A to C. D to F are planned. W3 is done. W1 and W2 are documented stubs; their full behaviour is also written as XML comments on each class.
 
 ## Architecture
 

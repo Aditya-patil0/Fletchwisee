@@ -2,7 +2,7 @@
 
 Users sign in with Google, save their job preferences, and receive emails of fresh job openings at the times they choose. Jobs come from the public Greenhouse Job Board API for a company list that admins maintain from a UI.
 
-Work in progress. In place: the database schema (17 tables, 5 migrations), startup recovery statements A to C, email sending (W3), and the first UI screens: sign-in, and onboarding for personal details, job preferences, skills and companies, and plan choice (Free only). The UI is **not connected to the API**: login is a mock, and answers are saved only in the browser. Not implemented yet: the fetch and prepare workers, real auth, and the other UI screens. See [docs/frontend.md](docs/frontend.md) for what is built and what is mocked. The full design is in the High-Level Design document (`Job-Alert-App-HLD.pdf`, draft v1).
+Work in progress. In place: the database schema (17 tables, 5 migrations), startup recovery statements A to C, email sending (W3), and the first UI screens: sign-in and all six onboarding steps (Free plan only). The UI is **not connected to the API**: login is a mock, and answers are saved only in the browser. Not implemented yet: the fetch and prepare workers, real auth, and the user and admin dashboards. See [docs/frontend.md](docs/frontend.md) for what is built and what is mocked. The full design is in the High-Level Design document (`Job-Alert-App-HLD.pdf`, draft v1).
 
 ## Tech stack
 
@@ -81,7 +81,7 @@ W0 startup recovery runs once, first: migrations, then repairs stuck rows in bot
 The detailed steps of each worker are in the XML comments on its class. Settings are in the `Fetch`, `Prepare`, `Send` and `Recovery` sections of `appsettings.json`.
 
 Status flow of `notification_schedule`: `idle -> pending -> processing -> idle` (back to `pending` on error, `failed` after 3 attempts).
-Status flow of `email_deliveries`: `ready -> sending -> sent -> bounced | complained` (`sending -> ready` on retry, `sending -> failed` after 3 attempts).
+Status flow of `email_deliveries`: `ready -> sending -> sent -> bounced | complained` (`sending -> ready` on retry, `sending -> failed` after 5 attempts).
 
 ## Startup recovery
 

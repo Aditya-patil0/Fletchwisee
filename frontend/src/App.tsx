@@ -11,6 +11,9 @@ import {
 import { LeftPanelRings, RightCanvasRings } from './components/BackgroundRings';
 import { LegalModal, type LegalModalType } from './components/LegalModal';
 import { AuthFlowCard, type AuthenticatedPayload } from './components/AuthFlowCard';
+import { AlertsStep, type AlertsPreferencesData } from './components/AlertsStep';
+import { AllSetStep } from './components/AllSetStep';
+import { CelebrationCanvas } from './components/CelebrationCanvas';
 import { ChoosePlanStep, type PlanId } from './components/ChoosePlanStep';
 import { JobPreferencesStep, type JobPreferencesData } from './components/JobPreferencesStep';
 import { OnboardingSidebar } from './components/OnboardingSidebar';
@@ -75,15 +78,17 @@ const DEFAULT_SKILLS_COMPANIES: SkillsCompaniesData = {
   resume: null,
 };
 
-// Index of the last onboarding step that is built. Raise it as steps are added.
-const LAST_BUILT_STEP = 3;
+// Index of the final onboarding step, "All set".
+const LAST_STEP = 5;
 
-// Heading id of each built step, used to label it for screen readers.
+// Heading id of each step, used to label it for screen readers.
 const STEP_HEADING_IDS = [
   'personal-details-heading',
   'job-preferences-heading',
   'skills-companies-heading',
   'choose-plan-heading',
+  'alerts-heading',
+  'all-set-heading',
 ];
 
 export default function App() {
@@ -138,7 +143,7 @@ export default function App() {
   };
 
   const goToStep = (next: number) => {
-    if (next < 0 || next > LAST_BUILT_STEP) return;
+    if (next < 0 || next > LAST_STEP) return;
     setStepDirection(next > onboardingStep ? 1 : -1);
     setOnboardingStep(next);
   };
@@ -177,13 +182,25 @@ export default function App() {
     goToStep(3);
   };
 
-  // Alerts arrive in the next PR; until then save the plan and confirm.
   const handlePlanSelect = (plan: PlanId) => {
     setSelectedPlan(plan);
-    const saved = saveOnboarding(profile.email, { selectedPlan: plan });
+    if (!saveOnboarding(profile.email, { selectedPlan: plan })) {
+      showNotification('Could not save your plan in this browser.');
+    }
     setMaxCompletedStep((prev) => Math.max(prev, 3));
-    showNotification(saved ? 'Plan saved.' : 'Could not save your plan in this browser.');
+    goToStep(4);
   };
+
+  const handleAlertsComplete = (alerts: AlertsPreferencesData) => {
+    if (!saveOnboarding(profile.email, { alerts })) {
+      showNotification('Could not save your alerts in this browser.');
+    }
+    setMaxCompletedStep(LAST_STEP);
+    goToStep(LAST_STEP);
+  };
+
+  // The dashboard arrives in the next PR.
+  const handleOpenDashboard = () => showNotification('Your dashboard is coming soon.');
 
   const handleSwitchAccount = () => {
     setProfile(EMPTY_PROFILE);
@@ -193,6 +210,7 @@ export default function App() {
     setStage('auth');
   };
 
+  const isCelebrating = stage === 'onboarding' && onboardingStep === LAST_STEP;
   const firstName = profile.fullName.trim().split(/\s+/)[0] || '';
 
   return (
@@ -301,7 +319,7 @@ export default function App() {
                 <OnboardingSidebar
                   activeStepIndex={onboardingStep}
                   maxCompletedIndex={maxCompletedStep}
-                  maxImplementedIndex={LAST_BUILT_STEP}
+                  maxImplementedIndex={LAST_STEP}
                   firstName={firstName}
                   onSelectStep={goToStep}
                   onSignOut={handleSwitchAccount}
@@ -314,6 +332,7 @@ export default function App() {
         {/* Right Animated Canvas */}
         <main className="relative flex flex-1 flex-col items-center justify-center overflow-hidden fletchwise-right-bg px-4 py-8 sm:px-8 sm:py-10 lg:px-12">
           <RightCanvasRings />
+          <CelebrationCanvas active={isCelebrating} />
 
           <div className="relative z-30 flex w-full justify-center">
             {stage === 'auth' ? (
@@ -369,6 +388,26 @@ export default function App() {
                     selectedPlan={selectedPlan}
                     onSelectPlan={handlePlanSelect}
                     onBack={() => goToStep(2)}
+                  />
+                )}
+                {onboardingStep === 4 && (
+                  <AlertsStep
+                    userEmail={profile.email}
+                    onBack={() => goToStep(3)}
+                    onFinish={handleAlertsComplete}
+                  />
+                )}
+                {onboardingStep === 5 && (
+                  <AllSetStep
+                    firstName={firstName}
+                    primaryRole={jobPreferences.primaryRole}
+                    workModes={jobPreferences.workModes}
+                    preferredLocations={jobPreferences.preferredLocations}
+                    currentCity={profile.city}
+                    plan={selectedPlan ?? 'free'}
+                    alertSlots={['morning']}
+                    celebrating={isCelebrating}
+                    onOpenDashboard={handleOpenDashboard}
                   />
                 )}
               </motion.section>
