@@ -22,10 +22,11 @@ The React app in `frontend/`: what is built, how it is organised, and what is st
 | Onboarding 2: job preferences | `JobPreferencesStep` | Built, saved in the browser only |
 | Onboarding 3: skills and companies | `SkillsCompaniesStep` | Built, saved in the browser only. The resume file is not kept |
 | Onboarding 4: choose plan | `ChoosePlanStep` | Built, saved in the browser only. Only Free can be chosen |
-| Onboarding 5 and 6: alerts, all set | none yet | Planned, one PR per screen |
+| Onboarding 5: alerts | `AlertsStep` | Built, saved in the browser only. Free plan options only |
+| Onboarding 6: all set | `AllSetStep`, `CelebrationCanvas` | Built. The dashboard button only shows a message |
 | User dashboard, admin dashboard | none yet | Planned, one PR per screen |
 
-There is no router yet. `App.tsx` switches between screens with its `stage` state: `auth`, then `onboarding`. Within onboarding, `onboardingStep` is the current step. The sidebar lists all six, and a step opens once the one before it is complete. `LAST_BUILT_STEP` in `App.tsx` blocks steps that are not built yet; raise it when adding one. Completing the last built step saves the answers and shows a confirmation message.
+There is no router yet. `App.tsx` switches between screens with its `stage` state: `auth`, then `onboarding`. Within onboarding, `onboardingStep` is the current step. The sidebar lists all six, and a step opens once the one before it is complete. Each step saves its answers when it is completed.
 
 ## Layout
 
@@ -49,6 +50,9 @@ frontend/
       JobPreferencesStep.tsx   onboarding step 2
       SkillsCompaniesStep.tsx  onboarding step 3
       ChoosePlanStep.tsx     onboarding step 4
+      AlertsStep.tsx         onboarding step 5
+      AllSetStep.tsx         onboarding step 6
+      CelebrationCanvas.tsx  confetti behind step 6
       RoleSelect.tsx         searchable role list
       CityCombobox.tsx       city search, one city
       MultiCityCombobox.tsx  city search, several cities
@@ -141,6 +145,21 @@ Prices and limits are fixed text in the component. They match the `plans` table 
 
 **WhatsApp and SMS.** The Pro card lists them, but the backend sends email only. Build them, or change the text, before selling Pro.
 
+## Alerts step
+
+| | Free plan | Coming soon |
+|---|---|---|
+| Channel | Email | WhatsApp, SMS |
+| Time | Morning, 7:30 AM | Afternoon 1:30 PM, Evening 6:30 PM |
+
+Only the Free plan can be chosen, so there is nothing to change on this screen yet. Finishing it saves `{ channels: ['email'], slots: ['morning'] }`.
+
+**For the API.** The slots match `notification_schedule.slot_type`. The times are fixed here, while `local_time` lets each user pick their own. There is no column for the channel.
+
+## All set step
+
+Shows the chosen role, work mode, locations and plan, and the time of the first alert. No alert is really scheduled until onboarding is connected to the API.
+
 ## Mocked parts: replace before any deployment
 
 Nothing in the UI calls the API yet.
@@ -166,4 +185,6 @@ Run `npm test` in `frontend/`. CI runs lint, tests and the build on every pull r
 | `src/components/JobPreferencesStep.test.tsx` | Required fields, when a city is needed, clearing cities for Remote, choosing two different roles, the two-city limit |
 | `src/components/SkillsCompaniesStep.test.tsx` | Required fields, adding skills, the skill limit, exact years, resume checks |
 | `src/components/ChoosePlanStep.test.tsx` | Choosing Free, paid plans cannot be chosen, the saved choice, going back |
+| `src/components/AlertsStep.test.tsx` | What Free includes, what is coming soon, finishing |
+| `src/components/AllSetStep.test.tsx` | Summary of the choices, opening the dashboard |
 | `src/main.test.tsx` | The app mounts into the real `index.html`; page title and language |

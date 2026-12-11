@@ -1,3 +1,4 @@
+import type { AlertsPreferencesData } from '../components/AlertsStep';
 import type { PlanId } from '../components/ChoosePlanStep';
 import type { JobPreferencesData } from '../components/JobPreferencesStep';
 import type { UserProfileData } from '../components/PersonalDetailsCard';
@@ -13,6 +14,7 @@ export interface OnboardingRecord {
   preferences?: JobPreferencesData;
   skillsCompanies?: SkillsCompaniesData;
   selectedPlan?: PlanId;
+  alerts?: AlertsPreferencesData;
 }
 
 const ONBOARDING_KEY = 'fletchwise_onboarding_v4';

@@ -98,15 +98,23 @@ describe('App', () => {
     expect(await screen.findByRole('heading', { name: 'Pick how fast you want jobs, Asha' })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Continue free' }))
-    expect(await screen.findByText('Plan saved.')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Where should we reach you?' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Finish setup' }))
+    expect(await screen.findByRole('heading', { name: /you're all set, asha!/i })).toBeInTheDocument()
     expect(loadOnboarding('user@example.com')).toMatchObject({
       profile: { fullName: 'Asha Rao' },
       preferences: { preferredLocations: ['Pune'] },
       skillsCompanies: { experience: '1–3 yrs' },
       selectedPlan: 'free',
+      alerts: { channels: ['email'], slots: ['morning'] },
     })
 
-    fireEvent.click(screen.getByRole('button', { name: 'Back to previous step' }))
+    // Every finished step can be reopened from the sidebar.
+    fireEvent.click(screen.getAllByRole('button', { name: 'Alerts' })[0])
+    await screen.findByRole('heading', { name: 'Where should we reach you?' })
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Back to previous step' }))
     await screen.findByRole('heading', { name: /tell us what you're great at/i })
     fireEvent.click(screen.getByRole('button', { name: 'Back' }))
     await screen.findByRole('heading', { name: 'What roles are you looking for?' })

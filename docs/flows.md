@@ -2,7 +2,7 @@
 
 How data moves through the system, from a user signing in to an email arriving. Diagrams are Mermaid (rendered by GitHub and the VS Code Markdown preview). Behaviour details and SQL are in [workers.md](workers.md); tables are in [schema.md](schema.md).
 
-Legend: **planned** means designed but not coded yet. Only the schema, migrations, `/health` and recovery statements A to C exist today.
+Legend: **planned** means designed but not coded yet. The schema, migrations, `/health`, recovery statements A to C and email sending (W3) exist today.
 
 ## 1. System overview
 
@@ -75,7 +75,7 @@ flowchart TD
     W3 -->|render by plan_code| Mail[Email provider]
     Mail -->|accepted| Sent[status sent]
     W3 -->|transient error| Retry[status ready,<br/>later next_attempt_at]
-    W3 -->|permanent error or 3 attempts| Fail[status failed,<br/>jobs released]
+    W3 -->|permanent error or 5 attempts| Fail[status failed,<br/>jobs released]
 ```
 
 ## 4. W1 Fetch worker flow
@@ -184,7 +184,7 @@ stateDiagram-v2
     ready --> sending: W3 claims
     sending --> sent: provider accepted
     sending --> ready: transient error, retry later
-    sending --> failed: permanent error or 3 attempts
+    sending --> failed: permanent error or 5 attempts
     ready --> failed: recovery E, older than 3 h
     sending --> ready: recovery D, stuck with attempts left
     sending --> failed: recovery D, stuck with attempts used
@@ -237,7 +237,7 @@ Recovery A to C are implemented. D to F are planned.
 
 ### Sign-in and onboarding
 
-This is the target flow. Today only the sign-in, personal details, job preferences, skills and companies, and plan screens exist. They use a mock login and browser storage instead of these API calls, and do not collect a date of birth; see [frontend.md](frontend.md#mocked-parts-replace-before-any-deployment).
+This is the target flow. Today the sign-in and onboarding screens exist, but are not connected. They use a mock login and browser storage instead of these API calls, and do not collect a date of birth; see [frontend.md](frontend.md#mocked-parts-replace-before-any-deployment).
 
 ```mermaid
 sequenceDiagram
