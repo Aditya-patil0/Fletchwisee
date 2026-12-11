@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import {
   getUserStatus,
   hasFailedEmail,
-  MAX_ALERT_TIMES,
+  PLANS,
   type AdminEmail,
   type AdminPlan,
   type AdminUser,
@@ -63,7 +63,8 @@ function matchesFilter(user: AdminUser, filter: UserFilter): boolean {
 
 /** Alert times in use: a lower plan keeps the first ones the user chose. */
 function getAlertTimes(user: AdminUser): string {
-  return user.alertTimes.slice(0, MAX_ALERT_TIMES[user.plan]).join(', ') || 'None';
+  const limit = PLANS.find((plan) => plan.code === user.plan)?.maxAlertTimes;
+  return user.alertTimes.slice(0, limit).join(', ') || 'None';
 }
 
 function formatEmail({ daysAgo, slot, jobCount }: AdminEmail): string {
