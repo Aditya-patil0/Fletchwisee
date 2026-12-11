@@ -22,8 +22,15 @@ export function SetPasswordCard({ onSignedIn, onGiveUp }: SetPasswordCardProps) 
   const [token] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get('token') ?? '');
   const [link, setLink] = useState<PasswordLink | null>(null);
   const [error, setError] = useState<string | null>(
-    token ? null : 'This link is not complete. Please ask for a new one.'
+    token
+      ? null
+      : 'Please open the link from the email again, or ask for a new one if it does not work.'
   );
+
+  // The token works like a password, so it must not stay in the address or the browser's history.
+  useEffect(() => {
+    window.history.replaceState(window.history.state, '', window.location.pathname);
+  }, []);
 
   useEffect(() => {
     if (!token) return;
@@ -63,7 +70,7 @@ export function SetPasswordCard({ onSignedIn, onGiveUp }: SetPasswordCardProps) 
     >
       <NewPasswordForm
         askFullName={link.isNewAccount}
-        askUsername={link.isNewAccount}
+        askUsername={!link.username}
         submitLabel={link.isNewAccount ? 'Create account' : 'Save password'}
         onSubmit={async ({ password, username, fullName }) =>
           onSignedIn(await setPasswordWithLink({ token, password, username, fullName }))

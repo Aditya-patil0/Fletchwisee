@@ -66,13 +66,15 @@ dotnet ef migrations has-pending-model-changes --project src/JobAlert.Infrastruc
 |---------|--------|
 | `ConnectionStrings:Default` | `ConnectionStrings__Default` |
 | `App:PublicUrl` | `App__PublicUrl`. The address users open. Links in emails start with it; without it none are sent |
+| `Proxy:TrustedNetworks` | `Proxy__TrustedNetworks`, comma-separated networks such as `172.16.0.0/12`. Only proxies there may name the client's address. Empty means only this computer. docker-compose sets the private networks, because nginx connects from one |
+| `Proxy:Hops` | `Proxy__Hops`, 1. The number of proxies in front of the API. With a load balancer before nginx: 2, and add its network |
 | `Google:ClientId` | `Google__ClientId`. Until it is real, sign-in returns 503. Docker also builds it into the frontend, so rebuild after changing it |
 | `Jwt:Key` | `Jwt__Key`. Secret, at least 32 characters. The app does not start with a short key or the dummy one. Changing it signs everyone out |
 | `Jwt:LifetimeDays` | `appsettings.json`, 7. How long a session lasts |
 | `Admin:Emails` | `Admin__Emails`, comma-separated. These users become admin when they sign in |
 | `Email` (Brevo SMTP: host, port, security, `FromAddress`, `FromName`, `MessageIdDomain`) | `appsettings.json`. Secrets `Email__Smtp__Username`, `Email__Smtp__Password` |
 | `Workers:Enabled` | `Workers__Enabled`. Workers, recovery and automatic migrations run only when true |
-| `Fetch`, `Prepare`, `Send`, `Recovery` | `appsettings.json`. Details in [workers.md](workers.md) |
+| `Fetch`, `Greenhouse`, `Prepare`, `Send`, `Recovery` | `appsettings.json`. Details in [workers.md](workers.md) |
 
 `.env` is gitignored; `.env.example` lists every variable with dummy values. With workers disabled (API only), neither migrations nor recovery run.
 
@@ -89,10 +91,12 @@ With Google, with a password, or both for the same account. Code is in `JobAlert
 - **Password sign-up.** `POST /api/auth/password/link` emails a link. The account is created only when the link is used to choose a password, so there are no accounts with an unverified email. A forgotten password uses the same link.
 - **The link** is a signed token, so nothing is stored. It lasts one hour and works once: it contains a fingerprint of the account, which changes with the password.
 - **Password rules.** At least 8 characters, with lower case, upper case, a number and a symbol. They are in `PasswordRules.cs` and again in the frontend's `lib/password.ts`; change both together.
-- **Guessing.** 10 password checks per account in 15 minutes, 30 requests per client address in a minute. Links: 3 per email address and 10 per client address in an hour. The counts are in memory, so they are per instance and reset on restart.
+- **First password of a Google user.** A session alone is not enough, because it may be stolen. It works within 10 minutes of signing in with Google (`PasswordService.RecentSignIn`); after that the user needs the emailed link.
+- **Notice.** Setting or changing the password of an existing account sends an email to its owner, after the response. If that email fails, it is only logged.
+- **Guessing.** 10 wrong passwords per account and client address in 15 minutes, so a guesser locks out only themselves. On top, 100 per account from all addresses together. Correct sign-ins are not counted. Also 30 requests per client address in a minute. Links: 3 per email address and 10 per client address in an hour. The counts are in memory, so they are per instance and reset on restart.
 - **No hints.** A wrong password and an unknown user get the same answer, and asking for a link never tells whether the account exists.
 - **First admin.** Put the email in `Admin__Emails` and sign in. Removing it from the list later does not remove the role.
-- **Client address.** Rate limits use the last entry of `X-Forwarded-For`, which nginx sets. This is safe only while nginx is the only way to reach the backend.
+- **Client address.** nginx adds the address it sees to the end of `X-Forwarded-For`. The API uses that entry, and only when the request comes from a network in `Proxy:TrustedNetworks`; anything the client wrote itself is ignored. If these settings do not fit the deployment, either all users share one limit or clients can make up addresses, so check them when the setup changes. IPv6 addresses count per /64 network.
 - **Email quota.** Links count towards Brevo's daily limit, but the send worker does not count them in `Send:DailyLimit`.
 - **Without email settings,** local development writes the link to the API's log; elsewhere asking for a link returns 503.
 - **Not built yet:** rate limits for the other endpoints.
@@ -103,7 +107,7 @@ To get a client id: Google Cloud console, APIs & Services, Credentials, Create O
 
 | Name | Project | Purpose |
 |------|---------|---------|
-| `IJobSource` | Core | `GetJobsAsync(company)`. Greenhouse implementation in Infrastructure; faked in tests |
+| `IJobSource` | Core | **Done.** `GetJobsAsync(company)` returns the jobs or a failure kind. `GreenhouseJobSource` (typed `HttpClient`) in Infrastructure/Jobs; faked in tests |
 | `IEmailTemplateRenderer` | Core | **Done.** Renders html and text bodies by plan. Implementation `EmailTemplateRenderer` in Workers/Send, templates embedded from `Send/Templates/*.html` |
 | `IEmailSender` | Core | **Done.** `SmtpEmailSender` (MailKit, Brevo SMTP relay) in Infrastructure/Email; a fake in tests. Returns Accepted, Transient or Permanent |
 
@@ -118,7 +122,7 @@ To get a client id: Google Cloud console, APIs & Services, Credentials, Create O
 | `POST /api/auth/password/link` | Done. Body `{ "email" }`. Emails the link. Always 202, or 503 if email does not work |
 | `POST /api/auth/password/link/info` | Done. Body `{ "token" }`. The email and whether the account is new. 400 if the link is invalid, expired or used |
 | `POST /api/auth/password` | Done. Body `{ "token", "password", "username", "fullName" }`. Sets the password, creates the account if it is new, and signs in. 409 username taken |
-| `PUT /api/me/password` | Done. Body `{ "newPassword", "currentPassword", "username" }`. First password of a Google user, or a change. Ends the user's other sessions |
+| `PUT /api/me/password` | Done. Body `{ "newPassword", "currentPassword", "username" }`. Changes the password, or sets the first one just after a Google sign-in. Ends the user's other sessions and emails the owner. 400 wrong current password, 403 first password without a recent Google sign-in |
 | `GET /api/me` | Done. One query: id, email, name, photo, plan, role, `onboardingCompleted`, `username` and `hasPassword`. 401 without a session |
 | `GET /api/admin/settings` | Done, admins only. The running app settings, with secrets masked. Connection string, `Jwt` and environment variables are left out. Read-only; editing comes later |
 | Preferences, other admin endpoints, bounce and unsubscribe webhooks | Not started |

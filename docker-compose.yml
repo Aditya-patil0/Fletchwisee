@@ -19,6 +19,9 @@ services:
       - Jwt__Key=${Jwt__Key}
       - Admin__Emails=${Admin__Emails:-}
       - App__PublicUrl=${App__PublicUrl:-}
+      # nginx reaches the backend from a private Docker network. Only these may set X-Forwarded-For.
+      - Proxy__TrustedNetworks=${Proxy__TrustedNetworks:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
+      - Proxy__Hops=${Proxy__Hops:-1}
       - Email__Smtp__Username=${Email__Smtp__Username}
       - Email__Smtp__Password=${Email__Smtp__Password}
       - Email__FromAddress=${Email__FromAddress}

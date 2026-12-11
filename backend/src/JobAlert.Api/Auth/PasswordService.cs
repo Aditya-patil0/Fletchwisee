@@ -7,37 +7,50 @@ using Npgsql;
 
 namespace JobAlert.Api.Auth;
 
-public enum PasswordStatus { Success, InvalidLink, Disabled, NeedsUsername, UsernameTaken, WrongPassword, TooManyAttempts }
+public enum PasswordStatus { Success, InvalidLink, Disabled, NeedsUsername, UsernameTaken, WrongPassword, TooManyAttempts, NeedsRecentSignIn }
 
-public record PasswordResult(PasswordStatus Status, Guid UserId = default);
+/// <param name="ChangedFor">The email of an existing user whose password was set or changed, to let them know.</param>
+public record PasswordResult(PasswordStatus Status, Guid UserId = default, string? ChangedFor = null);
+
+/// <summary>
+/// A hash that no password matches. Checked when there is no such user, so the answer takes as long as for a real
+/// one. Program.cs creates it at startup, so that the first such request is not slower than the others.
+/// </summary>
+public class DummyPassword(IPasswordHasher<User> hasher)
+{
+    public string Hash { get; } = hasher.HashPassword(new User(), Guid.NewGuid().ToString());
+}
 
 /// <summary>Signing in with an email or username and a password, and choosing that password.</summary>
 public class PasswordService(
     AppDbContext db,
     IPasswordHasher<User> hasher,
     AttemptLimiter limiter,
+    DummyPassword dummy,
     PasswordLinks links,
     IOptions<AdminOptions> admin,
     ILogger<PasswordService> logger)
 {
-    // Checked when there is no such user, so the answer takes as long as for a real one.
-    private static string? _dummyHash;
+    /// <summary>How long after a Google sign-in a first password can be set without the emailed link.</summary>
+    public static readonly TimeSpan RecentSignIn = TimeSpan.FromMinutes(10);
 
     /// <param name="login">Email or username.</param>
-    public async Task<PasswordResult> SignInAsync(string login, string password, CancellationToken ct)
+    /// <param name="client">The address of the client, see <see cref="ClientAddress"/>.</param>
+    public async Task<PasswordResult> SignInAsync(string login, string password, string client, CancellationToken ct)
     {
         login = login.Trim().ToLowerInvariant();
         var user = await db.Users.SingleOrDefaultAsync(u => u.Email == login || u.Username == login, ct);
         // By user, so switching between the email and the username gives no extra guesses.
-        if (!limiter.AllowPasswordCheck(user?.Id.ToString() ?? login)) return new(PasswordStatus.TooManyAttempts);
+        var account = user?.Id.ToString() ?? login;
+        if (!limiter.MayTryPassword(account, client)) return new(PasswordStatus.TooManyAttempts);
 
-        if (user?.PasswordHash is null)
+        var isCorrect = hasher.VerifyHashedPassword(user ?? new User(), user?.PasswordHash ?? dummy.Hash, password)
+            != PasswordVerificationResult.Failed;
+        if (user?.PasswordHash is null || !isCorrect)
         {
-            _dummyHash ??= hasher.HashPassword(new User(), Guid.NewGuid().ToString());
-            hasher.VerifyHashedPassword(new User(), _dummyHash, password);
+            limiter.CountWrongPassword(account, client);
             return new(PasswordStatus.WrongPassword);
         }
-        if (!IsCorrect(user, password)) return new(PasswordStatus.WrongPassword);
         // Only said after the right password, so others cannot find out who is disabled.
         if (!user.IsActive) return new(PasswordStatus.Disabled);
 
@@ -74,6 +87,7 @@ public class PasswordService(
         if (await ReadLinkAsync(token, ct) is not { } link) return new(PasswordStatus.InvalidLink);
 
         var user = link.User;
+        var isNew = user is null;
         if (user is null)
         {
             if (username is null) return new(PasswordStatus.NeedsUsername);
@@ -89,30 +103,41 @@ public class PasswordService(
         user.Username ??= username;
         SetPassword(user, password);
         RecordSignIn(user);
-        return await SaveAsync(user, ct);
+        return await SaveAsync(user, notify: !isNew, ct);
     }
 
     /// <summary>
-    /// Sets or changes the password of a signed-in user. Someone who signed up with Google has none yet;
-    /// everyone else must give the current one.
+    /// Sets or changes the password of a signed-in user, who must give the current one. Someone who signed up with
+    /// Google has none yet. A session alone is not enough for them, because it may be stolen and a password would
+    /// outlive it: they must have just signed in with Google. Later they can use the emailed link.
     /// </summary>
+    /// <param name="sessionStart">Without a password, sessions are only started by Google sign-in.</param>
+    /// <param name="client">The address of the client, see <see cref="ClientAddress"/>.</param>
     public async Task<PasswordResult> ChangeAsync(
-        Guid userId, string? currentPassword, string newPassword, string? username, CancellationToken ct)
+        Guid userId, DateTimeOffset sessionStart, string? currentPassword, string newPassword, string? username,
+        string client, CancellationToken ct)
     {
         var user = await db.Users.SingleAsync(u => u.Id == userId, ct);
-        if (user.PasswordHash is not null)
+        if (user.PasswordHash is null)
         {
-            if (!limiter.AllowPasswordCheck(user.Id.ToString())) return new(PasswordStatus.TooManyAttempts);
-            if (currentPassword is null || !IsCorrect(user, currentPassword)) return new(PasswordStatus.WrongPassword);
+            if (DateTimeOffset.UtcNow - sessionStart > RecentSignIn) return new(PasswordStatus.NeedsRecentSignIn);
+        }
+        else
+        {
+            var account = user.Id.ToString();
+            if (!limiter.MayTryPassword(account, client)) return new(PasswordStatus.TooManyAttempts);
+            if (currentPassword is null
+                || hasher.VerifyHashedPassword(user, user.PasswordHash, currentPassword) == PasswordVerificationResult.Failed)
+            {
+                limiter.CountWrongPassword(account, client);
+                return new(PasswordStatus.WrongPassword);
+            }
         }
 
         user.Username ??= username;
         SetPassword(user, newPassword);
-        return await SaveAsync(user, ct);
+        return await SaveAsync(user, notify: true, ct);
     }
-
-    private bool IsCorrect(User user, string password) =>
-        hasher.VerifyHashedPassword(user, user.PasswordHash!, password) != PasswordVerificationResult.Failed;
 
     private void SetPassword(User user, string password)
     {
@@ -129,12 +154,12 @@ public class PasswordService(
         admin.Value.GrantRole(user, logger);
     }
 
-    private async Task<PasswordResult> SaveAsync(User user, CancellationToken ct)
+    private async Task<PasswordResult> SaveAsync(User user, bool notify, CancellationToken ct)
     {
         try
         {
             await db.SaveChangesAsync(ct);
-            return new(PasswordStatus.Success, user.Id);
+            return new(PasswordStatus.Success, user.Id, notify ? user.Email : null);
         }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } unique)
         {

@@ -136,7 +136,8 @@ A user signs in with Google, or with an email or username and a password. One ac
 
 **With a password.** "Create an account" and "Forgot password?" both ask for the email address, and the API emails a link to `/set-password`. There the user chooses the password, and for a new account also the name and username.
 
-- **First time with Google.** A user without a password is offered one after signing in. "Not now" is remembered in this browser. It can be set or changed later from the dashboard's profile tab.
+- **First time with Google.** A user without a password is offered one after signing in. "Not now" is remembered in this browser. Later, the dashboard's profile tab emails a link to set one. A user who has a password changes it there with the current one.
+- **The link's token** is removed from the address as soon as the page has read it. After a reload the user opens the link from the email again.
 - **Strength bar.** Five parts, one for each rule: 8 characters, lower case, upper case, a number, a symbol. Only "Strong", with all five, is accepted. The rules are in `lib/password.ts` and must match `PasswordRules.cs` in the API.
 - **Trying it locally.** Without email settings the API writes the link to its log.
 - **Client id.** `VITE_GOOGLE_CLIENT_ID`, the same id as the API's `Google__ClientId`. It is public. Vite builds it into the page, so a new id needs a new build. Docker takes it from the root `.env`; for `npm run dev`, copy `frontend/.env.example` to `frontend/.env.local`. Without it the screen says that sign-in is not set up. How to get one: [backend-architecture.md](backend-architecture.md#sign-in).
@@ -328,7 +329,7 @@ Run `npm test` in `frontend/`. CI runs lint, tests and the build on every pull r
 | `src/components/DashboardResumeTab.test.tsx` | Adding and removing a resume, the wrong file type, tailoring coming soon |
 | `src/components/DashboardAlertsTab.test.tsx` | Pausing and resuming, what Free includes |
 | `src/components/DashboardPlanTab.test.tsx` | The current plan, paid plans cannot be bought |
-| `src/components/DashboardProfileTab.test.tsx` | Summaries, editing with the onboarding checks, cancelling, changing the password, data download, confirming deletion |
+| `src/components/DashboardProfileTab.test.tsx` | Summaries, editing with the onboarding checks, cancelling, changing the password, asking for the link to set a first one, data download, confirming deletion |
 | `src/components/AdminDashboardView.test.tsx` | Health counts, opening issues, company search, paging and form checks, role keywords, user filters and changes, focus |
 | `src/components/AdminInsightsTab.test.tsx` | Revenue and performance figures, chart readout and table, exports, plans, the activity log |
 | `src/data/adminInsights.test.ts`, `src/lib/chart.test.ts` | The sample history adds up; axis values, money and percentages |

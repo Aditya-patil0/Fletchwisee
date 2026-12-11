@@ -100,7 +100,10 @@ export async function setPasswordWithLink(values: {
   return (await send('/api/auth/password', values)).json();
 }
 
-/** Sets or changes the password of the signed-in user. Their other sessions end. */
+/**
+ * Changes the password of the signed-in user. Their other sessions end. Setting a first password this way only
+ * works within 10 minutes of signing in with Google; after that it needs `sendPasswordLink`.
+ */
 export async function changePassword(values: {
   newPassword: string;
   currentPassword?: string;

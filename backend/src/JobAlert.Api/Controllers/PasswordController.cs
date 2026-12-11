@@ -31,14 +31,16 @@ public record ChangePasswordRequest(string? CurrentPassword, [Required] string N
 /// <summary>Email and password, for users who do not use Google.</summary>
 [ApiController]
 [EnableRateLimiting(AuthSetup.PasswordLimit)]
-public class PasswordController(PasswordService passwords, SessionCookie session, AppDbContext db) : ControllerBase
+public class PasswordController(
+    PasswordService passwords, PasswordNotice notice, SessionCookie session, AppDbContext db) : ControllerBase
 {
     /// <summary>Signs in with an email or username.</summary>
     [AllowAnonymous]
     [HttpPost("api/auth/password/sign-in")]
     public async Task<ActionResult<CurrentUser>> SignIn(PasswordSignInRequest request, CancellationToken ct) =>
         await FinishAsync(
-            await passwords.SignInAsync(request.Login, request.Password, ct), "The email, username or password is not right.", ct);
+            await passwords.SignInAsync(request.Login, request.Password, HttpContext.GetClientAddress(), ct),
+            "The email, username or password is not right.", ct);
 
     /// <summary>
     /// Emails a link to choose a password, to sign up or after forgetting it. The answer is the same whether or
@@ -79,14 +81,18 @@ public class PasswordController(PasswordService passwords, SessionCookie session
         return await FinishAsync(result, string.Empty, ct);
     }
 
-    /// <summary>Sets the first password of a Google user, or changes a password. Signs out other devices.</summary>
+    /// <summary>
+    /// Sets the first password of someone who just signed in with Google, or changes a password. Signs out other devices.
+    /// </summary>
     [HttpPut("api/me/password")]
     public async Task<ActionResult<CurrentUser>> Change(ChangePasswordRequest request, CancellationToken ct)
     {
         var username = Clean(request.Username)?.ToLowerInvariant();
         if (Check(request.NewPassword, username) is { } problem) return problem;
 
-        var result = await passwords.ChangeAsync(User.GetUserId(), request.CurrentPassword, request.NewPassword, username, ct);
+        var result = await passwords.ChangeAsync(
+            User.GetUserId(), User.GetSessionStart(), request.CurrentPassword, request.NewPassword, username,
+            HttpContext.GetClientAddress(), ct);
         // Not 401, which would mean that the session has ended.
         return result.Status == PasswordStatus.WrongPassword
             ? Invalid("The current password is not right.")
@@ -114,6 +120,8 @@ public class PasswordController(PasswordService passwords, SessionCookie session
         {
             case PasswordStatus.Success:
                 session.Append(Response, result.UserId);
+                // After the response, because sending an email can take long and must not hold the user up.
+                if (result.ChangedFor is { } email) Response.OnCompleted(() => notice.SendAsync(email));
                 return await db.GetCurrentUserAsync(result.UserId, ct);
             case PasswordStatus.InvalidLink:
                 return InvalidLink();
@@ -123,6 +131,9 @@ public class PasswordController(PasswordService passwords, SessionCookie session
                 return Problem(statusCode: StatusCodes.Status409Conflict, title: "This username is already taken.");
             case PasswordStatus.Disabled:
                 return Problem(statusCode: StatusCodes.Status403Forbidden, title: "This account is disabled.");
+            case PasswordStatus.NeedsRecentSignIn:
+                return Problem(statusCode: StatusCodes.Status403Forbidden,
+                    title: "Please sign in with Google again, or ask for a link by email to set a password.");
             case PasswordStatus.TooManyAttempts:
                 return Problem(statusCode: StatusCodes.Status429TooManyRequests, title: "Too many attempts. Please try again in 15 minutes.");
             default:
