@@ -71,7 +71,7 @@ dotnet ef migrations has-pending-model-changes --project src/JobAlert.Infrastruc
 | `Admin:Emails` | `Admin__Emails`, comma-separated. These users become admin when they sign in |
 | `Email` (Brevo SMTP: host, port, security, `FromAddress`, `FromName`, `MessageIdDomain`) | `appsettings.json`. Secrets `Email__Smtp__Username`, `Email__Smtp__Password` |
 | `Workers:Enabled` | `Workers__Enabled`. Workers, recovery and automatic migrations run only when true |
-| `Fetch`, `Prepare`, `Send`, `Recovery` | `appsettings.json`. Details in [workers.md](workers.md) |
+| `Fetch`, `Greenhouse`, `Prepare`, `Send`, `Recovery` | `appsettings.json`. Details in [workers.md](workers.md) |
 
 `.env` is gitignored; `.env.example` lists every variable with dummy values. With workers disabled (API only), neither migrations nor recovery run.
 
@@ -94,7 +94,7 @@ To get a client id: Google Cloud console, APIs & Services, Credentials, Create O
 
 | Name | Project | Purpose |
 |------|---------|---------|
-| `IJobSource` | Core | `GetJobsAsync(company)`. Greenhouse implementation in Infrastructure; faked in tests |
+| `IJobSource` | Core | **Done.** `GetJobsAsync(company)` returns the jobs or a failure kind. `GreenhouseJobSource` (typed `HttpClient`) in Infrastructure/Jobs; faked in tests |
 | `IEmailTemplateRenderer` | Core | **Done.** Renders html and text bodies by plan. Implementation `EmailTemplateRenderer` in Workers/Send, templates embedded from `Send/Templates/*.html` |
 | `IEmailSender` | Core | **Done.** `SmtpEmailSender` (MailKit, Brevo SMTP relay) in Infrastructure/Email; a fake in tests. Returns Accepted, Transient or Permanent |
 

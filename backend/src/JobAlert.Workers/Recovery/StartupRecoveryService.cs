@@ -12,16 +12,14 @@ namespace JobAlert.Workers.Recovery;
 /// in a bad state by a crash or downtime in both queues. If it throws, the host does not start.
 /// </summary>
 /// <remarks>
-/// Implemented: migrations and statements A to C (notification_schedule, Queue 1).
+/// Implemented: migrations, statements A to C (notification_schedule, Queue 1) and F (orphan fetch runs).
 /// Still to implement, in the same transaction and after C (thresholds from RecoveryOptions):
 ///  D) Stuck emails: email_deliveries "sending" with locked_at older than StuckAfterMinutes.
 ///     attempts &lt; MaxAttempts goes back to "ready"; otherwise "failed", and that delivery's
 ///     user_job_deliveries rows are deleted so the jobs can go out at the next slot.
 ///  E) Stale emails: "ready" with queued_at older than StaleAfterHours becomes "failed" and the jobs are
 ///     released (a late "morning" email is worse than none).
-///  F) Orphan fetch runs: fetch_runs "running" older than OrphanRunAfterHours becomes "failed", so the
-///     fetch worker can retry that slot.
-/// The order is A to F. The summary log line should then also report the email and fetch run counts.
+/// The order is A to F; F runs after C today. The summary log line should also report the email counts once D and E exist.
 ///
 /// Each repair is one set-based UPDATE (ExecuteUpdateAsync), so no rows are loaded
 /// into memory. Npgsql translates DateTimeOffset.UtcNow to the database's now(), so
@@ -53,8 +51,8 @@ public sealed class StartupRecoveryService : IHostedService
         var result = await RecoverAsync(db, cancellationToken);
 
         _logger.LogInformation(
-            "Startup recovery done: {Reset} reset, {Failed} failed, {Skipped} skipped",
-            result.Reset, result.Failed, result.Skipped);
+            "Startup recovery done: {Reset} reset, {Failed} failed, {Skipped} skipped, {OrphanRuns} orphan fetch runs",
+            result.Reset, result.Failed, result.Skipped, result.OrphanRuns);
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
@@ -103,8 +101,17 @@ public sealed class StartupRecoveryService : IHostedService
                 .SetProperty(s => s.LastError, "Skipped: overdue more than threshold")
                 .SetProperty(s => s.UpdatedAt, DateTimeOffset.UtcNow), ct);
 
+        // F) Orphan fetch runs: still "running" long after they started, so the fetch worker can retry the slot.
+        //    finished_at stays empty: the run never finished.
+        var orphanRuns = await db.FetchRuns
+            .Where(r => r.Status == "running"
+                        && r.StartedAt < DateTimeOffset.UtcNow.AddHours(-_options.OrphanRunAfterHours))
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(r => r.Status, "failed")
+                .SetProperty(r => r.ErrorSummary, "Recovered after crash: the run did not finish"), ct);
+
         await transaction.CommitAsync(ct);
 
-        return new RecoveryResult(reset, failed, skipped);
+        return new RecoveryResult(reset, failed, skipped, orphanRuns);
     }
 }
