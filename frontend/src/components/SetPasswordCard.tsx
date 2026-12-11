@@ -7,11 +7,12 @@ import {
   type CurrentUser,
   type PasswordLink,
 } from '../api/auth';
+import type { Dashboard } from '../api/dashboard';
 import { AuthCard } from './AuthCard';
 import { NewPasswordForm } from './NewPasswordForm';
 
 interface SetPasswordCardProps {
-  onSignedIn: (user: CurrentUser) => void;
+  onSignedIn: (dashboard: Dashboard) => void;
   /** Goes to the sign-in screen, to ask for a new link. */
   onGiveUp: () => void;
 }

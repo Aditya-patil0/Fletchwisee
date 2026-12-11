@@ -1,12 +1,11 @@
 import { Bookmark } from 'lucide-react';
 import type { DashboardJob } from '../data/dashboardJobs';
 import type { Theme } from '../lib/theme';
+import type { WorkMode } from './JobPreferencesStep';
 
 interface JobCardProps {
   job: DashboardJob;
   theme: Theme;
-  isSaved: boolean;
-  isApplied: boolean;
   onOpen: () => void;
   onToggleSaved: () => void;
   onToggleApplied: () => void;
@@ -15,7 +14,7 @@ interface JobCardProps {
 // Matches at or above this score are shown in green, others in amber.
 const STRONG_MATCH = 80;
 
-function getWorkModeClass(mode: DashboardJob['workMode'], isLight: boolean): string {
+function getWorkModeClass(mode: WorkMode, isLight: boolean): string {
   if (mode === 'Hybrid') {
     return isLight ? 'bg-[#EDE9FE] text-[#6D28D9]' : 'bg-[#3A225C] text-[#C4B5FD]';
   }
@@ -51,12 +50,11 @@ function getSaveClass(isSaved: boolean, isLight: boolean): string {
 export function JobCard({
   job,
   theme,
-  isSaved,
-  isApplied,
   onOpen,
   onToggleSaved,
   onToggleApplied,
 }: JobCardProps) {
+  const { isSaved, isApplied } = job;
   const isLight = theme === 'light';
   const appliedClass = isLight ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#143D2C] text-[#4ADE80]';
 
@@ -79,11 +77,13 @@ export function JobCard({
           >
             {job.monogram}
           </span>
-          <span
-            className={`inline-flex items-center rounded-full border px-2.5 py-[3px] text-[11px] font-semibold tabular-nums whitespace-nowrap ${getScoreClass(job.matchScore, isLight)}`}
-          >
-            {job.matchScore}% match
-          </span>
+          {job.matchScore !== undefined && (
+            <span
+              className={`inline-flex items-center rounded-full border px-2.5 py-[3px] text-[11px] font-semibold tabular-nums whitespace-nowrap ${getScoreClass(job.matchScore, isLight)}`}
+            >
+              {job.matchScore}% match
+            </span>
+          )}
         </div>
 
         <button
@@ -100,12 +100,16 @@ export function JobCard({
         </p>
 
         <div className="mt-2.5 flex items-center gap-2 text-[12px]">
-          <span className={isLight ? 'text-[#4D4768]' : 'text-[#C5BDD9]'}>{job.city}</span>
-          <span
-            className={`rounded-[6px] px-2 py-[2px] text-[11px] font-semibold ${getWorkModeClass(job.workMode, isLight)}`}
-          >
-            {job.workMode}
+          <span className={`min-w-0 truncate ${isLight ? 'text-[#4D4768]' : 'text-[#C5BDD9]'}`}>
+            {job.city}
           </span>
+          {job.workMode && (
+            <span
+              className={`shrink-0 rounded-[6px] px-2 py-[2px] text-[11px] font-semibold ${getWorkModeClass(job.workMode, isLight)}`}
+            >
+              {job.workMode}
+            </span>
+          )}
         </div>
       </div>
 

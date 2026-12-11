@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { ArrowRight, ChevronDown, Lightbulb, Link2, Lock, Search } from 'lucide-react';
 import { COUNTRY_DIAL_CODES, type CountryDialCode } from '../data/locations';
+import { readPhoto } from '../lib/photo';
 import { CityCombobox } from './CityCombobox';
 
 export interface UserProfileData {
@@ -56,6 +57,7 @@ export function PersonalDetailsCard({
     phoneNumber?: string;
     city?: string;
     linkedinUrl?: string;
+    photo?: string;
   }>({});
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -89,16 +91,17 @@ export function PersonalDetailsCard({
       })
     : COUNTRY_DIAL_CODES;
 
-  const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = ''; // so the same file can be chosen again
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        onChange((prev) => ({ ...prev, photoDataUrl: reader.result as string }));
-      }
-    };
-    reader.readAsDataURL(file);
+    try {
+      const photoDataUrl = await readPhoto(file);
+      onChange((prev) => ({ ...prev, photoDataUrl }));
+      setErrors((prev) => ({ ...prev, photo: undefined }));
+    } catch {
+      setErrors((prev) => ({ ...prev, photo: 'This picture cannot be opened. Try a JPG or PNG.' }));
+    }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -189,6 +192,11 @@ export function PersonalDetailsCard({
             </>
           )}
         </div>
+        {errors.photo && (
+          <p role="alert" className="mt-1 text-[12px] font-medium text-[#DC2626]">
+            {errors.photo}
+          </p>
+        )}
       </div>
 
       {/* Form Grid */}
@@ -229,7 +237,7 @@ export function PersonalDetailsCard({
             <div className="flex h-[44px] w-full items-center justify-between gap-2 rounded-[9px] border border-[#E5E8F0] bg-[#F4F6FA] px-3.5">
               <span className="truncate text-[13.5px] text-[#6B7284]">{profile.email}</span>
               <span className="shrink-0 rounded-full bg-[#E8ECF4] px-2.5 py-0.5 text-[11px] font-medium text-[#555D70] whitespace-nowrap">
-                from Google
+                verified
               </span>
             </div>
           </div>

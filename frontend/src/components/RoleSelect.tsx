@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Check, ChevronDown, Search } from 'lucide-react';
-import { SOFTWARE_ROLES } from '../data/roles';
 
 interface RoleSelectProps {
   id: string;
+  /** Names of the roles to choose from. */
+  roles: string[];
   value: string;
   onChange: (role: string) => void;
   placeholder?: string;
@@ -16,6 +17,7 @@ interface RoleSelectProps {
 /** Searchable list of software roles. `excludeRole` hides the role already picked in the other box. */
 export function RoleSelect({
   id,
+  roles,
   value,
   onChange,
   placeholder = 'Select a software role',
@@ -56,15 +58,12 @@ export function RoleSelect({
     }
   }, [open]);
 
-  const filtered = SOFTWARE_ROLES.filter((role) => {
-    if (excludeRole && role.label === excludeRole) return false;
-    if (!search.trim()) return true;
-    const q = search.trim().toLowerCase();
-    return role.label.toLowerCase().includes(q) || role.category.toLowerCase().includes(q);
-  });
+  const filtered = roles.filter(
+    (role) => role !== excludeRole && role.toLowerCase().includes(search.trim().toLowerCase())
+  );
 
-  const handleSelect = (roleLabel: string) => {
-    onChange(roleLabel);
+  const handleSelect = (role: string) => {
+    onChange(role);
     setOpen(false);
     setSearch('');
   };
@@ -134,26 +133,25 @@ export function RoleSelect({
 
               {filtered.length > 0 ? (
                 filtered.map((role) => {
-                  const isSelected = value === role.label;
+                  const isSelected = value === role;
                   return (
                     <button
-                      key={role.id}
+                      key={role}
                       type="button"
                       role="option"
                       aria-selected={isSelected}
-                      onClick={() => handleSelect(role.label)}
+                      onClick={() => handleSelect(role)}
                       className={`flex w-full cursor-pointer items-center justify-between gap-2 px-3.5 py-2 text-left transition-colors ${
                         isSelected
                           ? 'bg-[#F3F1FF] text-[#4B35E5]'
                           : 'text-[#181C26] hover:bg-[#F8F9FC]'
                       }`}
                     >
-                      <div className="min-w-0">
-                        <p className={`truncate text-[13.5px] ${isSelected ? 'font-semibold' : 'font-medium'}`}>
-                          {role.label}
-                        </p>
-                        <p className="truncate text-[11px] text-[#838A9C]">{role.category}</p>
-                      </div>
+                      <span
+                        className={`min-w-0 truncate text-[13.5px] ${isSelected ? 'font-semibold' : 'font-medium'}`}
+                      >
+                        {role}
+                      </span>
                       {isSelected && <Check className="h-4 w-4 shrink-0 text-[#5B45F5]" />}
                     </button>
                   );

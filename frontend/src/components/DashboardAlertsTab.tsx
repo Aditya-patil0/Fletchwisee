@@ -1,4 +1,5 @@
 import { Check, Clock, Lock } from 'lucide-react';
+import type { RecentAlert } from '../api/dashboard';
 import { ALERT_CHANNELS, ALERT_SLOTS, FREE_PLAN_ALERTS } from '../data/alertOptions';
 import { getDashboardStyles, type Theme } from '../lib/theme';
 
@@ -6,8 +7,18 @@ interface DashboardAlertsTabProps {
   theme: Theme;
   email: string;
   enabled: boolean;
+  /** Emails that were sent, newest first. */
+  recentAlerts: RecentAlert[];
   onEnabledChange: (enabled: boolean) => void;
 }
+
+const formatSentAt = (date: string) =>
+  new Date(date).toLocaleString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
 
 /**
  * Alerts tab: pause or resume alerts, and see what the plan includes.
@@ -17,6 +28,7 @@ export function DashboardAlertsTab({
   theme,
   email,
   enabled,
+  recentAlerts,
   onEnabledChange,
 }: DashboardAlertsTabProps) {
   const isLight = theme === 'light';
@@ -111,13 +123,32 @@ export function DashboardAlertsTab({
           </div>
         </section>
 
-        {/* Filled from the delivery history once the API exists. */}
         <section className={`flex flex-col rounded-[16px] border p-5 backdrop-blur-sm ${panel}`}>
           <h2 className="text-[14.5px] font-bold">Recent alerts</h2>
-          <div className="flex flex-1 flex-col items-center justify-center py-10 text-center">
-            <Clock aria-hidden="true" className="h-7 w-7 text-[#8B5CF6]" />
-            <p className="mt-3 text-[13.5px] font-semibold">No alerts sent yet</p>
-          </div>
+          {recentAlerts.length > 0 ? (
+            <ul className="mt-3 space-y-3">
+              {recentAlerts.map(({ id, slot, sentAt, jobCount }) => (
+                <li key={id} className="flex items-center justify-between gap-3 text-[13px]">
+                  <span>
+                    <span className="block font-semibold">
+                      {ALERT_SLOTS.find((option) => option.id === slot)?.label ?? slot} email
+                    </span>
+                    <span className={`text-[12px] tabular-nums ${mutedText}`}>
+                      {formatSentAt(sentAt)}
+                    </span>
+                  </span>
+                  <span className={`shrink-0 text-[12.5px] font-semibold tabular-nums ${mutedText}`}>
+                    {jobCount} {jobCount === 1 ? 'job' : 'jobs'}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="flex flex-1 flex-col items-center justify-center py-10 text-center">
+              <Clock aria-hidden="true" className="h-7 w-7 text-[#8B5CF6]" />
+              <p className="mt-3 text-[13.5px] font-semibold">No alerts sent yet</p>
+            </div>
+          )}
         </section>
       </div>
     </div>

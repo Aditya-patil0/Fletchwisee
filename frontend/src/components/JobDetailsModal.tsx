@@ -1,11 +1,9 @@
-import { Bookmark, CheckCircle2, X } from 'lucide-react';
+import { Bookmark, CheckCircle2, ExternalLink, X } from 'lucide-react';
 import type { DashboardJob } from '../data/dashboardJobs';
 import { Dialog } from './Dialog';
 
 interface JobDetailsModalProps {
   job: DashboardJob;
-  isSaved: boolean;
-  isApplied: boolean;
   onToggleSaved: () => void;
   onToggleApplied: () => void;
   onClose: () => void;
@@ -14,12 +12,11 @@ interface JobDetailsModalProps {
 /** Job details. Closes with the close button, Escape, or a click outside. */
 export function JobDetailsModal({
   job,
-  isSaved,
-  isApplied,
   onToggleSaved,
   onToggleApplied,
   onClose,
 }: JobDetailsModalProps) {
+  const { isSaved, isApplied } = job;
   return (
     <Dialog labelledBy="job-details-title" onClose={onClose}>
       <div className="flex items-start justify-between gap-3">
@@ -38,7 +35,7 @@ export function JobDetailsModal({
               {job.title}
             </h2>
             <p className="text-[13px] text-[#5C6375]">
-              {job.company} · {job.city} · {job.workMode}
+              {[job.company, job.city, job.workMode].filter(Boolean).join(' · ')}
             </p>
           </div>
         </div>
@@ -53,21 +50,43 @@ export function JobDetailsModal({
       </div>
 
       <p className="mt-4 text-[12.5px] font-semibold tabular-nums text-[#474E5F]">
-        {[job.salary, job.experience, job.category, `Posted ${job.postedAgo}`].join(' · ')}
+        {[job.salary, job.experience, job.category, `Posted ${job.postedAgo}`]
+          .filter(Boolean)
+          .join(' · ')}
       </p>
-      <p className="mt-3.5 text-[13.5px] leading-relaxed text-[#474E5F]">{job.summary}</p>
+      {job.summary && (
+        <p className="mt-3.5 text-[13.5px] leading-relaxed break-words text-[#474E5F]">
+          {job.summary}
+        </p>
+      )}
 
-      <p className="mt-4 mb-1.5 text-[12px] font-semibold text-[#646A7A]">Skills</p>
-      <ul className="flex flex-wrap gap-1.5">
-        {job.skills.map((skill) => (
-          <li
-            key={skill}
-            className="rounded-md bg-[#F1F3FA] px-2.5 py-1 text-[12px] font-semibold text-[#23293A]"
-          >
-            {skill}
-          </li>
-        ))}
-      </ul>
+      {job.skills && (
+        <>
+          <p className="mt-4 mb-1.5 text-[12px] font-semibold text-[#646A7A]">Skills</p>
+          <ul className="flex flex-wrap gap-1.5">
+            {job.skills.map((skill) => (
+              <li
+                key={skill}
+                className="rounded-md bg-[#F1F3FA] px-2.5 py-1 text-[12px] font-semibold text-[#23293A]"
+              >
+                {skill}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      {job.applyUrl && (
+        <a
+          href={job.applyUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="mt-5 flex h-11 w-full items-center justify-center gap-2 rounded-[10px] bg-[#2563EB] px-4 text-[13.5px] font-semibold text-white hover:bg-[#1D4ED8]"
+        >
+          <span className="truncate">View and apply at {job.company}</span>
+          <ExternalLink className="h-4 w-4 shrink-0" aria-hidden="true" />
+        </a>
+      )}
 
       <div className="mt-5 flex items-center justify-between gap-3">
         <button
@@ -83,7 +102,11 @@ export function JobDetailsModal({
           type="button"
           aria-pressed={isApplied}
           onClick={onToggleApplied}
-          className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-[10px] bg-[#2563EB] px-5 text-[13px] font-semibold text-white hover:bg-[#1D4ED8]"
+          className={`inline-flex h-10 cursor-pointer items-center gap-2 rounded-[10px] px-5 text-[13px] font-semibold ${
+            job.applyUrl
+              ? 'border border-[#DCE0EB] text-[#3B4254] hover:bg-[#F6F7FB]'
+              : 'bg-[#2563EB] text-white hover:bg-[#1D4ED8]'
+          }`}
         >
           {isApplied && <CheckCircle2 className="h-4 w-4" aria-hidden="true" />}
           <span>{isApplied ? 'Applied' : 'Mark applied'}</span>
