@@ -1,4 +1,12 @@
-import React, { lazy, Suspense, useEffect, useEffectEvent, useRef, useState } from 'react';
+import React, {
+  lazy,
+  Suspense,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { Loader2 } from 'lucide-react';
 import { motion, MotionConfig } from 'motion/react';
 import { getCurrentUser, signOut, type CurrentUser } from './api/auth';
@@ -161,7 +169,8 @@ export default function App() {
     setSlide({ step: onboardingStep, direction: onboardingStep > slide.step ? 1 : -1 });
   }
 
-  useEffect(() => {
+  // A layout effect, so the address and the page change together.
+  useLayoutEffect(() => {
     navigate(pagePath, { replace: true });
   }, [pagePath]);
 
@@ -173,7 +182,8 @@ export default function App() {
   );
 
   // Sign-in and onboarding are always dark; the theme choice applies to the dashboards.
-  useEffect(() => {
+  // A layout effect, so a page never shows in the wrong theme first.
+  useLayoutEffect(() => {
     const usesTheme = showAdmin || showDashboard;
     document.documentElement.classList.toggle('dark', !usesTheme || theme === 'dark');
   }, [showAdmin, showDashboard, theme]);
