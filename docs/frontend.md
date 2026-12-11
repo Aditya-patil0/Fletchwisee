@@ -234,7 +234,7 @@ Shows the chosen role, work mode, locations and plan, and the time of the first 
 
 Run `npm run dev` and open `http://localhost:5173/#admin`. "User view" returns to the screen you were on.
 
-**It is not part of the production build.** There is no admin login yet, so `App.tsx` loads it only when `import.meta.env.DEV` is true, and Vite leaves the files out otherwise. Before changing that, build real auth that checks `users.role = 'admin'`, in the API as well as here.
+**It is not part of the production build.** The frontend has no real login yet, so `App.tsx` loads it only when `import.meta.env.DEV` is true, and Vite leaves the files out otherwise. Before changing that, connect sign-in to the API and show it only when `GET /api/me` returns the role `admin`. Every admin endpoint must check the role too.
 
 | Tab | Shows |
 |---|---|
@@ -275,10 +275,10 @@ Nothing in the UI calls the API yet.
 | Mock | What it does now | Replace with |
 |---|---|---|
 | Email and password | Any password is accepted for a new email. Accounts, **including plain-text passwords**, are saved in localStorage under `fletchwise_accounts_v1` | Remove it. The planned design is Google sign-in only, and `users` has no password column |
-| Continue with Google | Never contacts Google. Uses the typed email, or a sample user | Google ID token sent to the API, which returns a JWT (see [flows.md](flows.md#sign-in-and-onboarding)) |
+| Continue with Google | Never contacts Google. Uses the typed email, or a sample user | Google ID token sent to `POST /api/auth/google`, which is built and sets a session cookie (see [backend-architecture.md](backend-architecture.md#sign-in)) |
 | Onboarding answers and dashboard changes | Saved in localStorage under `fletchwise_onboarding_v4`, keyed by email, **unencrypted** (includes the phone number) | Profile API, which encrypts the phone number |
 | Dashboard jobs | 12 made-up jobs, the same for every user | Jobs API |
-| Admin dashboard | Made-up data, and no login. Local development only | Admin API and real admin auth |
+| Admin dashboard | Made-up data, and no login. Local development only | Admin API, with the admin role it already checks |
 | Account deletion | Clears this browser only | API endpoint that deletes the user |
 | Saved and applied jobs | Kept in memory until logout or reload | New table and API |
 | Resume upload | Saves the file's details only, not the file | Upload to the API, which must check the file type itself |

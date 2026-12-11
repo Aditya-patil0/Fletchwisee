@@ -1,3 +1,4 @@
+using JobAlert.Api.Auth;
 using JobAlert.Infrastructure;
 using JobAlert.Workers;
 
@@ -5,6 +6,7 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddControllers();
 builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddGoogleSignIn(builder.Configuration);
 
 if (builder.Configuration.GetValue<bool>("Workers:Enabled"))
 {
@@ -14,10 +16,13 @@ if (builder.Configuration.GetValue<bool>("Workers:Enabled"))
 
 var app = builder.Build();
 
+app.UseAuthentication();
+app.UseAuthorization();
+
 app.MapControllers();
-app.MapGet("/health", () => Results.Ok(new { status = "healthy" }));
+app.MapGet("/health", () => Results.Ok(new { status = "healthy" })).AllowAnonymous();
 // Same check, reachable through the nginx /api/ proxy.
-app.MapGet("/api/health", () => Results.Ok(new { status = "healthy" }));
+app.MapGet("/api/health", () => Results.Ok(new { status = "healthy" })).AllowAnonymous();
 
 app.Run();
 

@@ -14,6 +14,7 @@ services:
       - ConnectionStrings__Default=${ConnectionStrings__Default}
       - Google__ClientId=${Google__ClientId}
       - Jwt__Key=${Jwt__Key}
+      - Admin__Emails=${Admin__Emails:-}
       - Email__ApiKey=${Email__ApiKey}
       - Workers__Enabled=${Workers__Enabled}
     depends_on:

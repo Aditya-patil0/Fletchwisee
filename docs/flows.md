@@ -2,7 +2,7 @@
 
 How data moves through the system, from a user signing in to an email arriving. Diagrams are Mermaid (rendered by GitHub and the VS Code Markdown preview). Behaviour details and SQL are in [workers.md](workers.md); tables are in [schema.md](schema.md).
 
-Legend: **planned** means designed but not coded yet. The schema, migrations, `/health`, recovery statements A to C and email sending (W3) exist today.
+Legend: **planned** means designed but not coded yet. The schema, migrations, `/health`, recovery statements A to C, email sending (W3) and Google sign-in in the API exist today.
 
 ## 1. System overview
 
@@ -237,7 +237,7 @@ Recovery A to C are implemented. D to F are planned.
 
 ### Sign-in and onboarding
 
-This is the target flow. Today the sign-in, onboarding and user dashboard screens exist, but are not connected. They use a mock login and browser storage instead of these API calls, and do not collect a date of birth; see [frontend.md](frontend.md#mocked-parts-replace-before-any-deployment).
+The API side of sign-in is built; saving the profile is not. The sign-in, onboarding and user dashboard screens exist, but are not connected. They use a mock login and browser storage instead of these API calls, and do not collect a date of birth; see [frontend.md](frontend.md#mocked-parts-replace-before-any-deployment).
 
 ```mermaid
 sequenceDiagram
@@ -247,8 +247,9 @@ sequenceDiagram
     participant DB as PostgreSQL
     U->>FE: Sign in with Google
     FE->>API: Google ID token
-    API->>API: validate token (Google:ClientId), issue JWT (Jwt:Key)
-    API->>DB: upsert users by google_sub (plan free, timezone Asia/Kolkata)
+    API->>API: validate token (Google:ClientId)
+    API->>DB: create or update users by google_sub (plan free, timezone Asia/Kolkata)
+    API-->>FE: session cookie (JWT signed with Jwt:Key), user and onboardingCompleted
     U->>FE: onboarding: phone, date of birth, roles (1 to 5), company types (1 to 3), optional filters, slot times
     FE->>API: save profile
     API->>API: encrypt phone and date of birth
@@ -306,4 +307,5 @@ sequenceDiagram
 | Tables, constraints, indexes | `JobAlert.Infrastructure/Persistence/Configurations/*.cs` and `Migrations/` | done |
 | Greenhouse client, `IJobSource` | not created | planned |
 | `IEmailSender` and Brevo SMTP sender | `JobAlert.Core/Email/`, `JobAlert.Infrastructure/Email/SmtpEmailSender.cs` | done |
-| Auth, onboarding, admin, webhooks | `JobAlert.Api` | planned |
+| Google sign-in, session, admin role | `JobAlert.Api/Auth/`, `Controllers/AuthController.cs`, `MeController.cs` | done in the API, not used by the frontend yet |
+| Onboarding, admin, webhooks | `JobAlert.Api` | planned |
