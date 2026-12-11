@@ -67,11 +67,27 @@ describe('DashboardView', () => {
   });
 
   it('scores the profile from the onboarding answers', () => {
+    vi.stubEnv('VITE_RESUME_ENABLED', 'true');
     renderDashboard();
 
     // 45 base + name 8 + phone 7 + city 5 + role 5 + three skills 5
     expect(screen.getByText('75%')).toBeInTheDocument();
     expect(screen.getByText('Your resume is missing')).toBeInTheDocument();
+  });
+
+  it('leaves the resume out when it is switched off', () => {
+    window.history.replaceState(null, '', '/dashboard/resume');
+    renderDashboard();
+
+    // The address opens Home. The same answers as above, out of 85 instead of 100.
+    expect(screen.getByText('88%')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Complete profile' })).toBeInTheDocument();
+    expect(screen.queryByText(/resume/i)).not.toBeInTheDocument();
+
+    for (const tab of [/^Plan/, /^Profile/]) {
+      openTab(tab);
+      expect(screen.queryByText(/resume/i)).not.toBeInTheDocument();
+    }
   });
 
   it('combines filters, and clears them', () => {
@@ -148,6 +164,7 @@ describe('DashboardView', () => {
   });
 
   it('opens the resume, alerts and plan tabs, without the sample jobs label', () => {
+    vi.stubEnv('VITE_RESUME_ENABLED', 'true');
     renderDashboard();
     fireEvent.click(screen.getByRole('button', { name: 'Add resume' }));
     expect(screen.getByRole('heading', { level: 1, name: 'Resume' })).toBeInTheDocument();

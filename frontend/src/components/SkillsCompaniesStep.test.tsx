@@ -87,7 +87,13 @@ describe('SkillsCompaniesStep', () => {
     expect(years).toHaveValue('50')
   })
 
+  it('asks for a resume only when it is switched on', () => {
+    setup()
+    expect(screen.queryByText(/resume/i)).not.toBeInTheDocument()
+  })
+
   it('accepts a PDF resume, and can remove it', () => {
+    vi.stubEnv('VITE_RESUME_ENABLED', 'true')
     setup()
     chooseResume('cv.pdf')
     expect(screen.getByText('cv.pdf')).toBeInTheDocument()
@@ -96,6 +102,7 @@ describe('SkillsCompaniesStep', () => {
   })
 
   it('rejects a resume of the wrong type or over 5 MB', () => {
+    vi.stubEnv('VITE_RESUME_ENABLED', 'true')
     setup()
     chooseResume('cv.exe')
     expect(screen.getByText('Upload a PDF, DOC, or DOCX file.')).toBeInTheDocument()

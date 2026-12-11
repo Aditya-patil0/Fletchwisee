@@ -19,6 +19,7 @@ import { changePassword, type CurrentUser } from '../api/auth';
 import { COUNTRY_DIAL_CODES } from '../data/locations';
 import { COMPANY_TYPES } from '../data/skillsAndCompanies';
 import { downloadJson } from '../lib/download';
+import { isResumeEnabled } from '../lib/features';
 import { getDashboardStyles, type Theme } from '../lib/theme';
 import type { PlanId } from './ChoosePlanStep';
 import type { DashboardTab } from './DashboardSidebar';
@@ -134,12 +135,16 @@ export function DashboardProfileTab({
       icon: GraduationCap,
       onOpen: () => setEditing('skills'),
     },
-    {
-      title: 'Resume',
-      summary: skillsCompanies.resume?.name ?? 'Not added',
-      icon: FileText,
-      onOpen: () => onSelectTab('resume'),
-    },
+    ...(isResumeEnabled()
+      ? [
+          {
+            title: 'Resume',
+            summary: skillsCompanies.resume?.name ?? 'Not added',
+            icon: FileText,
+            onOpen: () => onSelectTab('resume'),
+          },
+        ]
+      : []),
     {
       title: 'Alerts',
       summary: alertsEnabled ? 'On' : 'Paused',

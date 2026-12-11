@@ -1,4 +1,5 @@
 import { Check } from 'lucide-react';
+import { isResumeEnabled } from '../lib/features';
 import { getDashboardStyles, type Theme } from '../lib/theme';
 import type { PlanId } from './ChoosePlanStep';
 
@@ -6,6 +7,9 @@ interface DashboardPlanTabProps {
   theme: Theme;
   plan: PlanId;
 }
+
+// Shown only when resumes are switched on.
+const RESUME_INSIGHTS = 'Resume fit insights';
 
 // Must match the `plans` table and the onboarding plan step. See docs/frontend.md.
 const PLANS: Array<{
@@ -38,7 +42,7 @@ const PLANS: Array<{
     price: '₹1,000',
     period: '/ month',
     tagline: 'For maximum speed & insights',
-    features: ['Everything in Pro', 'On-demand alerts', 'Resume fit insights'],
+    features: ['Everything in Pro', 'On-demand alerts', RESUME_INSIGHTS],
   },
 ];
 
@@ -46,6 +50,7 @@ const PLANS: Array<{
 export function DashboardPlanTab({ theme, plan }: DashboardPlanTabProps) {
   const isLight = theme === 'light';
   const { panel, mutedText } = getDashboardStyles(theme);
+  const isShown = (feature: string) => feature !== RESUME_INSIGHTS || isResumeEnabled();
 
   return (
     <div className="mx-auto flex w-full max-w-[1060px] flex-col gap-4">
@@ -79,7 +84,7 @@ export function DashboardPlanTab({ theme, plan }: DashboardPlanTabProps) {
                   isLight ? 'border-[#EFEBFD]' : 'border-white/[0.08]'
                 }`}
               >
-                {features.map((feature) => (
+                {features.filter(isShown).map((feature) => (
                   <li key={feature} className="flex items-center gap-2">
                     <Check aria-hidden="true" className="h-4 w-4 shrink-0 text-[#3B82F6]" />
                     {feature}
