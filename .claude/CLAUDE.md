@@ -47,8 +47,9 @@ docs/                               design docs
 - Done: `SendWorker` and `SendProcessor` (W3), `IEmailSender` with the Brevo SMTP sender (MailKit), the three HTML email templates and renderer, `GET /api/admin/settings` (read-only, admins only, secrets masked).
 - Done: Google sign-in in the API (`JobAlert.Api/Auth/`): `POST /api/auth/google`, `POST /api/auth/logout`, `GET /api/me`. Session is a JWT in an httpOnly cookie. Every new endpoint needs a session unless marked `[AllowAnonymous]`; admin ones add `[Authorize(Roles = "admin")]`.
 - Stubs with documented behaviour only: `FetchWorker`, `PrepareWorker`. Recovery D to F are documented, not written.
-- Frontend: sign-in, all six onboarding steps, the user dashboard, and the admin dashboard, on mock data (`src/lib/accounts.ts` and `src/lib/onboarding.ts` use localStorage; `src/data/dashboardJobs.ts`, `src/data/adminData.ts` and `src/data/adminInsights.ts` are sample data). Admin opens at `#admin`, in local development only: the frontend has no real login yet, so keep it out of production builds. Not connected to the API.
-- Not started: `IJobSource`, Greenhouse client, Google sign-in in the frontend, rate limiting, profile, admin and webhook endpoints, billing.
+- Done: Google sign-in in the frontend (`src/auth/google.ts`, `src/api/auth.ts`, `SignInCard`). The client id is `VITE_GOOGLE_CLIENT_ID`, read at build time.
+- Frontend: all six onboarding steps, the user dashboard, and the admin dashboard, on mock data (`src/lib/onboarding.ts` uses localStorage; `src/data/dashboardJobs.ts`, `src/data/adminData.ts` and `src/data/adminInsights.ts` are sample data). Admin opens at `#admin`, in local development only: it shows sample data and does not check the admin role yet, so keep it out of production builds. Only sign-in is connected to the API.
+- Not started: `IJobSource`, Greenhouse client, rate limiting, profile, admin and webhook endpoints, billing.
 
 ## Commands
 

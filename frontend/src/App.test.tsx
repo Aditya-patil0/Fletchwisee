@@ -1,15 +1,34 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import type { UserProfileData } from './components/PersonalDetailsCard'
 import { loadOnboarding, saveOnboarding } from './lib/onboarding'
-import { findAccountByEmail, saveStoredAccount } from './lib/accounts'
 import { loadTheme } from './lib/theme'
+
+// Google's real button needs its script, so use a plain one that gives back a fake token.
+vi.mock('./auth/google', () => ({
+  isGoogleConfigured: true,
+  renderGoogleButton: async (container: HTMLElement, onCredential: (token: string) => void) => {
+    const button = document.createElement('button')
+    button.textContent = 'Continue with Google'
+    button.onclick = () => onCredential('google-token')
+    container.replaceChildren(button)
+  },
+}))
+
+const USER = {
+  id: '1',
+  email: 'user@example.com',
+  fullName: 'Asha Rao',
+  avatarUrl: null,
+  plan: 'free',
+  role: 'user',
+  onboardingCompleted: false,
+}
 
 const SAVED_PROFILE: UserProfileData = {
   fullName: 'Asha Rao',
   email: 'user@example.com',
-  authProvider: 'password',
   countryIso: 'IN',
   phoneNumber: '9000000000',
   city: 'Pune',
@@ -18,63 +37,107 @@ const SAVED_PROFILE: UserProfileData = {
   photoDataUrl: null,
 }
 
-function enterEmail(email: string) {
-  fireEvent.change(screen.getByLabelText('Email address'), { target: { value: email } })
-  fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+/** A stand-in for the API. Each test can change what an address answers. */
+const answers: Record<string, () => Response> = {}
+const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+  void init
+  const answer = answers[url]
+  if (!answer) throw new TypeError('Failed to fetch')
+  return answer()
+})
+
+async function signIn() {
+  fireEvent.click(await screen.findByRole('button', { name: 'Continue with Google' }))
 }
 
 describe('App', () => {
   beforeEach(() => {
     window.localStorage.clear()
     window.history.replaceState(null, '', '/')
+    answers['/api/me'] = () => new Response(null, { status: 401 })
+    answers['/api/auth/google'] = () => Response.json(USER)
+    answers['/api/auth/logout'] = () => new Response(null, { status: 204 })
+    fetchMock.mockClear()
+    vi.stubGlobal('fetch', fetchMock)
   })
 
-  it('opens on the sign-in screen', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('opens on the sign-in screen without a session', async () => {
     render(<App />)
+    expect(await screen.findByRole('heading', { name: 'Welcome' })).toBeInTheDocument()
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
-    expect(screen.getByRole('heading', { name: 'Welcome' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Continue with Google' })).toBeEnabled()
+    expect(await screen.findByRole('button', { name: 'Continue with Google' })).toBeEnabled()
   })
 
-  it('asks for an email when the field is empty', () => {
+  it('sends the Google token to the API and starts onboarding', async () => {
     render(<App />)
-    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
-    expect(screen.getByRole('alert')).toHaveTextContent('Enter your email address to continue.')
-  })
-
-  it('rejects an invalid email', () => {
-    render(<App />)
-    enterEmail('not-an-email')
-    expect(screen.getByRole('alert')).toHaveTextContent('Please enter a valid email address.')
-  })
-
-  it('moves to the password step after a valid email', async () => {
-    render(<App />)
-    enterEmail('user@example.com')
-    expect(await screen.findByRole('heading', { name: 'Enter password' })).toBeInTheDocument()
-    expect(screen.getByText('user@example.com')).toBeInTheDocument()
-  })
-
-  it('starts onboarding at personal details after sign-in', async () => {
-    render(<App />)
-    enterEmail('user@example.com')
-    const password = await screen.findByLabelText('Password')
-    fireEvent.change(password, { target: { value: 'test-password' } })
-    fireEvent.submit(password.closest('form')!)
+    await signIn()
     expect(await screen.findByRole('heading', { name: 'First, a little about you' })).toBeInTheDocument()
-    expect(screen.getByLabelText('Full name')).toHaveValue('User')
+    expect(screen.getByLabelText('Full name')).toHaveValue('Asha Rao')
+    expect(screen.getByText('user@example.com')).toBeInTheDocument()
+    const [, request] = fetchMock.mock.calls.find(([url]) => url === '/api/auth/google')!
+    expect(request).toMatchObject({ method: 'POST', body: '{"credential":"google-token"}' })
   })
 
-  it('fills in details saved earlier, and can switch account', async () => {
+  it('shows why sign-in was refused, and lets the user try again', async () => {
+    answers['/api/auth/google'] = () =>
+      Response.json({ title: 'This account is disabled.' }, { status: 403 })
+    render(<App />)
+    await signIn()
+    expect(await screen.findByRole('alert')).toHaveTextContent('This account is disabled.')
+
+    answers['/api/auth/google'] = () => Response.json({ title: 'Secret detail' }, { status: 500 })
+    await signIn()
+    expect(await screen.findByText('Something went wrong. Please try again.')).toBeInTheDocument()
+
+    delete answers['/api/auth/google']
+    await signIn()
+    expect(await screen.findByText(/Could not reach Fletchwise/)).toBeInTheDocument()
+
+    answers['/api/auth/google'] = () => Response.json(USER)
+    await signIn()
+    expect(await screen.findByLabelText('Full name')).toBeInTheDocument()
+  })
+
+  it('keeps the user signed in after a reload, and fills in saved details', async () => {
+    answers['/api/me'] = () => Response.json(USER)
     saveOnboarding('user@example.com', { profile: SAVED_PROFILE })
     render(<App />)
-    enterEmail('user@example.com')
-    const password = await screen.findByLabelText('Password')
-    fireEvent.change(password, { target: { value: 'test-password' } })
-    fireEvent.submit(password.closest('form')!)
-    expect(await screen.findByLabelText('Full name')).toHaveValue('Asha Rao')
-    expect(screen.getByLabelText('Mobile number')).toHaveValue('9000000000')
+    expect(await screen.findByLabelText('Mobile number')).toHaveValue('9000000000')
+    expect(screen.queryByRole('heading', { name: 'Welcome' })).not.toBeInTheDocument()
+  })
 
+  it('opens the dashboard when onboarding was finished before', async () => {
+    answers['/api/me'] = () => Response.json(USER)
+    saveOnboarding('user@example.com', {
+      profile: SAVED_PROFILE,
+      alerts: { channels: ['email'], slots: ['morning'] },
+    })
+    render(<App />)
+    expect(await screen.findByRole('button', { name: 'Light mode' })).toBeInTheDocument()
+  })
+
+  it('signs out only when the API confirms it', async () => {
+    delete answers['/api/auth/logout']
+    render(<App />)
+    await signIn()
+    fireEvent.click(await screen.findByRole('button', { name: 'Switch account' }))
+    expect(await screen.findByText(/Could not sign you out/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Full name')).toBeInTheDocument()
+
+    answers['/api/auth/logout'] = () => new Response(null, { status: 204 })
+    fireEvent.click(screen.getByRole('button', { name: 'Switch account' }))
+    expect(await screen.findByRole('heading', { name: 'Welcome' })).toBeInTheDocument()
+  })
+
+  it('can be opened in development without the API', async () => {
+    for (const url of Object.keys(answers)) delete answers[url]
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: /sample user/ }))
+    expect(await screen.findByLabelText('Full name')).toHaveValue('Sample User')
     fireEvent.click(screen.getByRole('button', { name: 'Switch account' }))
     expect(await screen.findByRole('heading', { name: 'Welcome' })).toBeInTheDocument()
   })
@@ -82,10 +145,7 @@ describe('App', () => {
   it('moves through the onboarding steps and saves the answers', async () => {
     saveOnboarding('user@example.com', { profile: SAVED_PROFILE })
     render(<App />)
-    enterEmail('user@example.com')
-    const password = await screen.findByLabelText('Password')
-    fireEvent.change(password, { target: { value: 'test-password' } })
-    fireEvent.submit(password.closest('form')!)
+    await signIn()
     await screen.findByLabelText('Full name')
 
     fireEvent.click(screen.getByRole('button', { name: 'Next' }))
@@ -151,29 +211,13 @@ describe('App', () => {
     expect(screen.getByRole('heading', { name: 'Asha Iyer' })).toBeInTheDocument()
     expect(loadOnboarding('user@example.com')?.profile?.fullName).toBe('Asha Iyer')
 
-    // Deleting the account clears it and returns to sign-in, which is always dark.
-    saveStoredAccount({
-      email: 'user@example.com',
-      name: 'Asha',
-      password: 'test-password',
-      createdAt: '2026-01-01T00:00:00.000Z',
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'Delete account' }))
-    const dialog = screen.getByRole('dialog', { name: 'Delete your account?' })
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete account' }))
-    expect(screen.getByLabelText(/email/i)).toBeInTheDocument()
+    // Deleting the saved data signs the user out. The sign-in screen is always dark.
+    fireEvent.click(screen.getByRole('button', { name: 'Delete saved data' }))
+    const dialog = screen.getByRole('dialog', { name: 'Delete your saved data?' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete saved data' }))
+    expect(await screen.findByRole('heading', { name: 'Welcome' })).toBeInTheDocument()
     expect(document.documentElement).toHaveClass('dark')
     expect(loadOnboarding('user@example.com')).toBeNull()
-    expect(findAccountByEmail('user@example.com')).toBeNull()
-  })
-
-  it('rejects a password that is too short', async () => {
-    render(<App />)
-    enterEmail('user@example.com')
-    const password = await screen.findByLabelText('Password')
-    fireEvent.change(password, { target: { value: '123' } })
-    fireEvent.submit(password.closest('form')!)
-    expect(screen.getByRole('alert')).toHaveTextContent('at least 6 characters')
   })
 
   it('opens the terms dialog', async () => {

@@ -17,7 +17,7 @@ The React app in `frontend/`: what is built, how it is organised, and what is st
 
 | Screen | Component | Status |
 |---|---|---|
-| Sign-in, sign-up, password reset | `AuthFlowCard` | Built, mock auth |
+| Sign-in | `SignInCard` | Built, connected to the API. Google only |
 | Onboarding 1: personal details | `PersonalDetailsCard`, `OnboardingSidebar` | Built, saved in the browser only |
 | Onboarding 2: job preferences | `JobPreferencesStep` | Built, saved in the browser only |
 | Onboarding 3: skills and companies | `SkillsCompaniesStep` | Built, saved in the browser only. The resume file is not kept |
@@ -30,7 +30,7 @@ The React app in `frontend/`: what is built, how it is organised, and what is st
 | Admin: health, catalog, users | `AdminDashboardView`, `AdminHealthTab`, `AdminCatalogTab`, `AdminUsersTab` | Built, on sample data. Local development only. Changes are lost on leaving |
 | Admin: insights, plans and billing, activity log | `AdminInsightsTab`, `AdminBillingTab`, `AdminActivityTab` | Built, on sample data. Local development only. Billing is "Coming soon" |
 
-There is no router yet. `App.tsx` switches between screens with its `stage` state: `auth`, `onboarding`, then `dashboard`. The admin dashboard opens over them at `#admin`. Every sign-in goes through onboarding, with saved answers filled in. Within onboarding, `onboardingStep` is the current step. The sidebar lists all six, and a step opens once the one before it is complete. Each step saves its answers when it is completed.
+There is no router yet. `App.tsx` switches between screens with its `stage` state: `auth`, `onboarding`, then `dashboard`. The admin dashboard opens over them at `#admin`. After sign-in, a user who finished onboarding in this browser goes to the dashboard. Others go through onboarding, with saved answers filled in. Within onboarding, `onboardingStep` is the current step. The sidebar lists all six, and a step opens once the one before it is complete. Each step saves its answers when it is completed.
 
 ## Layout
 
@@ -41,7 +41,8 @@ frontend/
     main.tsx                 mounts <App /> into #root
     App.tsx                  switches between sign-in, onboarding and the dashboard
     index.css                Tailwind import, theme, background animations
-    lib/accounts.ts          MOCK account store (localStorage)
+    api/auth.ts              API calls: sign in, sign out, current user
+    auth/google.ts           loads Google's script and draws its button
     lib/onboarding.ts        MOCK store for onboarding answers (localStorage)
     lib/theme.ts             light or dark choice (localStorage), shared dashboard styles
     lib/resume.ts            resume file checks
@@ -58,8 +59,7 @@ frontend/
     data/skillsAndCompanies.ts  skills, experience, company and qualification lists
     data/locations.ts        dial codes, Indian states, built-in cities, city search
     components/
-      AuthFlowCard.tsx       sign-in, sign-up and password reset
-      OtpInput.tsx           6-digit code input
+      SignInCard.tsx         sign-in with Google
       OnboardingSidebar.tsx  onboarding progress
       PersonalDetailsCard.tsx  onboarding step 1
       JobPreferencesStep.tsx   onboarding step 2
@@ -100,28 +100,28 @@ frontend/
       Icons.tsx              logo and feature icons
 ```
 
-`src/api`, `src/auth` and `src/pages` are empty placeholders.
+`src/pages` is an empty placeholder.
 
-## Sign-in steps
+## Sign-in
 
-`AuthFlowCard` holds the current step in its `view` state.
+Google is the only way to sign in; the first sign-in also creates the account. There are no passwords.
 
-| View | Purpose | Validation |
-|---|---|---|
-| `welcome` | Enter an email, or continue with Google | Email is required and well formed |
-| `password` | Enter the password | At least 6 characters; must match if the account already exists |
-| `options` | Choose another way to sign in | none |
-| `signup` | Create an account | Name is required, valid email, password of at least 8 characters, passwords match |
-| `forgot` | Enter the email, then the 6-digit code and a new password | Code must match, new password of at least 8 characters |
+1. On load, `App` asks `GET /api/me` whether there is still a session. If so, the sign-in screen is skipped.
+2. Otherwise `SignInCard` shows Google's button. Google returns an ID token.
+3. The token goes to `POST /api/auth/google`. The API sets the session cookie, which scripts cannot read, so the frontend stores no token.
+4. "Log out" and "Switch account" call `POST /api/auth/logout`. If that fails, the user stays on the page and sees a message, because the session is still open.
 
-On success it calls `onAuthenticated({ email, name, method })`.
+- **Client id.** `VITE_GOOGLE_CLIENT_ID`, the same id as the API's `Google__ClientId`. It is public. Vite builds it into the page, so a new id needs a new build. Docker takes it from the root `.env`; for `npm run dev`, copy `frontend/.env.example` to `frontend/.env.local`. Without it the screen says that sign-in is not set up. How to get one: [backend-architecture.md](backend-architecture.md#sign-in).
+- **The button is Google's.** Google does not give an ID token to a custom button, so its look can only be changed a little.
+- **Sample user.** "Continue as sample user" opens the app without Google or the API. It exists only in local development.
+- **API errors.** The messages for 401, 403, 409 and 503 come from the API. Anything else shows a general message.
 
 ## Personal details step
 
 | Field | Required | Validation |
 |---|---|---|
 | Full name | Yes | Not empty |
-| Email | Read-only | Comes from sign-in. The "verified" label is fixed text; nothing checks the address yet |
+| Email | Read-only | Comes from Google, which has verified it |
 | Mobile number and country code | Yes | 7 to 15 digits |
 | On WhatsApp | No | On by default |
 | Current city | Yes | Not empty; free text is accepted |
@@ -209,7 +209,7 @@ Shows the chosen role, work mode, locations and plan, and the time of the first 
 | Resume | The resume's name and size, with upload, replace and remove. The skills from onboarding. Tailoring is "Coming soon" |
 | Alerts | A switch to pause alerts, the channel and time Free includes, and an empty list of recent alerts |
 | Plan | The three plans, with the current one marked. Paid plans are "Coming soon" |
-| Profile | A card for each saved answer, "Download my data" and "Delete account" |
+| Profile | A card for each saved answer, "Download my data" and "Delete saved data" |
 
 - **Sample jobs.** The 12 jobs in `data/dashboardJobs.ts` are made up, and so are their match scores. Every user sees the same ones, whatever their preferences. A "Sample jobs" label shows on the Home, Jobs and Saved tabs; remove it when the jobs come from the API.
 - **Applying.** "Mark applied" only records that the user applied. Nothing is sent to the company, and the sample links are not opened. With real jobs, add a link to `jobs.url`.
@@ -220,8 +220,8 @@ Shows the chosen role, work mode, locations and plan, and the time of the first 
 - **Recent alerts.** Always empty for now. Fill it from `email_deliveries` once the API exists.
 - **Saving.** Resume and alert changes are saved at once; there is no save button.
 - **Editing answers.** The profile cards open the onboarding forms for steps 1 to 3 in a dialog, so the rules are the same in both places. The dialog closes only with Cancel or Save, so a stray click does not lose edits. The sign-in email cannot be changed.
-- **Downloading data.** Makes `fletchwise-data.json` in the browser with the profile, answers, plan and alert setting. It never includes the password or the resume file.
-- **Deleting the account.** Removes the mock account and its answers from this browser. The API must do the real deletion: the tables that cascade from `users` are listed in [schema.md](schema.md#foreign-key-delete-behaviour).
+- **Downloading data.** Makes `fletchwise-data.json` in the browser with the profile, answers, plan and alert setting. It never includes the resume file.
+- **Deleting saved data.** Removes the answers from this browser and signs the user out. The account itself stays in the database, because the API cannot delete it yet. When it can, turn this into "Delete account": the tables that cascade from `users` are listed in [schema.md](schema.md#foreign-key-delete-behaviour).
 - **Theme.** Light or dark, saved in localStorage under `fletchwise_theme_v1`. Sign-in and onboarding are always dark.
 
 **Differences from the database.** Settle these before building the jobs API:
@@ -234,7 +234,7 @@ Shows the chosen role, work mode, locations and plan, and the time of the first 
 
 Run `npm run dev` and open `http://localhost:5173/#admin`. "User view" returns to the screen you were on.
 
-**It is not part of the production build.** The frontend has no real login yet, so `App.tsx` loads it only when `import.meta.env.DEV` is true, and Vite leaves the files out otherwise. Before changing that, connect sign-in to the API and show it only when `GET /api/me` returns the role `admin`. Every admin endpoint must check the role too.
+**It is not part of the production build.** It shows sample data and does not check the admin role yet, so `App.tsx` loads it only when `import.meta.env.DEV` is true, and Vite leaves the files out otherwise. Before changing that, show it only when `GET /api/me` returns the role `admin`. Every admin endpoint must check the role too.
 
 | Tab | Shows |
 |---|---|
@@ -270,21 +270,16 @@ Run `npm run dev` and open `http://localhost:5173/#admin`. "User view" returns t
 
 ## Mocked parts: replace before any deployment
 
-Nothing in the UI calls the API yet.
+Only sign-in uses the API.
 
 | Mock | What it does now | Replace with |
 |---|---|---|
-| Email and password | Any password is accepted for a new email. Accounts, **including plain-text passwords**, are saved in localStorage under `fletchwise_accounts_v1` | Remove it. The planned design is Google sign-in only, and `users` has no password column |
-| Continue with Google | Never contacts Google. Uses the typed email, or a sample user | Google ID token sent to `POST /api/auth/google`, which is built and sets a session cookie (see [backend-architecture.md](backend-architecture.md#sign-in)) |
 | Onboarding answers and dashboard changes | Saved in localStorage under `fletchwise_onboarding_v4`, keyed by email, **unencrypted** (includes the phone number) | Profile API, which encrypts the phone number |
 | Dashboard jobs | 12 made-up jobs, the same for every user | Jobs API |
-| Admin dashboard | Made-up data, and no login. Local development only | Admin API, with the admin role it already checks |
-| Account deletion | Clears this browser only | API endpoint that deletes the user |
+| Admin dashboard | Made-up data, and no check of the admin role. Local development only | Admin API, with the admin role it already checks |
+| Deleting saved data | Clears this browser only; the account stays | API endpoint that deletes the user |
 | Saved and applied jobs | Kept in memory until logout or reload | New table and API |
 | Resume upload | Saves the file's details only, not the file | Upload to the API, which must check the file type itself |
-| Password reset | Creates the code in the browser and shows it on screen | Remove it together with passwords |
-
-Use throwaway passwords when testing.
 
 ## Tests
 
@@ -292,7 +287,8 @@ Run `npm test` in `frontend/`. CI runs lint, tests and the build on every pull r
 
 | File | Covers |
 |---|---|
-| `src/App.test.tsx` | Sign-in screen content, email and password validation, moving on to onboarding, moving between steps, reloading saved details, opening the dashboard, the theme, saving dashboard changes, deleting the account, switching account, the Terms dialog |
+| `src/App.test.tsx` | Signing in, sign-in errors, an existing session, signing out, the sample user, moving on to onboarding, moving between steps, reloading saved details, opening the dashboard, the theme, saving dashboard changes, deleting saved data, the Terms dialog |
+| `src/auth/google.test.ts` | Client id checks, loading Google's script once, trying again after a failure |
 | `src/components/PersonalDetailsCard.test.tsx` | Required fields, LinkedIn validation, clearing errors, city search while offline |
 | `src/components/JobPreferencesStep.test.tsx` | Required fields, when a city is needed, clearing cities for Remote, choosing two different roles, the two-city limit |
 | `src/components/SkillsCompaniesStep.test.tsx` | Required fields, adding skills, the skill limit, exact years, resume checks |

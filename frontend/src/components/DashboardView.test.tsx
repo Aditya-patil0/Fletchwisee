@@ -8,7 +8,7 @@ function renderDashboard() {
     onResumeChange: vi.fn(),
     onAlertsEnabledChange: vi.fn(),
     onDetailsChange: vi.fn(),
-    onDeleteAccount: vi.fn(),
+    onDeleteData: vi.fn(),
     onLogout: vi.fn(),
     onNotify: vi.fn(),
   };
@@ -18,7 +18,6 @@ function renderDashboard() {
       profile={{
         fullName: 'Asha Rao',
         email: 'asha@example.com',
-        authProvider: 'password',
         countryIso: 'IN',
         phoneNumber: '9876543210',
         city: 'Pune',

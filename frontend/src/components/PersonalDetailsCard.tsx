@@ -7,7 +7,6 @@ import { CityCombobox } from './CityCombobox';
 export interface UserProfileData {
   fullName: string;
   email: string;
-  authProvider: 'google' | 'password';
   countryIso: string;
   phoneNumber: string;
   city: string;
@@ -230,7 +229,7 @@ export function PersonalDetailsCard({
             <div className="flex h-[44px] w-full items-center justify-between gap-2 rounded-[9px] border border-[#E5E8F0] bg-[#F4F6FA] px-3.5">
               <span className="truncate text-[13.5px] text-[#6B7284]">{profile.email}</span>
               <span className="shrink-0 rounded-full bg-[#E8ECF4] px-2.5 py-0.5 text-[11px] font-medium text-[#555D70] whitespace-nowrap">
-                {profile.authProvider === 'google' ? 'from Google' : 'verified'}
+                from Google
               </span>
             </div>
           </div>

@@ -40,7 +40,7 @@ interface DashboardProfileTabProps {
   alertsEnabled: boolean;
   onDetailsChange: (changes: DetailsChanges) => void;
   onSelectTab: (tab: DashboardTab) => void;
-  onDeleteAccount: () => void;
+  onDeleteData: () => void;
 }
 
 interface ProfileCard {
@@ -55,7 +55,7 @@ const PLAN_NAMES: Record<PlanId, string> = { free: 'Free', pro: 'Pro', premium: 
 /** Cities are saved as "Pune, Maharashtra"; the cards show only the first part. */
 const shortCity = (city: string) => city.split(',')[0].trim();
 
-/** Profile tab: review and edit the onboarding answers, download them, or delete the account. */
+/** Profile tab: review and edit the onboarding answers, download them, or delete them. */
 export function DashboardProfileTab({
   theme,
   profile,
@@ -65,7 +65,7 @@ export function DashboardProfileTab({
   alertsEnabled,
   onDetailsChange,
   onSelectTab,
-  onDeleteAccount,
+  onDeleteData,
 }: DashboardProfileTabProps) {
   const isLight = theme === 'light';
   const { panel, mutedText } = getDashboardStyles(theme);
@@ -222,7 +222,7 @@ export function DashboardProfileTab({
           }`}
         >
           <Trash2 aria-hidden="true" className="h-4 w-4" />
-          Delete account
+          Delete saved data
         </button>
       </div>
 
@@ -247,11 +247,11 @@ export function DashboardProfileTab({
           className="max-w-[420px] p-6"
         >
           <h2 id="delete-account-title" className="text-[17px] font-extrabold text-[#111318]">
-            Delete your account?
+            Delete your saved data?
           </h2>
           <p className="mt-2 text-[13.5px] leading-relaxed text-[#5C6375]">
-            Your sign-in, profile, preferences and alert settings will be deleted from this browser.
-            This cannot be undone.
+            Your profile, preferences and alert settings will be deleted from this browser, and you
+            will be signed out. This cannot be undone. Your Fletchwise account itself stays.
           </p>
           <div className="mt-5 flex justify-end gap-2">
             <button
@@ -263,10 +263,10 @@ export function DashboardProfileTab({
             </button>
             <button
               type="button"
-              onClick={onDeleteAccount}
+              onClick={onDeleteData}
               className="h-9 cursor-pointer rounded-lg bg-[#DC2626] px-4 text-[13px] font-semibold text-white hover:bg-[#B91C1C]"
             >
-              Delete account
+              Delete saved data
             </button>
           </div>
         </Dialog>
