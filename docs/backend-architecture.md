@@ -65,7 +65,7 @@ dotnet ef migrations has-pending-model-changes --project src/JobAlert.Infrastruc
 | Setting | Source |
 |---------|--------|
 | `ConnectionStrings:Default` | `ConnectionStrings__Default` |
-| `Google:ClientId` | `Google__ClientId`. Until it is real, sign-in returns 503 |
+| `Google:ClientId` | `Google__ClientId`. Until it is real, sign-in returns 503. Docker also builds it into the frontend, so rebuild after changing it |
 | `Jwt:Key` | `Jwt__Key`. Secret, at least 32 characters. The app does not start with a short key or the dummy one. Changing it signs everyone out |
 | `Jwt:LifetimeDays` | `appsettings.json`, 7. How long a session lasts |
 | `Admin:Emails` | `Admin__Emails`, comma-separated. These users become admin when they sign in |

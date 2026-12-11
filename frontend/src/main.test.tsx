@@ -27,7 +27,7 @@ describe('app startup', () => {
       await import('./main.tsx')
     })
 
-    const heading = screen.getByRole('heading', { name: 'Welcome' })
+    const heading = await screen.findByRole('heading', { name: 'Welcome' })
     expect(document.getElementById('root')).toContainElement(heading)
   })
 

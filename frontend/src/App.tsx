@@ -1,5 +1,7 @@
-import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useEffectEvent, useRef, useState } from 'react';
+import { Loader2 } from 'lucide-react';
 import { motion, MotionConfig } from 'motion/react';
+import { getCurrentUser, signOut, type CurrentUser } from './api/auth';
 import {
   ClockFeatureIcon,
   FletchwiseLogoIcon,
@@ -9,7 +11,6 @@ import {
 } from './components/Icons';
 import { LeftPanelRings, RightCanvasRings } from './components/BackgroundRings';
 import { LegalModal, type LegalModalType } from './components/LegalModal';
-import { AuthFlowCard, type AuthenticatedPayload } from './components/AuthFlowCard';
 import { AlertsStep, type AlertsPreferencesData } from './components/AlertsStep';
 import { AllSetStep } from './components/AllSetStep';
 import { CelebrationCanvas } from './components/CelebrationCanvas';
@@ -24,13 +25,14 @@ import {
   type ResumeFileData,
   type SkillsCompaniesData,
 } from './components/SkillsCompaniesStep';
+import { SignInCard } from './components/SignInCard';
 import { Toast } from './components/Toast';
-import { deleteStoredAccount } from './lib/accounts';
 import { deleteOnboarding, loadOnboarding, saveOnboarding } from './lib/onboarding';
 import { loadTheme, saveTheme, type Theme } from './lib/theme';
 
-// There is no admin login yet, so the admin dashboard exists only in local development. Vite
-// replaces `import.meta.env.DEV` with false in a production build, which leaves the file out.
+// The admin dashboard shows sample data and does not check the admin role yet, so it exists only in
+// local development. Vite replaces `import.meta.env.DEV` with false in a production build, which
+// leaves the file out.
 const AdminDashboardView = import.meta.env.DEV
   ? lazy(() => import('./components/AdminDashboardView'))
   : null;
@@ -71,7 +73,6 @@ const FEATURES: FeatureItem[] = [
 const EMPTY_PROFILE: UserProfileData = {
   fullName: '',
   email: '',
-  authProvider: 'google',
   countryIso: 'IN',
   phoneNumber: '',
   city: '',
@@ -97,6 +98,9 @@ const DEFAULT_SKILLS_COMPANIES: SkillsCompaniesData = {
   resume: null,
 };
 
+// Used by the development-only button on the sign-in screen. Has no session in the API.
+const SAMPLE_USER = { email: 'sample@example.com', fullName: 'Sample User' };
+
 // Index of the final onboarding step, "All set".
 const LAST_STEP = 5;
 
@@ -112,6 +116,8 @@ const STEP_HEADING_IDS = [
 
 export default function App() {
   const [stage, setStage] = useState<'auth' | 'onboarding' | 'dashboard'>('auth');
+  // True until we know whether the browser still has a session from an earlier visit.
+  const [checkingSession, setCheckingSession] = useState(true);
   // Kept apart from `stage`, so leaving the admin dashboard returns to the screen before it.
   const [adminRequested, setAdminRequested] = useState(isAdminUrl);
   const showAdmin = AdminDashboardView !== null && adminRequested;
@@ -169,16 +175,16 @@ export default function App() {
     }, 4500);
   };
 
-  // Start onboarding, filling in anything this user saved earlier in this browser.
-  const handleAuthenticated = (user: AuthenticatedPayload) => {
+  // Opens the dashboard if this user finished onboarding in this browser. Otherwise starts
+  // onboarding, filling in anything they saved here earlier.
+  const handleSignedIn = (user: { email: string; fullName: string | null }) => {
     const saved = loadOnboarding(user.email);
     setProfile({
       ...EMPTY_PROFILE,
-      fullName: user.name,
+      fullName: user.fullName ?? '',
       ...saved?.profile,
-      // The email and provider always come from the current sign-in, never from saved data.
+      // The email always comes from the current sign-in, never from saved data.
       email: user.email,
-      authProvider: user.method,
     });
     setJobPreferences(saved?.preferences ?? DEFAULT_PREFERENCES);
     setSkillsCompanies(saved?.skillsCompanies ?? DEFAULT_SKILLS_COMPANIES);
@@ -187,8 +193,24 @@ export default function App() {
     setOnboardingStep(0);
     setMaxCompletedStep(-1);
     setStepDirection(1);
-    setStage('onboarding');
+    // Alerts is the last step with answers, so having them means onboarding was finished.
+    setStage(saved?.alerts ? 'dashboard' : 'onboarding');
   };
+
+  const finishSessionCheck = useEffectEvent((user: CurrentUser | null) => {
+    if (user) handleSignedIn(user);
+    setCheckingSession(false);
+  });
+
+  useEffect(() => {
+    let ignore = false;
+    void getCurrentUser().then((user) => {
+      if (!ignore) finishSessionCheck(user);
+    });
+    return () => {
+      ignore = true;
+    };
+  }, []);
 
   const goToStep = (next: number) => {
     if (next < 0 || next > LAST_STEP) return;
@@ -263,13 +285,20 @@ export default function App() {
     }
   };
 
-  const handleSwitchAccount = () => {
+  /** Ends the session and returns to the sign-in screen. Returns false if the API did not answer. */
+  const handleSignOut = async (): Promise<boolean> => {
+    // Leaving the screen while the session is still open would only look like signing out.
+    if (profile.email !== SAMPLE_USER.email && !(await signOut())) {
+      showNotification('Could not sign you out. Check your connection and try again.');
+      return false;
+    }
     setProfile(EMPTY_PROFILE);
     setJobPreferences(DEFAULT_PREFERENCES);
     setSkillsCompanies(DEFAULT_SKILLS_COMPANIES);
     setSelectedPlan(null);
     setAlertsEnabled(true);
     setStage('auth');
+    return true;
   };
 
   // Saves one edited form from the dashboard's profile tab.
@@ -286,14 +315,14 @@ export default function App() {
     );
   };
 
-  // MOCK: accounts exist only in this browser, so that is all there is to delete.
-  const handleDeleteAccount = () => {
-    if (!deleteOnboarding(profile.email) || !deleteStoredAccount(profile.email)) {
-      showNotification('Could not delete your account from this browser.');
-      return;
-    }
-    handleSwitchAccount();
-    showNotification('Your account is deleted from this browser.');
+  // The answers are only in this browser. The account is in the API, which cannot delete it yet.
+  const handleDeleteData = async () => {
+    if (!(await handleSignOut())) return;
+    showNotification(
+      deleteOnboarding(profile.email)
+        ? 'Your saved data is deleted from this browser.'
+        : 'You are signed out, but your saved data could not be deleted from this browser.'
+    );
   };
 
   const isCelebrating = stage === 'onboarding' && onboardingStep === LAST_STEP;
@@ -329,8 +358,8 @@ export default function App() {
           onResumeChange={handleResumeChange}
           onAlertsEnabledChange={handleAlertsEnabledChange}
           onDetailsChange={handleDetailsChange}
-          onDeleteAccount={handleDeleteAccount}
-          onLogout={handleSwitchAccount}
+          onDeleteData={handleDeleteData}
+          onLogout={handleSignOut}
           onNotify={showNotification}
         />
         <Toast message={notice} onDismiss={() => setNotice(null)} />
@@ -447,7 +476,7 @@ export default function App() {
                   maxImplementedIndex={LAST_STEP}
                   firstName={firstName}
                   onSelectStep={goToStep}
-                  onSignOut={handleSwitchAccount}
+                  onSignOut={handleSignOut}
                 />
               </motion.div>
             )}
@@ -468,7 +497,18 @@ export default function App() {
                 transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
                 className="flex w-full justify-center"
               >
-                <AuthFlowCard onNotify={showNotification} onAuthenticated={handleAuthenticated} />
+                {checkingSession ? (
+                  <Loader2
+                    role="status"
+                    aria-label="Loading"
+                    className="h-7 w-7 animate-spin text-[#8B6BFF]"
+                  />
+                ) : (
+                  <SignInCard
+                    onSignedIn={handleSignedIn}
+                    onUseSampleUser={() => handleSignedIn(SAMPLE_USER)}
+                  />
+                )}
               </motion.div>
             ) : (
               <motion.section

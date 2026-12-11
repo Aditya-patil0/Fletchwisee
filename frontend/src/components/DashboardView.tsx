@@ -30,7 +30,7 @@ interface DashboardViewProps {
   onResumeChange: (resume: ResumeFileData | null) => void;
   onAlertsEnabledChange: (enabled: boolean) => void;
   onDetailsChange: (changes: DetailsChanges) => void;
-  onDeleteAccount: () => void;
+  onDeleteData: () => void;
   onLogout: () => void;
   onNotify: (message: string) => void;
 }
@@ -69,7 +69,7 @@ export function DashboardView({
   onResumeChange,
   onAlertsEnabledChange,
   onDetailsChange,
-  onDeleteAccount,
+  onDeleteData,
   onLogout,
   onNotify,
 }: DashboardViewProps) {
@@ -407,7 +407,7 @@ export function DashboardView({
               alertsEnabled={alertsEnabled}
               onDetailsChange={onDetailsChange}
               onSelectTab={setActiveTab}
-              onDeleteAccount={onDeleteAccount}
+              onDeleteData={onDeleteData}
             />
           )}
         </div>

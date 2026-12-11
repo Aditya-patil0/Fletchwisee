@@ -19,14 +19,15 @@ describe('App: admin dashboard', () => {
   it('opens at #admin in development, and "User view" leaves it', async () => {
     await renderAppAtAdmin()
     fireEvent.click(await screen.findByRole('button', { name: 'User view' }, { timeout: 15000 }))
-    expect(screen.getByRole('heading', { name: 'Welcome' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Welcome' })).toBeInTheDocument()
     expect(window.location.hash).toBe('')
   }, 20000)
 
   it('does not exist in a production build', async () => {
     vi.stubEnv('DEV', false)
     await renderAppAtAdmin()
-    expect(screen.getByRole('heading', { name: 'Welcome' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Welcome' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /sample user/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('navigation', { name: 'Admin' })).not.toBeInTheDocument()
   }, 20000)
 })

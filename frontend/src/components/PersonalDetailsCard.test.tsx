@@ -6,7 +6,6 @@ import { PersonalDetailsCard, type UserProfileData } from './PersonalDetailsCard
 const VALID: UserProfileData = {
   fullName: 'Asha Rao',
   email: 'asha@example.com',
-  authProvider: 'password',
   countryIso: 'IN',
   phoneNumber: '9000000000',
   city: 'Pune',

@@ -1,6 +1,9 @@
 services:
   frontend:
-    build: ./frontend
+    build:
+      context: ./frontend
+      args:
+        - VITE_GOOGLE_CLIENT_ID=${Google__ClientId}
     ports:
       - "80:80" # the only service reachable from the host
     depends_on:

@@ -9,7 +9,7 @@ function renderTab() {
   const handlers = {
     onDetailsChange: vi.fn(),
     onSelectTab: vi.fn(),
-    onDeleteAccount: vi.fn(),
+    onDeleteData: vi.fn(),
   };
   render(
     <DashboardProfileTab
@@ -17,7 +17,6 @@ function renderTab() {
       profile={{
         fullName: 'Asha Rao',
         email: 'asha@example.com',
-        authProvider: 'password',
         countryIso: 'IN',
         phoneNumber: '9876543210',
         city: 'Pune, Maharashtra',
@@ -136,17 +135,17 @@ describe('DashboardProfileTab', () => {
     );
   });
 
-  it('deletes the account only after confirmation', () => {
-    const { onDeleteAccount } = renderTab();
-    openCard(/^Delete account/);
+  it('deletes the saved data only after confirmation', () => {
+    const { onDeleteData } = renderTab();
+    openCard(/^Delete saved data/);
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(onDeleteAccount).not.toHaveBeenCalled();
+    expect(onDeleteData).not.toHaveBeenCalled();
 
-    openCard(/^Delete account/);
-    const dialog = screen.getByRole('dialog', { name: 'Delete your account?' });
+    openCard(/^Delete saved data/);
+    const dialog = screen.getByRole('dialog', { name: 'Delete your saved data?' });
     expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete account' }));
-    expect(onDeleteAccount).toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete saved data' }));
+    expect(onDeleteData).toHaveBeenCalled();
   });
 });
