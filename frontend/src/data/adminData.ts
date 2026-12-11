@@ -87,8 +87,21 @@ export const SAMPLE_FETCH_RUNS: AdminFetchRun[] = [
 
 export type AdminPlan = 'free' | 'pro' | 'premium';
 
-/** `plans.max_slots_per_day`. */
-export const MAX_ALERT_TIMES: Record<AdminPlan, number> = { free: 1, pro: 3, premium: 3 };
+/** The `plans` table, as the database is seeded. */
+export const PLANS: {
+  code: AdminPlan;
+  name: string;
+  priceInr: number;
+  /** `max_slots_per_day`. */
+  maxAlertTimes: number;
+  /** Null means all jobs. */
+  maxJobsPerEmail: number | null;
+  allowsOnDemand: boolean;
+}[] = [
+  { code: 'free', name: 'Free', priceInr: 0, maxAlertTimes: 1, maxJobsPerEmail: 4, allowsOnDemand: false },
+  { code: 'pro', name: 'Pro', priceInr: 200, maxAlertTimes: 3, maxJobsPerEmail: null, allowsOnDemand: false },
+  { code: 'premium', name: 'Premium', priceInr: 1000, maxAlertTimes: 3, maxJobsPerEmail: null, allowsOnDemand: true },
+];
 
 /** A finished row of `email_deliveries`. */
 export interface AdminEmail {
@@ -211,13 +224,15 @@ export const SAMPLE_USERS: AdminUser[] = [
 /** One admin change, as `audit_log` will record it. */
 export interface AdminActivity {
   id: number;
+  category: 'Catalog' | 'Users';
   message: string;
   time: string;
 }
 
 /** Newest first. */
 export const SAMPLE_ACTIVITY: AdminActivity[] = [
-  { id: 3, message: 'Added company Acme Labs', time: '1 d ago' },
-  { id: 2, message: 'Updated the keywords of Backend Engineer', time: '2 d ago' },
-  { id: 1, message: 'Set ZetaLabs to inactive', time: '12 d ago' },
+  { id: 4, category: 'Catalog', message: 'Added company Acme Labs', time: '1 d ago' },
+  { id: 3, category: 'Catalog', message: 'Updated role Backend Engineer', time: '2 d ago' },
+  { id: 2, category: 'Users', message: 'Disabled user Sneha Patel', time: '6 d ago' },
+  { id: 1, category: 'Catalog', message: 'Set ZetaLabs to inactive', time: '12 d ago' },
 ];

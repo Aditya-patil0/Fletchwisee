@@ -21,6 +21,7 @@ interface AdminHealthTabProps {
   activity: AdminActivity[];
   onOpenFailingCompanies: () => void;
   onOpenFailedEmails: () => void;
+  onOpenActivity: () => void;
 }
 
 // Days covered by each period. Today is day 0.
@@ -62,6 +63,7 @@ export function AdminHealthTab({
   activity,
   onOpenFailingCompanies,
   onOpenFailedEmails,
+  onOpenActivity,
 }: AdminHealthTabProps) {
   const { panel, mutedText, button, divide } = getAdminStyles(theme);
   const [period, setPeriod] = useState<Period>('Today');
@@ -280,9 +282,19 @@ export function AdminHealthTab({
       </div>
 
       <section aria-labelledby="activity-heading" className={`sm:p-5 ${card}`}>
-        <h2 id="activity-heading" className="text-[15.5px] font-bold">
-          Recent activity
-        </h2>
+        <div className="flex items-center justify-between gap-3">
+          <h2 id="activity-heading" className="text-[15.5px] font-bold">
+            Recent activity
+          </h2>
+          <button
+            type="button"
+            aria-label="View all activity"
+            onClick={onOpenActivity}
+            className={smallButton}
+          >
+            View all
+          </button>
+        </div>
         <p className={`mt-0.5 text-[12px] ${mutedText}`}>Changes made by admins</p>
         <ul className={`mt-2 divide-y ${divide}`}>
           {activity.slice(0, ACTIVITY_COUNT).map((entry) => (

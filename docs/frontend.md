@@ -28,7 +28,7 @@ The React app in `frontend/`: what is built, how it is organised, and what is st
 | Dashboard: resume, alerts, plan | `DashboardResumeTab`, `DashboardAlertsTab`, `DashboardPlanTab` | Built, saved in the browser only. Resume tailoring and paid plans are "Coming soon" |
 | Dashboard: profile | `DashboardProfileTab`, `EditDetailsDialog` | Built, saved in the browser only |
 | Admin: health, catalog, users | `AdminDashboardView`, `AdminHealthTab`, `AdminCatalogTab`, `AdminUsersTab` | Built, on sample data. Local development only. Changes are lost on leaving |
-| Admin: insights, plans and billing, activity log | none yet | Planned |
+| Admin: insights, plans and billing, activity log | `AdminInsightsTab`, `AdminBillingTab`, `AdminActivityTab` | Built, on sample data. Local development only. Billing is "Coming soon" |
 
 There is no router yet. `App.tsx` switches between screens with its `stage` state: `auth`, `onboarding`, then `dashboard`. The admin dashboard opens over them at `#admin`. Every sign-in goes through onboarding, with saved answers filled in. Within onboarding, `onboardingStep` is the current step. The sidebar lists all six, and a step opens once the one before it is complete. Each step saves its answers when it is completed.
 
@@ -47,9 +47,11 @@ frontend/
     lib/resume.ts            resume file checks
     lib/jobFilters.ts        job search and filters
     lib/profileCompleteness.ts  profile score
-    lib/download.ts          downloads data as a JSON file
+    lib/download.ts          downloads data as a JSON or CSV file
+    lib/chart.ts             chart colours, axis values, money and percentages
     lib/pagination.ts        page count and range for lists
-    data/adminData.ts        SAMPLE companies, roles, users and fetch runs for admin
+    data/adminData.ts        SAMPLE companies, roles, users and fetch runs for admin, and the plans
+    data/adminInsights.ts    SAMPLE history for the admin charts
     data/dashboardJobs.ts    SAMPLE jobs
     data/alertOptions.ts     alert channels and times, and what Free includes
     data/roles.ts            role list (placeholder)
@@ -79,6 +81,10 @@ frontend/
       AdminCompanies.tsx     company list and form
       AdminRoles.tsx         role list and keyword form
       AdminUsersTab.tsx      user list and details
+      AdminInsightsTab.tsx   revenue and performance trends
+      AdminCharts.tsx        column chart and bar list
+      AdminBillingTab.tsx    plans and their limits
+      AdminActivityTab.tsx   all admin changes
       AdminControls.tsx      search, filters, paging, switch, side panel, text field
       JobCard.tsx            one job in a list
       JobFilterBar.tsx       category, location, work mode and experience filters
@@ -236,6 +242,10 @@ Run `npm run dev` and open `http://localhost:5173/#admin`. "User view" returns t
 | Catalog: companies | Search, filters, add, edit, and a switch to stop fetching a company |
 | Catalog: roles | Search, add, and edit the title keywords |
 | Users | Search, filters, and a panel with preferences and recent emails. An admin can change the plan, admin access, and disable the user |
+| Insights: revenue | Recurring revenue, paid users, churn, revenue by plan, subscriptions, sign-up to paid, recent payments |
+| Insights: performance | Emails sent, delivered and bounced, send delay, new and matched jobs, fetch runs, top roles and companies |
+| Plans & billing | The three plans, their limits and number of users. Read-only |
+| Activity log | Every admin change, with a filter and a JSON export |
 
 - **Sample data.** Everything comes from `data/adminData.ts`. The people and companies are made up; the role names and keywords are the seeded ones. Changes stay in memory.
 - **Counts.** The Health figures are worked out from the same lists the other tabs show, so a change there shows up on Health.
@@ -243,10 +253,16 @@ Run `npm run dev` and open `http://localhost:5173/#admin`. "User view" returns t
 - **Company rules.** The name and the board slug must be unique, as in `companies`. The slug is saved in lower case. The website is optional.
 - **Role rules.** The name must be unique, with at least one keyword. Keywords are saved in lower case, without repeats.
 - **Alert times.** A lower plan uses only the first times the user chose, up to `plans.max_slots_per_day`.
-- **Recent activity.** Every change adds a line, as the API must do in `audit_log`.
+- **Recent activity.** Every change adds a line, as the API must do in `audit_log`. Health shows the last five, the activity log shows all.
+- **Insights has its own sample.** `data/adminInsights.ts` describes a bigger user base than the other tabs, and the page says so. Only the top roles and companies come from the Catalog tab. All totals and percentages are worked out from the sample.
+- **Charts.** Plain HTML, no chart library. Each has a "Table" button with every value. Colours come from `SERIES_COLORS` in `lib/chart.ts`; blue and violet must not sit next to each other, because people with red-green colour blindness cannot tell them apart.
+- **Exports.** The files are made in the browser and have "sample" in their names.
 
 **For the API.**
 
+- **Revenue** can come from `subscriptions`, `payments` and `plans`, once billing exists. Use the price paid, not today's plan price.
+- **Performance** can come from `email_deliveries`, `jobs`, `job_roles` and `fetch_runs`. Bounces need the webhook.
+- **Not recorded anywhere,** so left out: who viewed the plans, daily active users, and users without any matching job.
 - **No retry or resend actions.** The design has buttons to retry companies, emails and fetch runs, to resend an alert, and to check a board slug. They only pretended to work, so they were left out. Each needs an endpoint.
 - **Company types.** The form offers the three in `company_types`. The design also has GCC; see [Skills and companies step](#skills-and-companies-step).
 - **Phone numbers are not shown.** They are stored encrypted. Decide whether admins need them.
@@ -289,5 +305,7 @@ Run `npm test` in `frontend/`. CI runs lint, tests and the build on every pull r
 | `src/components/DashboardPlanTab.test.tsx` | The current plan, paid plans cannot be bought |
 | `src/components/DashboardProfileTab.test.tsx` | Summaries, editing with the onboarding checks, cancelling, data download, confirming deletion |
 | `src/components/AdminDashboardView.test.tsx` | Health counts, opening issues, company search, paging and form checks, role keywords, user filters and changes, focus |
+| `src/components/AdminInsightsTab.test.tsx` | Revenue and performance figures, chart readout and table, exports, plans, the activity log |
+| `src/data/adminInsights.test.ts`, `src/lib/chart.test.ts` | The sample history adds up; axis values, money and percentages |
 | `src/App.admin.test.tsx` | `#admin` opens in development and does nothing in a production build |
 | `src/main.test.tsx` | The app mounts into the real `index.html`; page title and language |
