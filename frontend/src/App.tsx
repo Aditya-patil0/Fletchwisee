@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion, MotionConfig } from 'motion/react';
-import { CheckCircle2, X } from 'lucide-react';
+import { motion, MotionConfig } from 'motion/react';
 import {
   ClockFeatureIcon,
   FletchwiseLogoIcon,
@@ -15,11 +14,14 @@ import { AlertsStep, type AlertsPreferencesData } from './components/AlertsStep'
 import { AllSetStep } from './components/AllSetStep';
 import { CelebrationCanvas } from './components/CelebrationCanvas';
 import { ChoosePlanStep, type PlanId } from './components/ChoosePlanStep';
+import { DashboardView } from './components/DashboardView';
 import { JobPreferencesStep, type JobPreferencesData } from './components/JobPreferencesStep';
 import { OnboardingSidebar } from './components/OnboardingSidebar';
 import { PersonalDetailsCard, type UserProfileData } from './components/PersonalDetailsCard';
 import { SkillsCompaniesStep, type SkillsCompaniesData } from './components/SkillsCompaniesStep';
+import { Toast } from './components/Toast';
 import { loadOnboarding, saveOnboarding } from './lib/onboarding';
+import { loadTheme, saveTheme, type Theme } from './lib/theme';
 
 interface FeatureItem {
   id: string;
@@ -92,7 +94,8 @@ const STEP_HEADING_IDS = [
 ];
 
 export default function App() {
-  const [stage, setStage] = useState<'auth' | 'onboarding'>('auth');
+  const [stage, setStage] = useState<'auth' | 'onboarding' | 'dashboard'>('auth');
+  const [theme, setTheme] = useState<Theme>(loadTheme);
   const [profile, setProfile] = useState<UserProfileData>(EMPTY_PROFILE);
   const [jobPreferences, setJobPreferences] = useState<JobPreferencesData>(DEFAULT_PREFERENCES);
   const [skillsCompanies, setSkillsCompanies] =
@@ -113,6 +116,16 @@ export default function App() {
     },
     []
   );
+
+  // Sign-in and onboarding are always dark; the theme choice applies to the dashboard.
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', stage !== 'dashboard' || theme === 'dark');
+  }, [stage, theme]);
+
+  const handleThemeChange = (next: Theme) => {
+    setTheme(next);
+    saveTheme(next);
+  };
 
   const showNotification = (message: string) => {
     if (dismissRef.current) window.clearTimeout(dismissRef.current);
@@ -199,9 +212,6 @@ export default function App() {
     goToStep(LAST_STEP);
   };
 
-  // The dashboard arrives in the next PR.
-  const handleOpenDashboard = () => showNotification('Your dashboard is coming soon.');
-
   const handleSwitchAccount = () => {
     setProfile(EMPTY_PROFILE);
     setJobPreferences(DEFAULT_PREFERENCES);
@@ -212,6 +222,24 @@ export default function App() {
 
   const isCelebrating = stage === 'onboarding' && onboardingStep === LAST_STEP;
   const firstName = profile.fullName.trim().split(/\s+/)[0] || '';
+
+  if (stage === 'dashboard') {
+    return (
+      <MotionConfig reducedMotion="user">
+        <DashboardView
+          theme={theme}
+          onToggleTheme={handleThemeChange}
+          profile={profile}
+          jobPreferences={jobPreferences}
+          skillsCompanies={skillsCompanies}
+          plan={selectedPlan ?? 'free'}
+          onLogout={handleSwitchAccount}
+          onNotify={showNotification}
+        />
+        <Toast message={notice} onDismiss={() => setNotice(null)} />
+      </MotionConfig>
+    );
+  }
 
   return (
     <MotionConfig reducedMotion="user">
@@ -407,38 +435,14 @@ export default function App() {
                     plan={selectedPlan ?? 'free'}
                     alertSlots={['morning']}
                     celebrating={isCelebrating}
-                    onOpenDashboard={handleOpenDashboard}
+                    onOpenDashboard={() => setStage('dashboard')}
                   />
                 )}
               </motion.section>
             )}
           </div>
 
-          {/* Non-intrusive toast feedback */}
-          <AnimatePresence>
-            {notice && (
-              <motion.div
-                initial={{ opacity: 0, y: 12, scale: 0.98 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: 8, scale: 0.98 }}
-                transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-                role="status"
-                aria-live="polite"
-                className="fixed bottom-4 right-4 left-4 z-40 flex items-center gap-2.5 rounded-xl border border-white/12 bg-[#1D1230]/95 px-4 py-3 text-[13px] text-[#EAE5F5] shadow-2xl backdrop-blur-md sm:bottom-5 sm:right-5 sm:left-auto sm:max-w-sm"
-              >
-                <CheckCircle2 className="h-4 w-4 shrink-0 text-[#8B6BFF]" aria-hidden="true" />
-                <span className="flex-1 leading-snug">{notice}</span>
-                <button
-                  type="button"
-                  onClick={() => setNotice(null)}
-                  aria-label="Dismiss notification"
-                  className="ml-1 flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-[#9D95B3] transition-colors hover:bg-white/10 hover:text-white"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </motion.div>
-            )}
-          </AnimatePresence>
+          <Toast message={notice} onDismiss={() => setNotice(null)} />
         </main>
 
         <LegalModal type={legalModal} onClose={() => setLegalModal(null)} />

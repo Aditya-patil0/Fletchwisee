@@ -1,9 +1,14 @@
+import { useId } from 'react';
+
 
 interface IconProps {
   className?: string;
 }
 
 export function FletchwiseLogoIcon({ className = 'w-7 h-7' }: IconProps) {
+  // Unique per logo: a gradient shared with a hidden logo would not be drawn.
+  const id = useId();
+
   return (
     <svg
       viewBox="0 0 32 32"
@@ -13,12 +18,12 @@ export function FletchwiseLogoIcon({ className = 'w-7 h-7' }: IconProps) {
       aria-hidden="true"
     >
       <defs>
-        <linearGradient id="fletch-grad" x1="4" y1="26" x2="28" y2="5" gradientUnits="userSpaceOnUse">
+        <linearGradient id={`${id}-stroke`} x1="4" y1="26" x2="28" y2="5" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#5B6BFF" />
           <stop offset="55%" stopColor="#7C5CFF" />
           <stop offset="100%" stopColor="#9A7BFF" />
         </linearGradient>
-        <linearGradient id="fletch-fill" x1="5" y1="18" x2="27" y2="5" gradientUnits="userSpaceOnUse">
+        <linearGradient id={`${id}-fill`} x1="5" y1="18" x2="27" y2="5" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#5B6BFF" stopOpacity="0.22" />
           <stop offset="100%" stopColor="#9A7BFF" stopOpacity="0.34" />
         </linearGradient>
@@ -26,15 +31,15 @@ export function FletchwiseLogoIcon({ className = 'w-7 h-7' }: IconProps) {
       {/* Outer folded paper-dart silhouette */}
       <path
         d="M27.2 5.3L4.9 13.7C4.2 14 4.2 15 4.9 15.3L13.2 18.8L16.7 27.1C17 27.8 18 27.8 18.3 27.1L26.7 4.8C26.9 4.4 27.4 4.9 27.2 5.3Z"
-        fill="url(#fletch-fill)"
-        stroke="url(#fletch-grad)"
+        fill={`url(#${id}-fill)`}
+        stroke={`url(#${id}-stroke)`}
         strokeWidth="1.9"
         strokeLinejoin="round"
       />
       {/* Inner crease line */}
       <path
         d="M26.5 5.5L13.2 18.8"
-        stroke="url(#fletch-grad)"
+        stroke={`url(#${id}-stroke)`}
         strokeWidth="1.8"
         strokeLinecap="round"
         strokeLinejoin="round"

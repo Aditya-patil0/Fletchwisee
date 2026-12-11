@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import App from './App'
 import type { UserProfileData } from './components/PersonalDetailsCard'
 import { loadOnboarding, saveOnboarding } from './lib/onboarding'
+import { loadTheme } from './lib/theme'
 
 const SAVED_PROFILE: UserProfileData = {
   fullName: 'Asha Rao',
@@ -120,6 +121,18 @@ describe('App', () => {
     await screen.findByRole('heading', { name: 'What roles are you looking for?' })
     fireEvent.click(screen.getByRole('button', { name: 'Back' }))
     expect(await screen.findByLabelText('Full name')).toHaveValue('Asha Rao')
+
+    // The last step opens the dashboard. The light theme applies there only.
+    fireEvent.click(screen.getAllByRole('button', { name: 'All set' })[0])
+    fireEvent.click(await screen.findByRole('button', { name: 'Open my dashboard' }))
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Asha')
+    fireEvent.click(screen.getByRole('button', { name: 'Light mode' }))
+    expect(document.documentElement).not.toHaveClass('dark')
+    expect(loadTheme()).toBe('light')
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Logout' })[0])
+    expect(screen.getByLabelText(/email/i)).toBeInTheDocument()
+    expect(document.documentElement).toHaveClass('dark')
   })
 
   it('rejects a password that is too short', async () => {
