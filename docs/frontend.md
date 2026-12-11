@@ -21,7 +21,8 @@ The React app in `frontend/`: what is built, how it is organised, and what is st
 | Onboarding 1: personal details | `PersonalDetailsCard`, `OnboardingSidebar` | Built, saved in the browser only |
 | Onboarding 2: job preferences | `JobPreferencesStep` | Built, saved in the browser only |
 | Onboarding 3: skills and companies | `SkillsCompaniesStep` | Built, saved in the browser only. The resume file is not kept |
-| Onboarding 4 to 6: plan, alerts, all set | none yet | Planned, one PR per screen |
+| Onboarding 4: choose plan | `ChoosePlanStep` | Built, saved in the browser only. Only Free can be chosen |
+| Onboarding 5 and 6: alerts, all set | none yet | Planned, one PR per screen |
 | User dashboard, admin dashboard | none yet | Planned, one PR per screen |
 
 There is no router yet. `App.tsx` switches between screens with its `stage` state: `auth`, then `onboarding`. Within onboarding, `onboardingStep` is the current step. The sidebar lists all six, and a step opens once the one before it is complete. `LAST_BUILT_STEP` in `App.tsx` blocks steps that are not built yet; raise it when adding one. Completing the last built step saves the answers and shows a confirmation message.
@@ -47,6 +48,7 @@ frontend/
       PersonalDetailsCard.tsx  onboarding step 1
       JobPreferencesStep.tsx   onboarding step 2
       SkillsCompaniesStep.tsx  onboarding step 3
+      ChoosePlanStep.tsx     onboarding step 4
       RoleSelect.tsx         searchable role list
       CityCombobox.tsx       city search, one city
       MultiCityCombobox.tsx  city search, several cities
@@ -125,6 +127,20 @@ A new user starts with sample answers from the design already filled in for ever
 - **Experience.** The screen saves text such as `1–3 yrs` or `4.5 yrs`; `user_preferences.experience_years` is one whole number.
 - **No column yet** for dream companies, qualification or resume. Nothing in job matching uses them.
 
+## Choose plan step
+
+| Plan | Price | Can be chosen |
+|---|---|---|
+| Free | ₹0 | Yes |
+| Pro | ₹200 a month | No, marked "Coming soon" |
+| Premium | ₹1,000 a month | No, marked "Coming soon" |
+
+**There is no checkout.** Billing is out of scope for now, so the paid plans cannot be bought and no screen asks for payment details. The original design has a demo checkout that asks for card details without taking a payment; it was left out on purpose.
+
+Prices and limits are fixed text in the component. They match the `plans` table today (see [schema.md](schema.md#1-plans)); change both together, or load them from the API.
+
+**WhatsApp and SMS.** The Pro card lists them, but the backend sends email only. Build them, or change the text, before selling Pro.
+
 ## Mocked parts: replace before any deployment
 
 Nothing in the UI calls the API yet.
@@ -149,4 +165,5 @@ Run `npm test` in `frontend/`. CI runs lint, tests and the build on every pull r
 | `src/components/PersonalDetailsCard.test.tsx` | Required fields, LinkedIn validation, clearing errors, city search while offline |
 | `src/components/JobPreferencesStep.test.tsx` | Required fields, when a city is needed, clearing cities for Remote, choosing two different roles, the two-city limit |
 | `src/components/SkillsCompaniesStep.test.tsx` | Required fields, adding skills, the skill limit, exact years, resume checks |
+| `src/components/ChoosePlanStep.test.tsx` | Choosing Free, paid plans cannot be chosen, the saved choice, going back |
 | `src/main.test.tsx` | The app mounts into the real `index.html`; page title and language |

@@ -11,6 +11,7 @@ import {
 import { LeftPanelRings, RightCanvasRings } from './components/BackgroundRings';
 import { LegalModal, type LegalModalType } from './components/LegalModal';
 import { AuthFlowCard, type AuthenticatedPayload } from './components/AuthFlowCard';
+import { ChoosePlanStep, type PlanId } from './components/ChoosePlanStep';
 import { JobPreferencesStep, type JobPreferencesData } from './components/JobPreferencesStep';
 import { OnboardingSidebar } from './components/OnboardingSidebar';
 import { PersonalDetailsCard, type UserProfileData } from './components/PersonalDetailsCard';
@@ -75,13 +76,14 @@ const DEFAULT_SKILLS_COMPANIES: SkillsCompaniesData = {
 };
 
 // Index of the last onboarding step that is built. Raise it as steps are added.
-const LAST_BUILT_STEP = 2;
+const LAST_BUILT_STEP = 3;
 
-// Heading id of each built step, used to label the card for screen readers.
+// Heading id of each built step, used to label it for screen readers.
 const STEP_HEADING_IDS = [
   'personal-details-heading',
   'job-preferences-heading',
   'skills-companies-heading',
+  'choose-plan-heading',
 ];
 
 export default function App() {
@@ -90,6 +92,7 @@ export default function App() {
   const [jobPreferences, setJobPreferences] = useState<JobPreferencesData>(DEFAULT_PREFERENCES);
   const [skillsCompanies, setSkillsCompanies] =
     useState<SkillsCompaniesData>(DEFAULT_SKILLS_COMPANIES);
+  const [selectedPlan, setSelectedPlan] = useState<PlanId | null>(null);
   const [onboardingStep, setOnboardingStep] = useState(0);
   // Highest step completed in this session; -1 means none. Controls which sidebar steps open.
   const [maxCompletedStep, setMaxCompletedStep] = useState(-1);
@@ -127,6 +130,7 @@ export default function App() {
     });
     setJobPreferences(saved?.preferences ?? DEFAULT_PREFERENCES);
     setSkillsCompanies(saved?.skillsCompanies ?? DEFAULT_SKILLS_COMPANIES);
+    setSelectedPlan(saved?.selectedPlan ?? null);
     setOnboardingStep(0);
     setMaxCompletedStep(-1);
     setStepDirection(1);
@@ -164,20 +168,28 @@ export default function App() {
     goToStep(2);
   };
 
-  // Plans arrive in the next PR; until then save the answers and confirm.
   const handleSkillsCompaniesComplete = (completed: SkillsCompaniesData) => {
     setSkillsCompanies(completed);
-    const saved = saveOnboarding(profile.email, { skillsCompanies: completed });
+    if (!saveOnboarding(profile.email, { skillsCompanies: completed })) {
+      showNotification('Could not save your skills in this browser.');
+    }
     setMaxCompletedStep((prev) => Math.max(prev, 2));
-    showNotification(
-      saved ? 'Skills and companies saved.' : 'Could not save your skills in this browser.'
-    );
+    goToStep(3);
+  };
+
+  // Alerts arrive in the next PR; until then save the plan and confirm.
+  const handlePlanSelect = (plan: PlanId) => {
+    setSelectedPlan(plan);
+    const saved = saveOnboarding(profile.email, { selectedPlan: plan });
+    setMaxCompletedStep((prev) => Math.max(prev, 3));
+    showNotification(saved ? 'Plan saved.' : 'Could not save your plan in this browser.');
   };
 
   const handleSwitchAccount = () => {
     setProfile(EMPTY_PROFILE);
     setJobPreferences(DEFAULT_PREFERENCES);
     setSkillsCompanies(DEFAULT_SKILLS_COMPANIES);
+    setSelectedPlan(null);
     setStage('auth');
   };
 
@@ -321,7 +333,12 @@ export default function App() {
                 initial={{ opacity: 0, x: 12 * stepDirection }}
                 animate={{ opacity: 1, x: 0 }}
                 transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
-                className="w-full max-w-[640px] rounded-[18px] bg-white px-5 py-6 shadow-[0_24px_60px_-14px_rgba(6,2,18,0.65)] sm:px-9 sm:py-8"
+                // The plan step has its own cards, so it goes straight on the background.
+                className={
+                  onboardingStep === 3
+                    ? 'flex w-full justify-center'
+                    : 'w-full max-w-[640px] rounded-[18px] bg-white px-5 py-6 shadow-[0_24px_60px_-14px_rgba(6,2,18,0.65)] sm:px-9 sm:py-8'
+                }
               >
                 {onboardingStep === 0 && (
                   <PersonalDetailsCard
@@ -344,6 +361,14 @@ export default function App() {
                     onChange={setSkillsCompanies}
                     onBack={() => goToStep(1)}
                     onNext={handleSkillsCompaniesComplete}
+                  />
+                )}
+                {onboardingStep === 3 && (
+                  <ChoosePlanStep
+                    firstName={firstName}
+                    selectedPlan={selectedPlan}
+                    onSelectPlan={handlePlanSelect}
+                    onBack={() => goToStep(2)}
                   />
                 )}
               </motion.section>
