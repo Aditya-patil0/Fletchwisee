@@ -11,9 +11,11 @@ import {
   FileText,
   GraduationCap,
   MapPin,
+  KeyRound,
   Smartphone,
   Trash2,
 } from 'lucide-react';
+import { changePassword, type CurrentUser } from '../api/auth';
 import { COUNTRY_DIAL_CODES } from '../data/locations';
 import { COMPANY_TYPES } from '../data/skillsAndCompanies';
 import { downloadJson } from '../lib/download';
@@ -27,12 +29,16 @@ import {
   type EditableSection,
 } from './EditDetailsDialog';
 import type { JobPreferencesData } from './JobPreferencesStep';
+import { NewPasswordForm } from './NewPasswordForm';
 import type { UserProfileData } from './PersonalDetailsCard';
 import type { SkillsCompaniesData } from './SkillsCompaniesStep';
 import { UserAvatar } from './UserAvatar';
 
 interface DashboardProfileTabProps {
   theme: Theme;
+  /** Null for the sample user, who has no account and so no password. */
+  account: CurrentUser | null;
+  onPasswordChange: (account: CurrentUser) => void;
   profile: UserProfileData;
   jobPreferences: JobPreferencesData;
   skillsCompanies: SkillsCompaniesData;
@@ -58,6 +64,8 @@ const shortCity = (city: string) => city.split(',')[0].trim();
 /** Profile tab: review and edit the onboarding answers, download them, or delete them. */
 export function DashboardProfileTab({
   theme,
+  account,
+  onPasswordChange,
   profile,
   jobPreferences,
   skillsCompanies,
@@ -71,6 +79,8 @@ export function DashboardProfileTab({
   const { panel, mutedText } = getDashboardStyles(theme);
   const [editing, setEditing] = useState<EditableSection | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [changingPassword, setChangingPassword] = useState(false);
+  const closePassword = useCallback(() => setChangingPassword(false), []);
   const closeConfirm = useCallback(() => setConfirmingDelete(false), []);
 
   const dialCode = COUNTRY_DIAL_CODES.find((c) => c.iso === profile.countryIso)?.dial ?? '';
@@ -142,6 +152,18 @@ export function DashboardProfileTab({
       icon: CreditCard,
       onOpen: () => onSelectTab('plan'),
     },
+    ...(account
+      ? [
+          {
+            title: 'Password',
+            summary: account.hasPassword
+              ? ['Set', account.username].filter(Boolean).join(' · ')
+              : 'Not set. You sign in with Google',
+            icon: KeyRound,
+            onOpen: () => setChangingPassword(true),
+          },
+        ]
+      : []),
   ];
 
   const handleDownload = () =>
@@ -238,6 +260,32 @@ export function DashboardProfileTab({
           }}
           onClose={() => setEditing(null)}
         />
+      )}
+
+      {account && changingPassword && (
+        <Dialog
+          labelledBy="password-title"
+          onClose={closePassword}
+          dismissible={false}
+          className="max-w-[420px] p-6"
+        >
+          <h2 id="password-title" className="mb-4 text-[17px] font-extrabold text-[#111318]">
+            {account.hasPassword ? 'Change your password' : 'Set a password'}
+          </h2>
+          <NewPasswordForm
+            askUsername={!account.username}
+            askCurrentPassword={account.hasPassword}
+            submitLabel="Save password"
+            onSubmit={async ({ password, currentPassword, username }) => {
+              onPasswordChange(
+                await changePassword({ newPassword: password, currentPassword, username })
+              );
+              closePassword();
+            }}
+            cancelLabel="Cancel"
+            onCancel={closePassword}
+          />
+        </Dialog>
       )}
 
       {confirmingDelete && (

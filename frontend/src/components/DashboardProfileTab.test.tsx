@@ -1,12 +1,14 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { CurrentUser } from '../api/auth';
 import { downloadJson } from '../lib/download';
 import { DashboardProfileTab } from './DashboardProfileTab';
 
 vi.mock('../lib/download', () => ({ downloadJson: vi.fn() }));
 
-function renderTab() {
+function renderTab(account: CurrentUser | null = null) {
   const handlers = {
+    onPasswordChange: vi.fn(),
     onDetailsChange: vi.fn(),
     onSelectTab: vi.fn(),
     onDeleteData: vi.fn(),
@@ -14,6 +16,7 @@ function renderTab() {
   render(
     <DashboardProfileTab
       theme="dark"
+      account={account}
       profile={{
         fullName: 'Asha Rao',
         email: 'asha@example.com',
@@ -147,5 +150,33 @@ describe('DashboardProfileTab', () => {
     expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete saved data' }));
     expect(onDeleteData).toHaveBeenCalled();
+  });
+
+  it('changes the password with the current one', async () => {
+    const account: CurrentUser = {
+      id: '1', email: 'asha@example.com', fullName: 'Asha Rao', avatarUrl: null, plan: 'free',
+      role: 'user', onboardingCompleted: true, username: 'asha', hasPassword: true,
+    };
+    const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+      void [url, init];
+      return Response.json(account);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { onPasswordChange } = renderTab(account);
+    openCard(/^Password Set · asha/);
+    const dialog = screen.getByRole('dialog', { name: 'Change your password' });
+    expect(within(dialog).queryByLabelText('Username')).not.toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText('Current password'), { target: { value: 'Old-Pass-1' } });
+    fireEvent.change(within(dialog).getByLabelText('New password'), { target: { value: 'New-Pass-2' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save password' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(onPasswordChange).toHaveBeenCalledWith(account);
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/me/password');
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body as string)).toMatchObject({
+      currentPassword: 'Old-Pass-1',
+      newPassword: 'New-Pass-2',
+    });
+    vi.unstubAllGlobals();
   });
 });

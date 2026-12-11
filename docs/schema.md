@@ -1,6 +1,6 @@
 # Database schema
 
-PostgreSQL 16, accessed only through EF Core (Npgsql). 17 tables, created by 5 migrations. This is the v2 schema for the 3-worker flow.
+PostgreSQL 16, accessed only through EF Core (Npgsql). 17 tables, created by 6 migrations. This is the v2 schema for the 3-worker flow.
 
 Flow diagrams are in [flows.md](flows.md).
 
@@ -24,7 +24,7 @@ Source of truth in code: entities in `backend/src/JobAlert.Core/Entities/`, mapp
 | 1 | plans | InitCore | Lookup (seed) | Plan limits: slots per day, jobs per email |
 | 2 | company_types | InitCore | Lookup (seed) | service, product, startup |
 | 3 | roles | InitCore | Lookup (admin) | Job roles with title keywords for matching |
-| 4 | users | InitCore | Identity | One row per Google sign-in |
+| 4 | users | InitCore, PasswordSignIn | Identity | One row per user, who signs in with Google, a password or both |
 | 5 | user_preferences | InitCore | Preferences | Optional filters, 1:1 with users |
 | 6 | user_roles | InitCore | Preferences (join) | Roles each user follows |
 | 7 | user_company_types | InitCore | Preferences (join) | Company types each user follows |
@@ -48,6 +48,7 @@ Source of truth in code: entities in `backend/src/JobAlert.Core/Entities/`, mapp
 | `Notifications` | notification_schedule (partial indexes), email_deliveries (v1 shape), user_job_deliveries |
 | `BillingAndAudit` | subscriptions, payments, audit_log |
 | `WorkerOutbox` | **v2.** Creates `job_roles`. Adds `total_matches`, `attempts`, `next_attempt_at`, `locked_at`, the `ready`/`sending` statuses and two partial indexes to `email_deliveries`. Converts v1 `queued` rows to `ready` (claimable now). `Down` maps `ready`/`sending` back to `queued` |
+| `PasswordSignIn` | `users`: adds `username`, `password_hash` and `password_changed_at`, and makes `google_sub` nullable. `Down` gives password-only users a placeholder `google_sub` |
 
 Rules: migrations are generated with `dotnet ef migrations add <Name> --project src/JobAlert.Infrastructure --startup-project src/JobAlert.Api` from `backend/`, committed, and applied by the startup recovery service (`Database.MigrateAsync()`). Never edit a migration that has already been committed; add a new one. No hand-run SQL against a shared database.
 
@@ -93,8 +94,11 @@ Seed: (1, service, Service-based), (2, product, Product-based), (3, startup, Sta
 | Column | Type | Null | Default | Notes |
 |--------|------|------|---------|-------|
 | id | uuid | N | gen_random_uuid() | PK |
-| google_sub | varchar(64) | N | none | UNIQUE, the login key |
+| google_sub | varchar(64) | Y | none | UNIQUE, the login key for Google. NULL for a user who never used Google |
 | email | varchar(320) | N | none | UNIQUE, lower-case. CHECK `email = lower(email)` |
+| username | varchar(30) | Y | none | UNIQUE, lower-case. CHECK `username = lower(username)`. Works instead of the email when signing in with a password |
+| password_hash | text | Y | none | PBKDF2 hash, never the password. NULL for a user who only uses Google |
+| password_changed_at | timestamptz | Y | none | Sessions that started earlier are no longer valid |
 | full_name | varchar(200) | Y | none | |
 | avatar_url | text | Y | none | |
 | phone_encrypted | text | Y | none | E.164, encrypted. NULL until onboarding |
@@ -111,7 +115,9 @@ Seed: (1, service, Service-based), (2, product, Product-based), (3, startup, Sta
 | last_login_at | timestamptz | Y | none | |
 | created_at, updated_at | timestamptz | N | now() | |
 
-Indexes: UNIQUE on `google_sub` and `email`; `(plan_id)`.
+CHECK `ck_users_sign_in`: every user has a `google_sub` or a `password_hash`.
+
+Indexes: UNIQUE on `google_sub`, `email` and `username`; `(plan_id)`.
 
 ## 5. user_preferences
 

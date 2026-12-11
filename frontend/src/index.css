@@ -20,6 +20,11 @@
     background-color: #f4f2fc;
     color: #13111c;
   }
+
+  /* Edge adds its own show-password button; ours is in PasswordField. */
+  input::-ms-reveal {
+    display: none;
+  }
 }
 
 .fletchwise-left-bg {
