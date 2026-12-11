@@ -9,13 +9,14 @@ import {
   LogOut,
   Moon,
   Sun,
+  User,
 } from 'lucide-react';
 import { FletchwiseLogoIcon } from './Icons';
 import { LeftPanelRings } from './BackgroundRings';
 import type { PlanId } from './ChoosePlanStep';
+import { UserAvatar } from './UserAvatar';
 
-/** Tabs that are built. The profile tab follows. */
-export type DashboardTab = 'home' | 'jobs' | 'saved' | 'resume' | 'alerts' | 'plan';
+export type DashboardTab = 'home' | 'jobs' | 'saved' | 'resume' | 'alerts' | 'plan' | 'profile';
 
 interface DashboardSidebarProps {
   activeTab: DashboardTab;
@@ -41,14 +42,8 @@ const NAV_ITEMS: {
   { id: 'resume', label: 'Resume', icon: FileText },
   { id: 'alerts', label: 'Alerts', icon: Bell },
   { id: 'plan', label: 'Plan', icon: CreditCard },
+  { id: 'profile', label: 'Profile', icon: User },
 ];
-
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return 'U';
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-}
 
 /** Dashboard navigation: a sidebar on large screens, a top bar on small ones. */
 export function DashboardSidebar({
@@ -65,7 +60,6 @@ export function DashboardSidebar({
 }: DashboardSidebarProps) {
   const isLight = theme === 'light';
   const displayName = fullName.trim() || 'Fletchwise Member';
-  const initials = getInitials(displayName);
 
   const planMeta =
     plan === 'premium'
@@ -251,17 +245,7 @@ export function DashboardSidebar({
           {/* User Profile Footer */}
           <div className="pt-1">
             <div className="flex items-center gap-2.5 p-1.5">
-              {photoDataUrl ? (
-                <img
-                  src={photoDataUrl}
-                  alt=""
-                  className="h-9 w-9 shrink-0 rounded-full object-cover ring-2 ring-[#7C5CFF]/40"
-                />
-              ) : (
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#6366F1] to-[#8B5CF6] text-[13px] font-bold text-white ring-2 ring-[#7C5CFF]/35">
-                  {initials}
-                </span>
-              )}
+              <UserAvatar name={displayName} photoDataUrl={photoDataUrl} />
               <div className="min-w-0 flex-1">
                 <p
                   className={`truncate text-[13px] font-bold leading-tight ${

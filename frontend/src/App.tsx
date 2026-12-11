@@ -15,6 +15,7 @@ import { AllSetStep } from './components/AllSetStep';
 import { CelebrationCanvas } from './components/CelebrationCanvas';
 import { ChoosePlanStep, type PlanId } from './components/ChoosePlanStep';
 import { DashboardView } from './components/DashboardView';
+import type { DetailsChanges } from './components/EditDetailsDialog';
 import { JobPreferencesStep, type JobPreferencesData } from './components/JobPreferencesStep';
 import { OnboardingSidebar } from './components/OnboardingSidebar';
 import { PersonalDetailsCard, type UserProfileData } from './components/PersonalDetailsCard';
@@ -24,7 +25,8 @@ import {
   type SkillsCompaniesData,
 } from './components/SkillsCompaniesStep';
 import { Toast } from './components/Toast';
-import { loadOnboarding, saveOnboarding } from './lib/onboarding';
+import { deleteStoredAccount } from './lib/accounts';
+import { deleteOnboarding, loadOnboarding, saveOnboarding } from './lib/onboarding';
 import { loadTheme, saveTheme, type Theme } from './lib/theme';
 
 interface FeatureItem {
@@ -243,6 +245,30 @@ export default function App() {
     setStage('auth');
   };
 
+  // Saves one edited form from the dashboard's profile tab.
+  const handleDetailsChange = (changes: DetailsChanges) => {
+    if (changes.profile) setProfile(changes.profile);
+    if (changes.preferences) setJobPreferences(changes.preferences);
+    if (changes.skillsCompanies) setSkillsCompanies(changes.skillsCompanies);
+    showNotification(
+      saveOnboarding(profile.email, changes)
+        ? 'Your changes are saved.'
+        : changes.profile
+          ? 'Could not save your details in this browser. Try a smaller photo.'
+          : 'Could not save your changes in this browser.'
+    );
+  };
+
+  // MOCK: accounts exist only in this browser, so that is all there is to delete.
+  const handleDeleteAccount = () => {
+    if (!deleteOnboarding(profile.email) || !deleteStoredAccount(profile.email)) {
+      showNotification('Could not delete your account from this browser.');
+      return;
+    }
+    handleSwitchAccount();
+    showNotification('Your account is deleted from this browser.');
+  };
+
   const isCelebrating = stage === 'onboarding' && onboardingStep === LAST_STEP;
   const firstName = profile.fullName.trim().split(/\s+/)[0] || '';
 
@@ -259,6 +285,8 @@ export default function App() {
           alertsEnabled={alertsEnabled}
           onResumeChange={handleResumeChange}
           onAlertsEnabledChange={handleAlertsEnabledChange}
+          onDetailsChange={handleDetailsChange}
+          onDeleteAccount={handleDeleteAccount}
           onLogout={handleSwitchAccount}
           onNotify={showNotification}
         />

@@ -8,8 +8,10 @@ import { RightCanvasRings } from './BackgroundRings';
 import type { PlanId } from './ChoosePlanStep';
 import { DashboardAlertsTab } from './DashboardAlertsTab';
 import { DashboardPlanTab } from './DashboardPlanTab';
+import { DashboardProfileTab } from './DashboardProfileTab';
 import { DashboardResumeTab } from './DashboardResumeTab';
 import { DashboardSidebar, type DashboardTab } from './DashboardSidebar';
+import type { DetailsChanges } from './EditDetailsDialog';
 import { JobCard } from './JobCard';
 import { JobDetailsModal } from './JobDetailsModal';
 import { JobFilterBar } from './JobFilterBar';
@@ -27,6 +29,8 @@ interface DashboardViewProps {
   alertsEnabled: boolean;
   onResumeChange: (resume: ResumeFileData | null) => void;
   onAlertsEnabledChange: (enabled: boolean) => void;
+  onDetailsChange: (changes: DetailsChanges) => void;
+  onDeleteAccount: () => void;
   onLogout: () => void;
   onNotify: (message: string) => void;
 }
@@ -51,7 +55,7 @@ function toggleId(ids: string[], id: string): string[] {
 }
 
 /**
- * User dashboard: home, all jobs, saved or applied jobs, resume, alerts and plan.
+ * User dashboard: home, all jobs, saved or applied jobs, resume, alerts, plan and profile.
  * The jobs are SAMPLE data. Saved and applied marks are kept in memory and lost on logout.
  */
 export function DashboardView({
@@ -64,6 +68,8 @@ export function DashboardView({
   alertsEnabled,
   onResumeChange,
   onAlertsEnabledChange,
+  onDetailsChange,
+  onDeleteAccount,
   onLogout,
   onNotify,
 }: DashboardViewProps) {
@@ -266,15 +272,15 @@ export function DashboardView({
                       </span>
                     </div>
                     <p className={`text-[11.5px] leading-snug ${mutedText}`}>{completenessHint}</p>
-                    {!skillsCompanies.resume && (
+                    {completeness < 100 && (
                       <button
                         type="button"
-                        onClick={() => setActiveTab('resume')}
+                        onClick={() => setActiveTab(skillsCompanies.resume ? 'profile' : 'resume')}
                         className={`mt-2 cursor-pointer text-[12px] font-semibold hover:underline ${
                           isLight ? 'text-[#4F46E5]' : 'text-[#A594FF]'
                         }`}
                       >
-                        Add resume
+                        {skillsCompanies.resume ? 'Complete profile' : 'Add resume'}
                       </button>
                     )}
                   </section>
@@ -390,6 +396,20 @@ export function DashboardView({
           )}
 
           {activeTab === 'plan' && <DashboardPlanTab theme={theme} plan={plan} />}
+
+          {activeTab === 'profile' && (
+            <DashboardProfileTab
+              theme={theme}
+              profile={profile}
+              jobPreferences={jobPreferences}
+              skillsCompanies={skillsCompanies}
+              plan={plan}
+              alertsEnabled={alertsEnabled}
+              onDetailsChange={onDetailsChange}
+              onSelectTab={setActiveTab}
+              onDeleteAccount={onDeleteAccount}
+            />
+          )}
         </div>
       </main>
 

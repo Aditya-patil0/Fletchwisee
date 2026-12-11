@@ -20,6 +20,8 @@ interface PersonalDetailsCardProps {
   profile: UserProfileData;
   onChange: (updater: (prev: UserProfileData) => UserProfileData) => void;
   onComplete: (profile: UserProfileData) => void;
+  /** Given when editing saved details in the dashboard: shows Cancel and Save, not Next. */
+  onCancel?: () => void;
 }
 
 function getInitials(name: string, fallbackEmail: string): string {
@@ -46,6 +48,7 @@ export function PersonalDetailsCard({
   profile,
   onChange,
   onComplete,
+  onCancel,
 }: PersonalDetailsCardProps) {
   const [countryMenuOpen, setCountryMenuOpen] = useState(false);
   const [countrySearch, setCountrySearch] = useState('');
@@ -134,7 +137,7 @@ export function PersonalDetailsCard({
         id="personal-details-heading"
         className="text-center text-[22px] sm:text-[25px] font-extrabold tracking-[-0.025em] text-[#111318]"
       >
-        First, a little about you
+        {onCancel ? 'Edit personal details' : 'First, a little about you'}
       </h2>
 
       {/* Avatar (Initials by default, optional upload via Change photo) */}
@@ -415,13 +418,15 @@ export function PersonalDetailsCard({
         </div>
 
         {/* Pro Tip Callout */}
-        <div className="mt-5 flex items-start gap-2.5 rounded-[10px] border border-[#DBEAFE] bg-[#EFF6FF] px-4 py-3 text-[13px] leading-snug text-[#27344D] sm:items-center">
-          <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-[#2563EB] sm:mt-0" aria-hidden="true" />
-          <p>
-            <strong className="font-semibold text-[#162138]">Pro tip:</strong> add your LinkedIn
-            link to your resume so recruiters notice you faster.
-          </p>
-        </div>
+        {!onCancel && (
+          <div className="mt-5 flex items-start gap-2.5 rounded-[10px] border border-[#DBEAFE] bg-[#EFF6FF] px-4 py-3 text-[13px] leading-snug text-[#27344D] sm:items-center">
+            <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-[#2563EB] sm:mt-0" aria-hidden="true" />
+            <p>
+              <strong className="font-semibold text-[#162138]">Pro tip:</strong> add your LinkedIn
+              link to your resume so recruiters notice you faster.
+            </p>
+          </div>
+        )}
 
         {/* Footer Privacy Note & Next CTA */}
         <div className="mt-6 flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
@@ -430,16 +435,27 @@ export function PersonalDetailsCard({
             <span>We only use your number for job alerts. No spam, ever.</span>
           </p>
 
-          <motion.button
-            type="submit"
-            whileHover={{ y: -1 }}
-            whileTap={{ scale: 0.97 }}
-            transition={{ duration: 0.14 }}
-            className="inline-flex h-[42px] w-full cursor-pointer items-center justify-center gap-2 rounded-[9px] bg-[#2563EB] px-6 text-[14px] font-semibold text-white shadow-[0_3px_12px_rgba(37,99,235,0.34)] transition-colors duration-150 hover:bg-[#1D4ED8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2 sm:w-auto whitespace-nowrap"
-          >
-            <span>Next</span>
-            <ArrowRight className="h-4 w-4" aria-hidden="true" />
-          </motion.button>
+          <div className="flex w-full items-center gap-2 sm:w-auto">
+            {onCancel && (
+              <button
+                type="button"
+                onClick={onCancel}
+                className="inline-flex h-[42px] cursor-pointer items-center justify-center rounded-[9px] px-4 text-[14px] font-semibold text-[#555C6E] transition-colors duration-150 hover:bg-[#F3F4F8] hover:text-[#111318] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5B45F5]"
+              >
+                Cancel
+              </button>
+            )}
+            <motion.button
+              type="submit"
+              whileHover={{ y: -1 }}
+              whileTap={{ scale: 0.97 }}
+              transition={{ duration: 0.14 }}
+              className="inline-flex h-[42px] w-full cursor-pointer items-center justify-center gap-2 rounded-[9px] bg-[#2563EB] px-6 text-[14px] font-semibold text-white shadow-[0_3px_12px_rgba(37,99,235,0.34)] transition-colors duration-150 hover:bg-[#1D4ED8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2 sm:w-auto whitespace-nowrap"
+            >
+              <span>{onCancel ? 'Save' : 'Next'}</span>
+              {!onCancel && <ArrowRight className="h-4 w-4" aria-hidden="true" />}
+            </motion.button>
+          </div>
         </div>
       </form>
     </div>
