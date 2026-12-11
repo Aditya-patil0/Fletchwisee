@@ -2,7 +2,7 @@
 
 How data moves through the system, from a user signing in to an email arriving. Diagrams are Mermaid (rendered by GitHub and the VS Code Markdown preview). Behaviour details and SQL are in [workers.md](workers.md); tables are in [schema.md](schema.md).
 
-Legend: **planned** means designed but not coded yet. The schema, migrations, `/health`, recovery statements A to C, email sending (W3), sign-in, onboarding and the dashboard exist today.
+Legend: **planned** means designed but not coded yet. The schema, migrations, `/health`, recovery statements A to C and F, job fetching (W1), email sending (W3), sign-in, onboarding and the dashboard exist today.
 
 ## 1. System overview
 
@@ -44,7 +44,8 @@ sequenceDiagram
     W0->>DB: A stuck schedule rows (attempts left) to pending
     W0->>DB: B stuck schedule rows (attempts used) to failed
     W0->>DB: C stale pending rows to idle
-    W0->>DB: D, E, F emails and fetch runs (planned)
+    W0->>DB: F orphan fetch runs to failed
+    W0->>DB: D, E stuck and stale emails (planned)
     W0->>DB: COMMIT
     W0-->>Host: log one summary line
     Host->>W: start workers in registration order
