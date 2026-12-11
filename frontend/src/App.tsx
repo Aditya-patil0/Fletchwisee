@@ -1,4 +1,12 @@
-import React, { lazy, Suspense, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
+import React, {
+  lazy,
+  Suspense,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { Loader2 } from 'lucide-react';
 import { motion, MotionConfig } from 'motion/react';
 import { getCurrentUser, signOut, type CurrentUser } from './api/auth';
