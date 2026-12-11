@@ -13,6 +13,8 @@ export interface JobPreferencesData {
 }
 
 interface JobPreferencesStepProps {
+  /** True when editing saved answers in the dashboard: shows Cancel and Save, not Back and Next. */
+  editing?: boolean;
   data: JobPreferencesData;
   onChange: (updater: (prev: JobPreferencesData) => JobPreferencesData) => void;
   onBack: () => void;
@@ -26,6 +28,7 @@ const WORK_MODES: WorkMode[] = ['Remote', 'Hybrid', 'Onsite'];
  * Cities are asked for only with Hybrid or Onsite; choosing Remote alone clears them on submit.
  */
 export function JobPreferencesStep({
+  editing = false,
   data,
   onChange,
   onBack,
@@ -92,11 +95,13 @@ export function JobPreferencesStep({
         id="job-preferences-heading"
         className="text-[22px] sm:text-[25px] font-extrabold tracking-[-0.025em] text-[#111318]"
       >
-        What roles are you looking for?
+        {editing ? 'Edit job preferences' : 'What roles are you looking for?'}
       </h2>
-      <p className="mt-1.5 text-[14px] text-[#646A7A]">
-        We&apos;ll tailor your job recommendations based on your preferences.
-      </p>
+      {!editing && (
+        <p className="mt-1.5 text-[14px] text-[#646A7A]">
+          We&apos;ll tailor your job recommendations based on your preferences.
+        </p>
+      )}
 
       <form onSubmit={handleSubmit} className="mt-6 space-y-5" noValidate>
         {/* Primary & Secondary Software Roles */}
@@ -239,15 +244,15 @@ export function JobPreferencesStep({
             onClick={onBack}
             className="inline-flex h-[42px] cursor-pointer items-center justify-center rounded-[9px] px-4 text-[14px] font-semibold text-[#555C6E] transition-colors duration-150 hover:bg-[#F3F4F8] hover:text-[#111318] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5B45F5]"
           >
-            Back
+            {editing ? 'Cancel' : 'Back'}
           </button>
 
           <button
             type="submit"
             className="inline-flex h-[42px] min-w-[110px] cursor-pointer items-center justify-center gap-2 rounded-[9px] bg-[#2563EB] px-6 text-[14px] font-semibold text-white shadow-[0_3px_12px_rgba(37,99,235,0.34)] transition-all duration-150 hover:bg-[#1D4ED8] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2 whitespace-nowrap"
           >
-            <span>Next</span>
-            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            <span>{editing ? 'Save' : 'Next'}</span>
+            {!editing && <ArrowRight className="h-4 w-4" aria-hidden="true" />}
           </button>
         </div>
       </form>

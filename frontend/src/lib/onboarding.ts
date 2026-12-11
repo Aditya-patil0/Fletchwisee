@@ -35,6 +35,18 @@ export function loadOnboarding(email: string): OnboardingRecord | null {
   return readAll()[email.toLowerCase()] ?? null;
 }
 
+/** Deletes everything saved for this user. Returns false if the browser refused. */
+export function deleteOnboarding(email: string): boolean {
+  try {
+    const all = readAll();
+    delete all[email.toLowerCase()];
+    window.localStorage.setItem(ONBOARDING_KEY, JSON.stringify(all));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Merges `changes` into the user's saved record, so each step saves only its own part.
  * Returns false if the browser refused to save, for example when a large photo exceeds the quota.

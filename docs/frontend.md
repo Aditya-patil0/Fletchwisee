@@ -26,7 +26,7 @@ The React app in `frontend/`: what is built, how it is organised, and what is st
 | Onboarding 6: all set | `AllSetStep`, `CelebrationCanvas` | Built |
 | Dashboard: home, jobs, saved | `DashboardView`, `DashboardSidebar`, `JobCard`, `JobFilterBar`, `JobDetailsModal` | Built, on sample jobs. Saved and applied marks are lost on logout or reload |
 | Dashboard: resume, alerts, plan | `DashboardResumeTab`, `DashboardAlertsTab`, `DashboardPlanTab` | Built, saved in the browser only. Resume tailoring and paid plans are "Coming soon" |
-| Dashboard: profile | none yet | Planned |
+| Dashboard: profile | `DashboardProfileTab`, `EditDetailsDialog` | Built, saved in the browser only |
 | Admin dashboard | none yet | Planned |
 
 There is no router yet. `App.tsx` switches between screens with its `stage` state: `auth`, `onboarding`, then `dashboard`. Every sign-in goes through onboarding, with saved answers filled in. Within onboarding, `onboardingStep` is the current step. The sidebar lists all six, and a step opens once the one before it is complete. Each step saves its answers when it is completed.
@@ -46,6 +46,7 @@ frontend/
     lib/resume.ts            resume file checks
     lib/jobFilters.ts        job search and filters
     lib/profileCompleteness.ts  profile score
+    lib/download.ts          downloads data as a JSON file
     data/dashboardJobs.ts    SAMPLE jobs
     data/alertOptions.ts     alert channels and times, and what Free includes
     data/roles.ts            role list (placeholder)
@@ -67,9 +68,13 @@ frontend/
       DashboardResumeTab.tsx  add, replace or remove the resume
       DashboardAlertsTab.tsx  pause alerts, see what the plan includes
       DashboardPlanTab.tsx   current plan and paid plans
+      DashboardProfileTab.tsx  saved answers, data download, account deletion
+      EditDetailsDialog.tsx  opens an onboarding form to edit saved answers
       JobCard.tsx            one job in a list
       JobFilterBar.tsx       category, location, work mode and experience filters
       JobDetailsModal.tsx    job details dialog
+      Dialog.tsx             modal dialog: focus, Escape, click outside
+      UserAvatar.tsx         photo or initials
       Toast.tsx              short status message
       RoleSelect.tsx         searchable role list
       CityCombobox.tsx       city search, one city
@@ -188,6 +193,7 @@ Shows the chosen role, work mode, locations and plan, and the time of the first 
 | Resume | The resume's name and size, with upload, replace and remove. The skills from onboarding. Tailoring is "Coming soon" |
 | Alerts | A switch to pause alerts, the channel and time Free includes, and an empty list of recent alerts |
 | Plan | The three plans, with the current one marked. Paid plans are "Coming soon" |
+| Profile | A card for each saved answer, "Download my data" and "Delete account" |
 
 - **Sample jobs.** The 12 jobs in `data/dashboardJobs.ts` are made up, and so are their match scores. Every user sees the same ones, whatever their preferences. A "Sample jobs" label shows on the Home, Jobs and Saved tabs; remove it when the jobs come from the API.
 - **Applying.** "Mark applied" only records that the user applied. Nothing is sent to the company, and the sample links are not opened. With real jobs, add a link to `jobs.url`.
@@ -197,6 +203,9 @@ Shows the chosen role, work mode, locations and plan, and the time of the first 
 - **Pausing alerts.** The switch saves `alertsEnabled` in the browser. It matches `users.alerts_enabled`, which the fetch and prepare workers will check once they are built (see [flows.md](flows.md#changing-a-slot-time-or-pausing-alerts)).
 - **Recent alerts.** Always empty for now. Fill it from `email_deliveries` once the API exists.
 - **Saving.** Resume and alert changes are saved at once; there is no save button.
+- **Editing answers.** The profile cards open the onboarding forms for steps 1 to 3 in a dialog, so the rules are the same in both places. The dialog closes only with Cancel or Save, so a stray click does not lose edits. The sign-in email cannot be changed.
+- **Downloading data.** Makes `fletchwise-data.json` in the browser with the profile, answers, plan and alert setting. It never includes the password or the resume file.
+- **Deleting the account.** Removes the mock account and its answers from this browser. The API must do the real deletion: the tables that cascade from `users` are listed in [schema.md](schema.md#foreign-key-delete-behaviour).
 - **Theme.** Light or dark, saved in localStorage under `fletchwise_theme_v1`. Sign-in and onboarding are always dark.
 
 **Differences from the database.** Settle these before building the jobs API:
@@ -215,6 +224,7 @@ Nothing in the UI calls the API yet.
 | Continue with Google | Never contacts Google. Uses the typed email, or a sample user | Google ID token sent to the API, which returns a JWT (see [flows.md](flows.md#sign-in-and-onboarding)) |
 | Onboarding answers and dashboard changes | Saved in localStorage under `fletchwise_onboarding_v4`, keyed by email, **unencrypted** (includes the phone number) | Profile API, which encrypts the phone number |
 | Dashboard jobs | 12 made-up jobs, the same for every user | Jobs API |
+| Account deletion | Clears this browser only | API endpoint that deletes the user |
 | Saved and applied jobs | Kept in memory until logout or reload | New table and API |
 | Resume upload | Saves the file's details only, not the file | Upload to the API, which must check the file type itself |
 | Password reset | Creates the code in the browser and shows it on screen | Remove it together with passwords |
@@ -227,7 +237,7 @@ Run `npm test` in `frontend/`. CI runs lint, tests and the build on every pull r
 
 | File | Covers |
 |---|---|
-| `src/App.test.tsx` | Sign-in screen content, email and password validation, moving on to onboarding, moving between steps, reloading saved details, opening the dashboard, the theme, saving dashboard changes, switching account, the Terms dialog |
+| `src/App.test.tsx` | Sign-in screen content, email and password validation, moving on to onboarding, moving between steps, reloading saved details, opening the dashboard, the theme, saving dashboard changes, deleting the account, switching account, the Terms dialog |
 | `src/components/PersonalDetailsCard.test.tsx` | Required fields, LinkedIn validation, clearing errors, city search while offline |
 | `src/components/JobPreferencesStep.test.tsx` | Required fields, when a city is needed, clearing cities for Remote, choosing two different roles, the two-city limit |
 | `src/components/SkillsCompaniesStep.test.tsx` | Required fields, adding skills, the skill limit, exact years, resume checks |
@@ -238,4 +248,5 @@ Run `npm test` in `frontend/`. CI runs lint, tests and the build on every pull r
 | `src/components/DashboardResumeTab.test.tsx` | Adding and removing a resume, the wrong file type, tailoring coming soon |
 | `src/components/DashboardAlertsTab.test.tsx` | Pausing and resuming, what Free includes |
 | `src/components/DashboardPlanTab.test.tsx` | The current plan, paid plans cannot be bought |
+| `src/components/DashboardProfileTab.test.tsx` | Summaries, editing with the onboarding checks, cancelling, data download, confirming deletion |
 | `src/main.test.tsx` | The app mounts into the real `index.html`; page title and language |

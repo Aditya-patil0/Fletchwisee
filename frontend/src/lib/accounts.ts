@@ -36,3 +36,15 @@ export function findAccountByEmail(email: string): LocalAccount | null {
   const accounts = getStoredAccounts();
   return accounts[email.trim().toLowerCase()] ?? null;
 }
+
+/** Deletes the account, with its password. Returns false if the browser refused. */
+export function deleteStoredAccount(email: string): boolean {
+  const accounts = getStoredAccounts();
+  delete accounts[email.trim().toLowerCase()];
+  try {
+    window.localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accounts));
+    return true;
+  } catch {
+    return false;
+  }
+}

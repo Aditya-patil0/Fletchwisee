@@ -7,6 +7,8 @@ function renderDashboard() {
     onToggleTheme: vi.fn(),
     onResumeChange: vi.fn(),
     onAlertsEnabledChange: vi.fn(),
+    onDetailsChange: vi.fn(),
+    onDeleteAccount: vi.fn(),
     onLogout: vi.fn(),
     onNotify: vi.fn(),
   };
@@ -155,6 +157,9 @@ describe('DashboardView', () => {
 
     openTab(/^Plan/);
     expect(screen.getByText('Current plan')).toBeInTheDocument();
+
+    openTab(/^Profile/);
+    expect(screen.getByRole('button', { name: 'Download my data' })).toBeInTheDocument();
 
     // Searching from any of these tabs shows the results in the jobs tab.
     fireEvent.change(screen.getByLabelText('Search jobs'), { target: { value: 'netflix' } });

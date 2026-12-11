@@ -1,8 +1,9 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'vitest'
 import App from './App'
 import type { UserProfileData } from './components/PersonalDetailsCard'
 import { loadOnboarding, saveOnboarding } from './lib/onboarding'
+import { findAccountByEmail, saveStoredAccount } from './lib/accounts'
 import { loadTheme } from './lib/theme'
 
 const SAVED_PROFILE: UserProfileData = {
@@ -143,10 +144,27 @@ describe('App', () => {
       alertsEnabled: false,
       skillsCompanies: { resume: { name: 'asha.pdf' } },
     })
+    fireEvent.click(screen.getAllByRole('button', { name: 'Profile' })[0])
+    fireEvent.click(screen.getByRole('button', { name: /^Personal details/ }))
+    fireEvent.change(screen.getByLabelText('Full name'), { target: { value: 'Asha Iyer' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(screen.getByRole('heading', { name: 'Asha Iyer' })).toBeInTheDocument()
+    expect(loadOnboarding('user@example.com')?.profile?.fullName).toBe('Asha Iyer')
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'Logout' })[0])
+    // Deleting the account clears it and returns to sign-in, which is always dark.
+    saveStoredAccount({
+      email: 'user@example.com',
+      name: 'Asha',
+      password: 'test-password',
+      createdAt: '2026-01-01T00:00:00.000Z',
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Delete account' }))
+    const dialog = screen.getByRole('dialog', { name: 'Delete your account?' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete account' }))
     expect(screen.getByLabelText(/email/i)).toBeInTheDocument()
     expect(document.documentElement).toHaveClass('dark')
+    expect(loadOnboarding('user@example.com')).toBeNull()
+    expect(findAccountByEmail('user@example.com')).toBeNull()
   })
 
   it('rejects a password that is too short', async () => {

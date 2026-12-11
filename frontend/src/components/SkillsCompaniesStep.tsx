@@ -47,6 +47,8 @@ export interface SkillsCompaniesData {
 }
 
 interface SkillsCompaniesStepProps {
+  /** True when editing saved answers in the dashboard: shows Cancel and Save, not Back and Next. */
+  editing?: boolean;
   data: SkillsCompaniesData;
   onChange: (updater: (prev: SkillsCompaniesData) => SkillsCompaniesData) => void;
   onBack: () => void;
@@ -65,6 +67,7 @@ const COMPANY_ICONS: Record<CompanyTypeId, React.ComponentType<{ className?: str
  * (up to 8), highest qualification, and an optional resume.
  */
 export function SkillsCompaniesStep({
+  editing = false,
   data,
   onChange,
   onBack,
@@ -228,11 +231,13 @@ export function SkillsCompaniesStep({
         id="skills-companies-heading"
         className="text-[22px] sm:text-[25px] font-extrabold tracking-[-0.025em] text-[#111318]"
       >
-        Tell us what you&apos;re great at
+        {editing ? 'Edit skills and companies' : "Tell us what you're great at"}
       </h2>
-      <p className="mt-1.5 text-[14px] text-[#646A7A]">
-        We&apos;ll match you with teams looking for your exact stack &amp; preferences.
-      </p>
+      {!editing && (
+        <p className="mt-1.5 text-[14px] text-[#646A7A]">
+          We&apos;ll match you with teams looking for your exact stack &amp; preferences.
+        </p>
+      )}
 
       <form onSubmit={handleSubmit} className="mt-5 space-y-4 sm:space-y-5" noValidate>
         {/* 1. Top skills (5–6) */}
@@ -763,15 +768,15 @@ export function SkillsCompaniesStep({
             onClick={onBack}
             className="inline-flex h-[42px] cursor-pointer items-center justify-center rounded-[9px] px-4 text-[14px] font-semibold text-[#555C6E] transition-colors duration-150 hover:bg-[#F3F4F8] hover:text-[#111318] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5B45F5]"
           >
-            Back
+            {editing ? 'Cancel' : 'Back'}
           </button>
 
           <button
             type="submit"
             className="inline-flex h-[42px] min-w-[110px] cursor-pointer items-center justify-center gap-2 rounded-[9px] bg-[#2563EB] px-6 text-[14px] font-semibold text-white shadow-[0_3px_12px_rgba(37,99,235,0.34)] transition-all duration-150 hover:bg-[#1D4ED8] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2 whitespace-nowrap"
           >
-            <span>Next</span>
-            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            <span>{editing ? 'Save' : 'Next'}</span>
+            {!editing && <ArrowRight className="h-4 w-4" aria-hidden="true" />}
           </button>
         </div>
       </form>
