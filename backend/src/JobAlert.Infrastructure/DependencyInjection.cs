@@ -1,5 +1,7 @@
 using JobAlert.Core.Email;
+using JobAlert.Core.Jobs;
 using JobAlert.Infrastructure.Email;
+using JobAlert.Infrastructure.Jobs;
 using JobAlert.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -20,6 +22,18 @@ public static class DependencyInjection
 
         services.Configure<EmailOptions>(configuration.GetSection(EmailOptions.SectionName));
         services.AddSingleton<IEmailSender, SmtpEmailSender>();
+
+        // Greenhouse reads its timeout, retries and backoff from the "Fetch" section, so they are set in one place.
+        services.AddOptions<GreenhouseOptions>()
+            .Bind(configuration.GetSection(GreenhouseOptions.SectionName))
+            .Configure(o =>
+            {
+                var fetch = configuration.GetSection("Fetch");
+                o.TimeoutSec = fetch.GetValue("TimeoutSec", o.TimeoutSec);
+                o.Retries = fetch.GetValue("Retries", o.Retries);
+                o.BackoffBaseMs = fetch.GetValue("BackoffBaseMs", o.BackoffBaseMs);
+            });
+        services.AddHttpClient<IJobSource, GreenhouseJobSource>(c => c.Timeout = Timeout.InfiniteTimeSpan);
 
         return services;
     }

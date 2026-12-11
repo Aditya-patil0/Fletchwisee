@@ -14,6 +14,6 @@ public class RecoveryOptions
     /// <summary>A stuck row with this many attempts or more is marked failed instead of retried.</summary>
     public int MaxAttempts { get; set; } = 3;
 
-    /// <summary>A fetch_runs row still "running" after this many hours is marked failed (statement F, not implemented yet).</summary>
+    /// <summary>A fetch_runs row still "running" after this many hours is marked failed (statement F).</summary>
     public int OrphanRunAfterHours { get; set; } = 1;
 }

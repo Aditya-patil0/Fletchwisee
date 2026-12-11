@@ -108,10 +108,12 @@ flowchart TD
 ```
 
 Notes:
-- A new company's first fetch keeps only jobs published in the last 24 hours, so the first run does not create a flood.
+- A new company's back catalogue is stored with `first_seen_at` set to each job's own posted date when it is older than 24 hours, so only recent jobs count as new and the first runs do not create a flood.
 - The vanished-jobs update (step 5) runs only for companies whose fetch succeeded, so an outage never deactivates real jobs.
 - `next_run_at = GREATEST(now(), (today + local_time) AT TIME ZONE users.timezone)`: a fetch that finishes after the user's chosen time sends straight away instead of skipping the slot.
 - Catch-up: the timer checks "is a slot due and not yet run today", so a restart at 06:20 still runs the 06:00 fetch.
+
+Slots, running W1 by hand and the local Podman recipe are in [workers.md](workers.md#how-w1-runs-in-short).
 
 ## 5. W2 Prepare worker flow
 
@@ -218,7 +220,7 @@ stateDiagram-v2
 | W3 after provider accepted, before marking `sent` | delivery `sending`, email already delivered | Retry may send a duplicate. Accepted; the idempotency key reduces it |
 | Two app instances start together | none | Recovery statements are idempotent; W1 uses the advisory lock; W2 and W3 use `SKIP LOCKED` |
 
-Recovery A to C are implemented. D to F are planned.
+Recovery A to C and F are implemented. D and E are planned.
 
 ## 9. Plan limits
 
@@ -300,12 +302,13 @@ sequenceDiagram
 | Flow | Code location | State |
 |------|---------------|-------|
 | Startup, recovery A to C | `JobAlert.Workers/Recovery/StartupRecoveryService.cs` | done |
-| Recovery D to F | same file, documented in its comments | planned |
-| Fetch (W1) | `JobAlert.Workers/Fetch/FetchWorker.cs` | stub with documented steps |
+| Recovery D and E | same file, documented in its comments | planned |
+| Recovery F (orphan fetch runs) | same file | done |
+| Fetch (W1) | `JobAlert.Workers/Fetch/FetchWorker.cs` (timer), `FetchProcessor.cs` (the run), `SlotScheduler.cs` (due check) | done; checked once against the real Greenhouse API |
 | Prepare (W2) | `JobAlert.Workers/Prepare/PrepareWorker.cs` | stub with documented steps |
 | Send (W3) | `JobAlert.Workers/Send/SendWorker.cs` and `SendProcessor.cs` | done; real Brevo smoke test pending |
 | Tables, constraints, indexes | `JobAlert.Infrastructure/Persistence/Configurations/*.cs` and `Migrations/` | done |
-| Greenhouse client, `IJobSource` | not created | planned |
+| Greenhouse client, `IJobSource` | `JobAlert.Core/Jobs/IJobSource.cs`, `JobAlert.Infrastructure/Jobs/GreenhouseJobSource.cs` | done |
 | `IEmailSender` and Brevo SMTP sender | `JobAlert.Core/Email/`, `JobAlert.Infrastructure/Email/SmtpEmailSender.cs` | done |
 | Google sign-in, session, admin role | `JobAlert.Api/Auth/`, `Controllers/AuthController.cs`, `MeController.cs`; `frontend/src/auth/`, `src/api/` | done; a test with a real Google client id is pending |
 | Onboarding, admin, webhooks | `JobAlert.Api` | planned |
