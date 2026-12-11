@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { motion, MotionConfig } from 'motion/react';
 import {
   ClockFeatureIcon,
@@ -28,6 +28,17 @@ import { Toast } from './components/Toast';
 import { deleteStoredAccount } from './lib/accounts';
 import { deleteOnboarding, loadOnboarding, saveOnboarding } from './lib/onboarding';
 import { loadTheme, saveTheme, type Theme } from './lib/theme';
+
+// There is no admin login yet, so the admin dashboard exists only in local development. Vite
+// replaces `import.meta.env.DEV` with false in a production build, which leaves the file out.
+const AdminDashboardView = import.meta.env.DEV
+  ? lazy(() => import('./components/AdminDashboardView'))
+  : null;
+
+/** Whether the address asks for the admin dashboard, for example http://localhost:5173/#admin. */
+function isAdminUrl(): boolean {
+  return window.location.hash === '#admin';
+}
 
 interface FeatureItem {
   id: string;
@@ -101,6 +112,9 @@ const STEP_HEADING_IDS = [
 
 export default function App() {
   const [stage, setStage] = useState<'auth' | 'onboarding' | 'dashboard'>('auth');
+  // Kept apart from `stage`, so leaving the admin dashboard returns to the screen before it.
+  const [adminRequested, setAdminRequested] = useState(isAdminUrl);
+  const showAdmin = AdminDashboardView !== null && adminRequested;
   const [theme, setTheme] = useState<Theme>(loadTheme);
   const [profile, setProfile] = useState<UserProfileData>(EMPTY_PROFILE);
   const [jobPreferences, setJobPreferences] = useState<JobPreferencesData>(DEFAULT_PREFERENCES);
@@ -124,10 +138,23 @@ export default function App() {
     []
   );
 
-  // Sign-in and onboarding are always dark; the theme choice applies to the dashboard.
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', stage !== 'dashboard' || theme === 'dark');
-  }, [stage, theme]);
+    const handleHashChange = () => setAdminRequested(isAdminUrl());
+    window.addEventListener('hashchange', handleHashChange);
+    return () => window.removeEventListener('hashchange', handleHashChange);
+  }, []);
+
+  const handleExitAdmin = () => {
+    // Remove "#admin" from the address, so a reload does not open it again.
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    setAdminRequested(false);
+  };
+
+  // Sign-in and onboarding are always dark; the theme choice applies to the dashboards.
+  useEffect(() => {
+    const usesTheme = showAdmin || stage === 'dashboard';
+    document.documentElement.classList.toggle('dark', !usesTheme || theme === 'dark');
+  }, [showAdmin, stage, theme]);
 
   const handleThemeChange = (next: Theme) => {
     setTheme(next);
@@ -271,6 +298,22 @@ export default function App() {
 
   const isCelebrating = stage === 'onboarding' && onboardingStep === LAST_STEP;
   const firstName = profile.fullName.trim().split(/\s+/)[0] || '';
+
+  if (AdminDashboardView && showAdmin) {
+    return (
+      <MotionConfig reducedMotion="user">
+        <Suspense fallback={null}>
+          <AdminDashboardView
+            theme={theme}
+            onToggleTheme={handleThemeChange}
+            onExit={handleExitAdmin}
+            onNotify={showNotification}
+          />
+        </Suspense>
+        <Toast message={notice} onDismiss={() => setNotice(null)} />
+      </MotionConfig>
+    );
+  }
 
   if (stage === 'dashboard') {
     return (

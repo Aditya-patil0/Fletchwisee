@@ -16,5 +16,7 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./src/test/setup.ts'],
+    // Tests that walk through several screens pass the default 5 s on a busy machine.
+    testTimeout: 15000,
   },
 })

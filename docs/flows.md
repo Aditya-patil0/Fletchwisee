@@ -267,6 +267,8 @@ Until `onboarding_completed` is true, W1's slot plan skips the user.
 
 ### Admin: companies and roles
 
+This is the target flow. Today the admin screens work on sample data, in local development only; see [frontend.md](frontend.md#admin-dashboard).
+
 ```mermaid
 flowchart LR
     Admin([Admin]) -->|add or edit company| C[(companies)]
