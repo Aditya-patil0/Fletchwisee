@@ -245,7 +245,7 @@ Shows the chosen role, work mode, locations and plan, and the time of the first 
 - **Search and filters.** They combine, and stay in place between Home and Jobs. Searching from any other tab opens Jobs.
 - **Profile completeness.** Worked out from the onboarding answers in `lib/profileCompleteness.ts`: 45 to start with, up to 100. The resume adds the most, 15.
 - **Resume.** Same file checks as onboarding, from `lib/resume.ts`. As there, the file itself is not kept.
-- **Pausing alerts.** The switch saves `alertsEnabled` in the browser. It matches `users.alerts_enabled`, which the fetch and prepare workers will check once they are built (see [flows.md](flows.md#changing-a-slot-time-or-pausing-alerts)).
+- **Pausing alerts.** The switch saves `alertsEnabled` in the browser. It matches `users.alerts_enabled`, which the prepare worker checks, and the fetch worker will once it is built (see [flows.md](flows.md#changing-a-slot-time-or-pausing-alerts)).
 - **Recent alerts.** Always empty for now. Fill it from `email_deliveries` once the API exists.
 - **Saving.** Resume and alert changes are saved at once; there is no save button.
 - **Editing answers.** The profile cards open the onboarding forms for steps 1 to 3 in a dialog, so the rules are the same in both places. The dialog closes only with Cancel or Save, so a stray click does not lose edits. The sign-in email cannot be changed.
