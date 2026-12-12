@@ -7,6 +7,8 @@ import './index.css'
 try {
   window.localStorage.removeItem('fletchwise_accounts_v1')
   window.localStorage.removeItem('fletchwise_onboarding_v4')
+  // From when password sign-in existed: whether the user said "Not now" to setting a password.
+  window.localStorage.removeItem('fletchwise_password_skipped_v1')
 } catch {
   // Storage is blocked, so there is nothing to remove.
 }

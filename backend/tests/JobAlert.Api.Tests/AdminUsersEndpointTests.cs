@@ -92,9 +92,9 @@ public class AdminUsersEndpointTests(PostgresFixture pg)
         Assert.Equal(0, first.GetProperty("failedEmails").GetInt32());
 
         var row = (await Json(await admin.GetAsync($"{Url}?search=ravi"))).GetProperty("items").EnumerateArray().Single();
-        Assert.Equal(("pro", "active", "Backend Engineer", 1, true, false),
+        Assert.Equal(("pro", "active", "Backend Engineer", 1, true),
             (row.GetProperty("plan").GetString(), row.GetProperty("status").GetString(), row.GetProperty("primaryRole").GetString(),
-             row.GetProperty("failedEmails").GetInt32(), row.GetProperty("usesGoogle").GetBoolean(), row.GetProperty("hasPassword").GetBoolean()));
+             row.GetProperty("failedEmails").GetInt32(), row.GetProperty("usesGoogle").GetBoolean()));
 
         Assert.Equal(["Ravi"], await NamesAsync(admin, "plan=pro"));
         Assert.Equal(["Meera", "Owner"], await NamesAsync(admin, "status=onboarding")); // the owner has not finished either

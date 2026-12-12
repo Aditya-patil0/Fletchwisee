@@ -31,7 +31,6 @@ interface DashboardViewProps {
   onToggleTheme: (next: Theme) => void;
   /** The user as the API knows them, or null for the sample user. */
   account: CurrentUser | null;
-  onAccountChange: (account: CurrentUser) => void;
   /** Names of the roles the user can choose from. */
   roles: string[];
   /** Matching, saved and applied jobs, newest first. */
@@ -79,7 +78,6 @@ export function DashboardView({
   theme,
   onToggleTheme,
   account,
-  onAccountChange,
   roles,
   jobs,
   hasMoreJobs,
@@ -465,11 +463,6 @@ export function DashboardView({
           {activeTab === 'profile' && (
             <DashboardProfileTab
               theme={theme}
-              account={account}
-              onPasswordChange={(changed) => {
-                onAccountChange(changed);
-                onNotify('Your password is saved. Other devices are signed out.');
-              }}
               profile={profile}
               roles={roles}
               jobPreferences={jobPreferences}

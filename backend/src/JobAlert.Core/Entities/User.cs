@@ -3,15 +3,9 @@ namespace JobAlert.Core.Entities;
 public class User
 {
     public Guid Id { get; set; }
-    /// <summary>Null for a user who signed up with a password and never used Google.</summary>
+    /// <summary>The login key. Null only for an account made when password sign-up existed, until its owner signs in with Google.</summary>
     public string? GoogleSub { get; set; }
     public string Email { get; set; } = string.Empty;
-    /// <summary>In lower case. An optional second way, besides the email, to sign in with a password.</summary>
-    public string? Username { get; set; }
-    /// <summary>Null for a user who only signs in with Google.</summary>
-    public string? PasswordHash { get; set; }
-    /// <summary>Sessions that started before this moment are no longer valid.</summary>
-    public DateTimeOffset? PasswordChangedAt { get; set; }
     public string? FullName { get; set; }
     public string? AvatarUrl { get; set; }
     public string? PhoneEncrypted { get; set; }

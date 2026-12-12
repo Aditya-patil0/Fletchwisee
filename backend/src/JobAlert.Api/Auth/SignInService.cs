@@ -38,8 +38,8 @@ public class SignInService(AppDbContext db, IOptions<AdminOptions> admin, ILogge
 
         if (user is null)
         {
-            // Someone who signed up with a password can also use Google. Safe, because they proved that the
-            // email is theirs, and so did Google. Never hand over the account of another Google user.
+            // An account without a Google id was made when password sign-up existed. Its owner proved the email
+            // then, and Google proves it now, so Google is added to it. Never hand over another Google user's account.
             user = await db.Users.SingleOrDefaultAsync(u => u.Email == identity.Email && u.GoogleSub == null, ct);
             if (user is null)
             {

@@ -237,29 +237,6 @@ Recovery A to F are implemented.
 
 ## 10. User-facing flows (planned)
 
-### Signing up with a password
-
-Built. A forgotten password takes the same path.
-
-```mermaid
-sequenceDiagram
-    actor U as User
-    participant FE as Frontend
-    participant API as JobAlert.Api
-    participant DB as PostgreSQL
-    U->>FE: "Create an account", email
-    FE->>API: POST /api/auth/password/link
-    API-->>U: email with a link, valid for one hour
-    U->>FE: opens /set-password#token=...
-    FE->>API: POST /api/auth/password/link/info
-    API-->>FE: email, new account or not
-    U->>FE: full name, username, password
-    FE->>API: POST /api/auth/password
-    API->>API: check the link and the password rules, hash the password
-    API->>DB: create the user, or update password_hash
-    API-->>FE: session cookie and dashboard
-```
-
 ### Sign-in and onboarding
 
 Built.
@@ -273,12 +250,8 @@ sequenceDiagram
     U->>FE: Sign in with Google
     FE->>API: Google ID token
     API->>API: validate token (Google:ClientId)
-    API->>DB: create or update users by google_sub (plan free, timezone Asia/Kolkata)
+    API->>DB: find the user by google_sub (or an old password account by email), or create one (plan free, timezone Asia/Kolkata)
     API-->>FE: session cookie (JWT signed with Jwt:Key) and the dashboard
-    opt first time, no password yet (within 10 minutes of signing in)
-        U->>FE: username and password, or "Not now"
-        FE->>API: PUT /api/me/password
-    end
     loop steps 1 to 3: personal details, preferences, skills
         U->>FE: fills in a step
         FE->>API: PUT /api/me/details with that part
@@ -395,7 +368,6 @@ sequenceDiagram
 | Greenhouse client, `IJobSource` | `JobAlert.Core/Jobs/IJobSource.cs`, `JobAlert.Infrastructure/Jobs/GreenhouseJobSource.cs` | done |
 | `IEmailSender` and Brevo SMTP sender | `JobAlert.Core/Email/`, `JobAlert.Infrastructure/Email/SmtpEmailSender.cs` | done |
 | Google sign-in, session, admin role | `JobAlert.Api/Auth/`, `Controllers/AuthController.cs`, `MeController.cs`; `frontend/src/auth/`, `src/api/` | done; a test with a real Google client id is pending |
-| Password sign-up, sign-in and change | `JobAlert.Api/Auth/Password*.cs`, `Controllers/PasswordController.cs`; `frontend/src/components/SetPasswordCard.tsx`, `NewPasswordForm.tsx` | done; a test with real Brevo settings is pending |
 | Onboarding, dashboard, saved jobs, account deletion | `JobAlert.Api/Profile/`, `Controllers/DashboardController.cs`; `frontend/src/api/dashboard.ts`, `src/App.tsx` | done |
 | Admin companies, roles, health | `JobAlert.Api/Admin/CompanyAdmin.cs`, `RoleAdmin.cs`, `HealthAdmin.cs`, `Controllers/Admin*Controller.cs`; `frontend/src/api/admin.ts`, `components/Admin*.tsx` | done |
 | Admin users, activity log | `JobAlert.Api/Admin/UserAdmin.cs`, `ActivityAdmin.cs`; `frontend/src/components/AdminUsersTab.tsx`, `AdminActivityTab.tsx` | done |

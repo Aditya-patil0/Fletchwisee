@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { navigate } from '../lib/navigation'
-import { apiActivity, apiCompany, apiHealth, apiRun, fakeAdminApi } from '../test/apiAdmin'
+import { apiActivity, apiCompany, apiHealth, apiRun, apiUser, fakeAdminApi } from '../test/apiAdmin'
 import AdminDashboardView from './AdminDashboardView'
 
 let api: ReturnType<typeof fakeAdminApi>
@@ -336,10 +336,17 @@ describe('AdminDashboardView', () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Priya Sharma' }))
       const panel = await screen.findByRole('complementary', { name: 'Priya Sharma' })
       await waitFor(() => expect(panel).toHaveTextContent('Backend Engineer, Full Stack Engineer'))
-      expect(panel).toHaveTextContent('Signs in with Google')
+      expect(panel).not.toHaveTextContent('Made with a password') // signs in with Google
       expect(panel).toHaveTextContent('7:30 AM, 6:30 PM')
       expect(panel).toHaveTextContent('Mailbox unavailable')
       expect(panel).not.toHaveTextContent(/phone/i)
+    })
+
+    it('explains an account made when passwords existed', async () => {
+      renderAdmin('/admin/users', { users: [apiUser({ usesGoogle: false })] })
+      fireEvent.click(await screen.findByRole('button', { name: 'Priya Sharma' }))
+      const panel = await screen.findByRole('complementary', { name: 'Priya Sharma' })
+      expect(await within(panel).findByText(/Made with a password, which no longer exists/)).toBeInTheDocument()
     })
 
     it('changes the plan and admin access, and disables only after asking', async () => {

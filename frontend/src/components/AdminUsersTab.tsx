@@ -318,25 +318,24 @@ function UserPanel({ theme, id, onClose, onChanged }: UserPanelProps) {
   const { user } = details;
   const name = displayName(user);
   const action = `h-8 cursor-pointer rounded-[8px] border px-3 text-[12px] font-semibold transition-colors disabled:opacity-60 ${button}`;
-  const signIn = [user.usesGoogle && 'Google', user.hasPassword && 'password']
-    .filter(Boolean)
-    .join(' and ');
   const slots = details.slots.map(
     (slot) => `${formatTime(slot.localTime)}${slot.isEnabled ? '' : ' (off)'}`
   );
 
   return (
     <SidePanel theme={theme} title={name} onClose={onClose}>
-      <p className={`text-[12px] break-all ${mutedText}`}>
-        {user.email}
-        {user.username && ` · ${user.username}`}
-      </p>
+      <p className={`text-[12px] break-all ${mutedText}`}>{user.email}</p>
       <p className="mt-1 text-[12px] font-semibold">
         {STATUS[user.status].label}
         {user.isAdmin && ' · Admin'}
         {!user.alertsEnabled && ' · Alerts paused'}
       </p>
-      <p className={`mt-0.5 text-[12px] ${mutedText}`}>Signs in with {signIn || 'nothing yet'}</p>
+      {!user.usesGoogle && (
+        <p className={`mt-0.5 text-[12px] ${mutedText}`}>
+          Made with a password, which no longer exists. Gets in by signing in with Google under this
+          email.
+        </p>
+      )}
 
       <label className="mt-4 block text-[12.5px] font-bold">
         Plan

@@ -72,8 +72,8 @@ export function LegalModal({ type, onClose }: LegalModalProps) {
               ) : (
                 <>
                   <p>
-                    We use your Google sign-in or your password only to sign you in. We store passwords
-                    in a protected form that nobody can read back. We never post anything on your behalf.
+                    We use your Google sign-in only to sign you in, and never see your Google password.
+                    We never post anything on your behalf.
                   </p>
                   <p>
                     Your matching preferences and alert channels are used solely to filter and
