@@ -59,7 +59,8 @@ docs/                               design docs
 - Done: admin users and activity APIs (`UserAdmin`, `ActivityAdmin`). An admin cannot lock themselves out; the phone number never leaves the API.
 - Done: unsubscribe. `UnsubscribeLinks` (Infrastructure/Email) signs the user id; the link is in every email footer and the `List-Unsubscribe` headers; `POST /api/unsubscribe` (no session) and the `/unsubscribe` page. Switching alerts back on resubscribes. The send worker sends nothing without `App:PublicUrl`.
 - Done: the Brevo webhook (`POST /api/webhooks/brevo?key=`, `BrevoEvents`): bounces mark the email, spam complaints and Brevo unsubscribes also unsubscribe the user. Off without `Email__WebhookKey`.
-- Not started: admin insights API, rate limits (`GetClientAddress()` gives the real address behind nginx), billing.
+- Done: rate limits (`Auth/RateLimits.cs`): 300 a minute per user or address, 20 for sign-in and unsubscribe per address, 10 board checks per admin; health checks and the webhook are exempt. Add `[EnableRateLimiting(...)]` to any new endpoint that calls an outside service or works without a session.
+- Not started: admin insights API, billing.
 
 ## Commands
 

@@ -3,6 +3,7 @@ using JobAlert.Api.Auth;
 using JobAlert.Api.Profile;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace JobAlert.Api.Controllers;
 
@@ -25,6 +26,7 @@ public class AuthController(
     /// so the app needs no second call.
     /// </summary>
     [HttpPost("google")]
+    [EnableRateLimiting(RateLimits.SignIn)]
     public async Task<ActionResult<Dashboard>> Google(GoogleSignInRequest request, CancellationToken ct)
     {
         GoogleIdentity? identity;

@@ -9,6 +9,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllers();
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddSignIn(builder.Configuration);
+builder.Services.AddRateLimits(builder.Configuration);
 builder.Services.AddProfile(builder.Configuration);
 builder.Services.AddAdmin();
 builder.Services.AddScoped<JobAlert.Api.Email.BrevoEvents>(); // the Brevo webhook
@@ -21,7 +22,8 @@ if (builder.Configuration.GetValue<bool>("Workers:Enabled"))
 
 var app = builder.Build();
 app.UseForwardedHeaders(); // first, so everything after it sees the client's own address
-app.UseAuthentication();
+app.UseAuthentication(); // before the limits, so they count per user, not per office address
+app.UseRateLimiter();
 app.UseAuthorization();
 
 app.MapControllers();
