@@ -67,12 +67,8 @@ import {
 import { hasSkippedPassword, skipPassword } from './lib/password';
 import { loadTheme, saveTheme, type Theme } from './lib/theme';
 
-// The admin dashboard shows sample data and does not check the admin role yet, so it exists only in
-// local development. Vite replaces `import.meta.env.DEV` with false in a production build, which
-// leaves the file out.
-const AdminDashboardView = import.meta.env.DEV
-  ? lazy(() => import('./components/AdminDashboardView'))
-  : null;
+// Only admins open it, so it is loaded only when one does.
+const AdminDashboardView = lazy(() => import('./components/AdminDashboardView'));
 
 interface FeatureItem {
   id: string;
@@ -195,7 +191,9 @@ export default function App() {
 
   // What to show comes from the address and from who is signed in. A signed-out user gets the
   // sign-in screen at any address, and goes on to that address afterwards.
-  const showAdmin = AdminDashboardView !== null && isAdminPath(path);
+  // The API checks the role again on every admin call; this only decides what to show.
+  const isAdmin = account?.role === 'admin';
+  const showAdmin = isAdmin && isAdminPath(path);
   const isSignedIn = profile.email !== '';
   // An emailed link opens for everyone, also while someone is signed in.
   const showSetPassword = path === SET_PASSWORD_PATH;
@@ -468,7 +466,7 @@ export default function App() {
   const isCelebrating = onboardingStep === LAST_STEP;
   const firstName = profile.fullName.trim().split(/\s+/)[0] || '';
 
-  if (AdminDashboardView && showAdmin) {
+  if (showAdmin) {
     return (
       <MotionConfig reducedMotion="user">
         <Suspense fallback={null}>

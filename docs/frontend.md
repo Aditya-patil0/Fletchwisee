@@ -29,8 +29,8 @@ The React app in `frontend/`: what is built, how it is organised, and what is st
 | Dashboard: alerts, plan | `DashboardAlertsTab`, `DashboardPlanTab` | Built, connected to the API. Paid plans are "Coming soon" |
 | Dashboard: resume | `DashboardResumeTab` | [Switched off](#switching-features-on). Not connected: the API cannot store a resume yet |
 | Dashboard: profile | `DashboardProfileTab`, `EditDetailsDialog` | Built, connected to the API |
-| Admin: health, catalog, users | `AdminDashboardView`, `AdminHealthTab`, `AdminCatalogTab`, `AdminUsersTab` | Built, on sample data. Local development only. Changes are lost on leaving |
-| Admin: insights, plans and billing, activity log | `AdminInsightsTab`, `AdminBillingTab`, `AdminActivityTab` | Built, on sample data. Local development only. Billing is "Coming soon" |
+| Admin: health, catalog, plans and billing | `AdminDashboardView`, `AdminHealthTab`, `AdminCatalogTab`, `AdminCompanies`, `AdminRoles`, `AdminBillingTab` | Built, connected to the API. Admins only. Billing is "Coming soon" |
+| Admin: users, insights, activity log | `AdminSampleTabs`, `AdminUsersTab`, `AdminInsightsTab`, `AdminActivityTab` | Built, on sample data. Local development only, because the API does not exist yet |
 
 ### Page addresses
 
@@ -40,7 +40,8 @@ The React app in `frontend/`: what is built, how it is organised, and what is st
 | `/set-password#token=...` | Choose a password, from the emailed link. Opens for everyone |
 | `/dashboard` | Dashboard home |
 | `/dashboard/jobs`, `saved`, `resume`, `alerts`, `plan`, `profile` | The other dashboard tabs. `resume` opens Home while it is switched off |
-| `/admin`, `/admin/catalog`, `users`, `insights`, `billing`, `activity` | Admin tabs, in local development only |
+| `/admin`, `/admin/catalog`, `/admin/billing` | Admin tabs, for admins only. `/admin/catalog?filter=failing` opens the failing companies |
+| `/admin/users`, `insights`, `activity` | Sample admin tabs, in local development only. Elsewhere they open Health |
 
 - **Where it lives.** `lib/navigation.ts`, without a router library. Use `navigate(path)` to open a page and `usePath()` to read the address. nginx and Vite return `index.html` for every address.
 - **Signed out.** Every address shows the sign-in screen, then opens that page after sign-in. Logout returns to `/`.
@@ -59,6 +60,7 @@ frontend/
     api/client.ts            sends a request, turns errors into messages for the user
     api/auth.ts              API calls: sign in, sign out, passwords
     api/dashboard.ts         API calls: dashboard, answers, alerts, saved jobs, deleting the account
+    api/admin.ts             admin API calls: health, companies, roles
     auth/google.ts           loads Google's script and draws its button
     lib/onboarding.ts        which step is done, and the sample user's answers (localStorage)
     lib/photo.ts             makes a chosen photo small
@@ -77,11 +79,12 @@ frontend/
     data/adminInsights.ts    SAMPLE history for the admin charts
     data/dashboardJobs.ts    what a job card shows, and SAMPLE jobs for the sample user
     data/alertOptions.ts     alert channels and times, and what Free includes
-    data/plans.ts            the three plans: prices and features
+    data/plans.ts            the three plans: prices, features and limits
     data/roles.ts            SAMPLE roles for the sample user
     data/skillsAndCompanies.ts  skills, experience, company and qualification lists
     data/locations.ts        dial codes, Indian states, built-in cities, city search
     test/apiDashboard.ts     answers of the API for tests
+    test/apiAdmin.ts         an admin API in memory, for tests
     components/
       SignInCard.tsx         sign-in with Google or a password, asking for a link
       SetPasswordCard.tsx    page behind the emailed link, and the offer after Google sign-in
@@ -98,13 +101,14 @@ frontend/
       AllSetStep.tsx         onboarding step 6
       CelebrationCanvas.tsx  confetti behind step 6
       DashboardView.tsx      dashboard page and its tabs
-      DashboardSidebar.tsx   dashboard navigation, plan, theme switch, logout
+      DashboardSidebar.tsx   dashboard navigation, plan, theme switch, admin, logout
       DashboardResumeTab.tsx  add, replace or remove the resume
       DashboardAlertsTab.tsx  pause alerts, see what the plan includes
       DashboardPlanTab.tsx   current plan and paid plans
       DashboardProfileTab.tsx  saved answers, data download, account deletion
       EditDetailsDialog.tsx  opens an onboarding form to edit saved answers
-      AdminDashboardView.tsx  admin page: navigation, sample data, changes
+      AdminDashboardView.tsx  admin page: navigation between the tabs
+      AdminSampleTabs.tsx    the tabs on sample data, development only
       AdminHealthTab.tsx     counts, issues, fetch runs, recent activity
       AdminCatalogTab.tsx    switches between companies and roles
       AdminCompanies.tsx     company list and form
@@ -112,7 +116,7 @@ frontend/
       AdminUsersTab.tsx      user list and details
       AdminInsightsTab.tsx   revenue and performance trends
       AdminCharts.tsx        column chart and bar list
-      AdminBillingTab.tsx    plans and their limits
+      AdminBillingTab.tsx    plans, their limits and users
       AdminActivityTab.tsx   all admin changes
       AdminControls.tsx      search, filters, paging, switch, side panel, text field
       JobCard.tsx            one job in a list
@@ -140,6 +144,7 @@ frontend/
 | Switching tabs, searching, filtering, opening a job | 0 |
 | Completing an onboarding step, or saving a form in the profile tab | 1: `PUT /api/me/details` with only that part. The answer is the new dashboard |
 | Saving a job, marking it as applied, pausing alerts | 1 each, with an empty answer |
+| Admin pages | Their own calls, see [Admin dashboard](#admin-dashboard) |
 
 - **Where it lives.** `App.tsx` holds the data and makes the calls; the screens get it as props. `api/dashboard.ts` is the only place that knows the form of the API's answers.
 - **Forms** stay open until the API has saved them. If that fails, the user sees why and keeps the input.
@@ -167,18 +172,6 @@ A user signs in with Google, or with an email or username and a password. One ac
 - **The button is Google's.** Google does not give an ID token to a custom button, so its look can only be changed a little.
 - **Sample user.** "Continue as sample user" opens the app without Google or the API, with made-up jobs. It exists only in local development. The answers are kept in this browser, under `fletchwise_sample_v1`.
 - **API errors.** The messages for 400, 401, 403, 404, 409, 429 and 503 come from the API. Anything else shows a general message.
-
-## Switching features on
-
-| Setting | Default | Shows |
-|---|---|---|
-| `VITE_RESUME_ENABLED` | `false` | Resume upload in onboarding step 3, the Resume tab and profile card, the resume part of the profile score, and "Resume fit insights" in the Premium plan |
-
-- **To switch it on,** set it to `true`. In Docker: in the root `.env`, then `docker compose up --build`. For `npm run dev`: in `frontend/.env.local`, then restart.
-- **Build time.** Vite builds the value into the page, so every user gets the same setting, and a change needs a new build.
-- **In code,** ask `isResumeEnabled()` in `lib/features.ts`. Add new switches there. Tests run with it off; a test that needs it calls `vi.stubEnv('VITE_RESUME_ENABLED', 'true')`.
-- **Not ready to switch on.** The API cannot store a resume yet, so its details are lost on reload.
-- **Profile scores change with it.** Without the resume's 15 points the rest is scaled up, so the same profile can show 71% with resumes off and 60% with them on. Mention this in the release notes when switching it.
 
 ## Switching features on
 
@@ -285,7 +278,7 @@ Shows the chosen role, work mode, locations and plan, and the time of the first 
 - **Search and filters.** They look through the loaded jobs, so nothing older than the newest 100. They combine, and stay in place between Home and Jobs. Searching from any other tab opens Jobs.
 - **Profile completeness.** Worked out from the onboarding answers in `lib/profileCompleteness.ts`: 45 to start with, up to 100. The resume adds the most, 15. While it is switched off, the other answers are scaled up so that 100 can still be reached.
 - **Resume.** Same file checks as onboarding, from `lib/resume.ts`. As there, the file itself is not kept.
-- **Pausing alerts.** The switch changes `users.alerts_enabled`, which the fetch and prepare workers will check once they are built (see [flows.md](flows.md#changing-a-slot-time-or-pausing-alerts)).
+- **Pausing alerts.** The switch changes `users.alerts_enabled`, which the fetch and prepare workers check (see [flows.md](flows.md#changing-a-slot-time-or-pausing-alerts)).
 - **Recent alerts.** From `email_deliveries`. Empty until the workers send the first email.
 - **Saving.** Saved jobs and the alert switch are saved at once; there is no save button.
 - **Editing answers.** The profile cards open the onboarding forms for steps 1 to 3 in a dialog, so the rules are the same in both places. The dialog closes only with Cancel or Save, so a stray click does not lose edits. The sign-in email cannot be changed.
@@ -295,41 +288,30 @@ Shows the chosen role, work mode, locations and plan, and the time of the first 
 
 ## Admin dashboard
 
-Run `npm run dev` and open `http://localhost:5173/admin`. "User view" returns to the user's own pages.
+Open `/admin`, or the "Admin" button in the dashboard's sidebar. "User view" returns to the user's own pages.
 
-**It is not part of the production build.** It shows sample data and does not check the admin role yet, so `App.tsx` loads it only when `import.meta.env.DEV` is true, and Vite leaves the files out otherwise. Before changing that, show it only when the dashboard's `user.role` is `admin`. Every admin endpoint must check the role too.
+**Only for admins.** `App.tsx` opens it when the dashboard's `user.role` is `admin`; anyone else who opens `/admin` gets their own pages. This only decides what to show: every admin call of the API checks the role again. To make someone an admin, put their email in `Admin__Emails` and let them sign in.
 
-| Tab | Shows |
-|---|---|
-| Health | Users, plan split, emails for the chosen period, the last fetch run, what needs attention, recent fetch runs and admin changes |
-| Catalog: companies | Search, filters, add, edit, and a switch to stop fetching a company |
-| Catalog: roles | Search, add, and edit the title keywords |
-| Users | Search, filters, and a panel with preferences and recent emails. An admin can change the plan, admin access, and disable the user |
-| Insights: revenue | Recurring revenue, paid users, churn, revenue by plan, subscriptions, sign-up to paid, recent payments |
-| Insights: performance | Emails sent, delivered and bounced, send delay, new and matched jobs, fetch runs, top roles and companies |
-| Plans & billing | The three plans, their limits and number of users. Read-only |
-| Activity log | Every admin change, with a filter and a JSON export |
+**Loaded only when needed.** The admin page is a separate file (about 11 KB gzipped) that the browser fetches when an admin opens it, so other users never download it.
 
-- **Sample data.** Everything comes from `data/adminData.ts`. The people and companies are made up; the role names and keywords are the seeded ones. Changes stay in memory.
-- **Counts.** The Health figures are worked out from the same lists the other tabs show, so a change there shows up on Health.
-- **Needs attention.** An active company is flagged at 5 failed fetches in a row, as in [workers.md](workers.md#w1-fetch-worker).
-- **Company rules.** The name and the board slug must be unique, as in `companies`. The slug is saved in lower case. The website is optional.
-- **Role rules.** The name must be unique, with at least one keyword. Keywords are saved in lower case, without repeats.
-- **Alert times.** A lower plan uses only the first times the user chose, up to `plans.max_slots_per_day`.
-- **Recent activity.** Every change adds a line, as the API must do in `audit_log`. Health shows the last five, the activity log shows all.
-- **Insights has its own sample.** `data/adminInsights.ts` describes a bigger user base than the other tabs, and the page says so. Only the top roles and companies come from the Catalog tab. All totals and percentages are worked out from the sample.
-- **Charts.** Plain HTML, no chart library. Each has a "Table" button with every value. Colours come from `SERIES_COLORS` in `lib/chart.ts`; blue and violet must not sit next to each other, because people with red-green colour blindness cannot tell them apart.
-- **Exports.** The files are made in the browser and have "sample" in their names.
+| Tab | Shows | Data |
+|---|---|---|
+| Health | Users, plan split, emails in the chosen period and the daily limit, the last fetch run, what needs attention, the last 10 fetch runs, the last 5 admin changes | `GET /api/admin/health?days=1, 7 or 30` |
+| Catalog: companies | Search, filters (type, failing, inactive), pages of 10, add, edit, a switch to stop fetching, checking a board on Greenhouse, resetting the failure count, deleting | `/api/admin/companies`, `/api/admin/company-types` |
+| Catalog: roles | Search, add, edit the title keywords, switch a role off, match recent jobs again, delete. Shows followers and the jobs matched in the last 24 hours | `/api/admin/roles` |
+| Plans & billing | The three plans, their limits and number of users. Read-only | `data/plans.ts`, and the user counts from the health report |
+| Users, Insights, Activity log | Sample data, in local development only | `data/adminData.ts`, `data/adminInsights.ts` |
 
-**For the API.**
+- **API calls.** Each tab loads its own data when it opens: Health 1 call (and 1 more for another period), the company list 1 call per page, filter or search (after 300 ms without typing), the company types once, roles 1 call, billing 1 call. Saving makes 1 call and puts the answer in place, without reloading the list. Adding or deleting a company loads the page again. In development the browser shows the first call twice, because of React's strict mode.
+- **Checks.** The forms check what they can at once (a name, the slug's form, a web address). The API checks again, and also that a name or slug is not taken; its message shows in the form, which stays open.
+- **Needs attention** shows the API's list as it is. A failing company has "Open", which shows the failing companies; a failed or stuck fetch run has "View".
+- **Deleting a company** asks first, because its jobs go too, also from the users' saved lists. Setting it to inactive is the usual way to stop it. A role that users follow cannot be deleted; the API says so, and the form shows it.
+- **Saving a role's keywords** matches the jobs of the last 48 hours again, and the message says how many matches were added and removed.
+- **Recent activity** names the action and the id of what changed, for example "Edited a company (company 4)". The API does not return the name yet.
+- **Sample tabs.** Users, Insights and the full activity log have no API yet. In local development they show the sample data with a "Sample data" label, from `AdminSampleTabs.tsx`, which `AdminDashboardView` loads only when `import.meta.env.DEV` is true. A production build has neither these tabs nor the made-up people. Changes there stay in memory.
+- **Charts** (sample Insights). Plain HTML, no chart library. Each has a "Table" button with every value. Colours come from `SERIES_COLORS` in `lib/chart.ts`; blue and violet must not sit next to each other, because people with red-green colour blindness cannot tell them apart.
 
-- **Revenue** can come from `subscriptions`, `payments` and `plans`, once billing exists. Use the price paid, not today's plan price.
-- **Performance** can come from `email_deliveries`, `jobs`, `job_roles` and `fetch_runs`. Bounces need the webhook.
-- **Not recorded anywhere,** so left out: who viewed the plans, daily active users, and users without any matching job.
-- **No retry or resend actions.** The design has buttons to retry companies, emails and fetch runs, to resend an alert, and to check a board slug. They only pretended to work, so they were left out. Each needs an endpoint.
-- **Company types.** The form offers three. `company_types` now also has GCC; add it with the API.
-- **Phone numbers are not shown.** They are stored encrypted, and the API can read them. Decide whether admins need them.
-- **Role keywords.** Saving them must rebuild `job_roles` (see [flows.md](flows.md#admin-companies-and-roles)).
+**Still to build in the API:** users (list, details, plan, admin access, disabling), the full activity log, insights, and the retry and resend actions of the design (retrying a fetch run, resending an email). Phone numbers are stored encrypted; decide whether admins may see them.
 
 ## Mocked parts: replace before any deployment
 
@@ -337,7 +319,7 @@ The signed-out pages, onboarding and the user dashboard use the API. What is lef
 
 | Mock | What it does now | Replace with |
 |---|---|---|
-| Admin dashboard | Made-up data, and no check of the admin role. Local development only | Admin API, with the admin role it already checks |
+| Admin users, insights, activity log | Made-up data. Local development only | Admin APIs for them |
 | Resume upload, switched off | Shows the file's name until the page is reloaded | Upload to the API, which must check the file type itself |
 
 ## Tests
@@ -361,9 +343,9 @@ Run `npm test` in `frontend/`. CI runs lint, tests and the build on every pull r
 | `src/components/DashboardAlertsTab.test.tsx` | Pausing and resuming, the emails that were sent, what Free includes |
 | `src/components/DashboardPlanTab.test.tsx` | The current plan, paid plans cannot be bought, the same features as in onboarding |
 | `src/components/DashboardProfileTab.test.tsx` | Summaries, editing with the onboarding checks, staying open when saving fails, cancelling, changing the password, asking for the link to set a first one, data download, confirming deletion |
-| `src/components/AdminDashboardView.test.tsx` | Health counts, opening issues, company search, paging and form checks, role keywords, user filters and changes, focus |
-| `src/components/AdminInsightsTab.test.tsx` | Revenue and performance figures, chart readout and table, exports, plans, the activity log |
+| `src/components/AdminDashboardView.test.tsx` | Against an admin API in memory: health counts, periods, attention links and run details, empty and failed states; companies filtered, searched and paged by the API, adding with checks and a refused duplicate, the board check, the active switch, resetting failures, deleting after asking, focus; roles with keywords, rebuilt matches, a refused duplicate and a followed role that cannot be deleted; billing user counts; the sample tabs |
+| `src/components/AdminSampleTabs.test.tsx` | The sample label, user filters and changes logged in the activity log, revenue and performance figures, chart readout and table, exports |
 | `src/data/adminInsights.test.ts`, `src/lib/chart.test.ts` | The sample history adds up; axis values, money and percentages |
-| `src/App.admin.test.tsx` | `/admin` and its tabs open in development, and do nothing in a production build |
+| `src/App.admin.test.tsx` | `/admin` opens for admins only, its tabs from the address, the Admin button, signed-out and ordinary users sent elsewhere, only the API tabs in a production build |
 | `src/lib/navigation.test.ts` | Which page each address opens, and browser history |
 | `src/main.test.tsx` | The app mounts into the real `index.html`; page title and language |

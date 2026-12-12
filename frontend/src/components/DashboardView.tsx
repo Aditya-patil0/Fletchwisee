@@ -201,6 +201,7 @@ export function DashboardView({
         photoDataUrl={profile.photoDataUrl}
         savedCount={savedJobs.length}
         onLogout={onLogout}
+        onOpenAdmin={account?.role === 'admin' ? () => navigate('/admin') : undefined}
       />
 
       <main
