@@ -24,6 +24,7 @@ public sealed class SendProcessor
     private readonly IEmailSender _sender;
     private readonly SendOptions _send;
     private readonly EmailOptions _email;
+    private readonly UnsubscribeLinks _unsubscribe;
     private readonly ILogger<SendProcessor> _logger;
 
     public SendProcessor(
@@ -32,6 +33,7 @@ public sealed class SendProcessor
         IEmailSender sender,
         IOptions<SendOptions> send,
         IOptions<EmailOptions> email,
+        UnsubscribeLinks unsubscribe,
         ILogger<SendProcessor> logger)
     {
         _db = db;
@@ -39,6 +41,7 @@ public sealed class SendProcessor
         _sender = sender;
         _send = send.Value;
         _email = email.Value;
+        _unsubscribe = unsubscribe;
         _logger = logger;
     }
 
@@ -47,6 +50,12 @@ public sealed class SendProcessor
         if (string.IsNullOrWhiteSpace(_email.FromAddress) || string.IsNullOrWhiteSpace(_email.MessageIdDomain))
         {
             _logger.LogWarning("Email:FromAddress or Email:MessageIdDomain is not set; the send worker is idle");
+            return SendBatchResult.None;
+        }
+        // Every email must carry a working unsubscribe link, which starts with the site's address.
+        if (!_unsubscribe.IsConfigured)
+        {
+            _logger.LogWarning("App:PublicUrl is not set, so emails could not carry an unsubscribe link; the send worker is idle");
             return SendBatchResult.None;
         }
 
@@ -130,7 +139,8 @@ public sealed class SendProcessor
             try
             {
                 rendered = _renderer.Render(new EmailTemplateModel(
-                    delivery.PlanCode, user.FullName, delivery.SlotType, delivery.TotalMatches, jobs));
+                    delivery.PlanCode, user.FullName, delivery.SlotType, delivery.TotalMatches, jobs,
+                    _unsubscribe.PageUrl(user.Id)));
             }
             catch (ArgumentException ex)
             {
@@ -142,7 +152,8 @@ public sealed class SendProcessor
 
             // Step 4: send.
             var result = await _sender.SendAsync(
-                new OutgoingEmail(user.Email, user.FullName, rendered.Subject, rendered.HtmlBody, rendered.TextBody, messageId), ct);
+                new OutgoingEmail(user.Email, user.FullName, rendered.Subject, rendered.HtmlBody, rendered.TextBody, messageId,
+                    _unsubscribe.OneClickUrl(user.Id)), ct);
 
             return result.Outcome switch
             {

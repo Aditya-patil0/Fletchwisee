@@ -295,7 +295,7 @@ sequenceDiagram
 
 - A new `local_time` for a slot updates its `notification_schedule` row; if a slot is already due today the API may set it `pending` with the new `next_run_at`.
 - `users.alerts_enabled = false` is a global pause (built: the switch on the Alerts tab, `PUT /api/me/alerts`): W1 does not plan the user and W2 returns the row to `idle`.
-- Unsubscribe (link in the email, or complaint webhook) sets `users.unsubscribed_at`: W1 does not plan, W2 and W3 drop the work.
+- Unsubscribe (built: the link in every email and its `List-Unsubscribe` header, `POST /api/unsubscribe`; later also the complaint webhook) sets `users.unsubscribed_at`: W1 does not plan, W2 and W3 drop the work. Switching alerts back on in the dashboard clears it.
 
 ### Admin: companies and roles
 
@@ -343,4 +343,5 @@ sequenceDiagram
 | Onboarding, dashboard, saved jobs, account deletion | `JobAlert.Api/Profile/`, `Controllers/DashboardController.cs`; `frontend/src/api/dashboard.ts`, `src/App.tsx` | done |
 | Admin companies, roles, health | `JobAlert.Api/Admin/CompanyAdmin.cs`, `RoleAdmin.cs`, `HealthAdmin.cs`, `Controllers/Admin*Controller.cs`; `frontend/src/api/admin.ts`, `components/Admin*.tsx` | done |
 | Admin users, activity log | `JobAlert.Api/Admin/UserAdmin.cs`, `ActivityAdmin.cs`; `frontend/src/components/AdminUsersTab.tsx`, `AdminActivityTab.tsx` | done |
-| Admin insights, webhooks | `JobAlert.Api` | planned |
+| Unsubscribe | `JobAlert.Infrastructure/Email/UnsubscribeLinks.cs`, `Controllers/UnsubscribeController.cs`, the email templates; `frontend/src/components/UnsubscribeCard.tsx` | done |
+| Admin insights, bounce and complaint webhooks | `JobAlert.Api` | planned |

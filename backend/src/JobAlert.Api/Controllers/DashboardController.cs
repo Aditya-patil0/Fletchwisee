@@ -35,13 +35,18 @@ public class DashboardController(
             : await reader.GetAsync(userId, ct);
     }
 
-    /// <summary>Pauses or resumes all alerts.</summary>
+    /// <summary>
+    /// Pauses or resumes all alerts. Resuming also undoes an unsubscribe from an email link: the user is signed in and
+    /// asks for the emails again.
+    /// </summary>
     [HttpPut("api/me/alerts")]
     public async Task<IActionResult> SetAlerts(AlertsRequest request, CancellationToken ct)
     {
         var userId = User.GetUserId();
+        var enabled = request.Enabled!.Value;
         await db.Users.Where(u => u.Id == userId).ExecuteUpdateAsync(set => set
-            .SetProperty(u => u.AlertsEnabled, request.Enabled!.Value)
+            .SetProperty(u => u.AlertsEnabled, enabled)
+            .SetProperty(u => u.UnsubscribedAt, u => enabled ? null : u.UnsubscribedAt)
             .SetProperty(u => u.UpdatedAt, DateTimeOffset.UtcNow), ct);
         return NoContent();
     }

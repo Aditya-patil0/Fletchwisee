@@ -13,11 +13,13 @@ public sealed record EmailJobItem(
 /// <param name="PlanCode">free, pro or premium (copied from email_deliveries.plan_code).</param>
 /// <param name="SlotType">morning, afternoon or evening.</param>
 /// <param name="TotalMatches">All matches, from email_deliveries.total_matches. Free shows "total - shown more".</param>
+/// <param name="UnsubscribeUrl">The page that unsubscribes the user, linked in the footer of every email.</param>
 public sealed record EmailTemplateModel(
     string PlanCode,
     string? FullName,
     string SlotType,
     int TotalMatches,
-    IReadOnlyList<EmailJobItem> Jobs);
+    IReadOnlyList<EmailJobItem> Jobs,
+    string UnsubscribeUrl);
 
 public sealed record RenderedEmail(string Subject, string HtmlBody, string TextBody);

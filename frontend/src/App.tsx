@@ -43,6 +43,7 @@ import {
   type SkillsCompaniesData,
 } from './components/SkillsCompaniesStep';
 import { SignInCard } from './components/SignInCard';
+import { UnsubscribeCard } from './components/UnsubscribeCard';
 import { Toast } from './components/Toast';
 import { SAMPLE_JOBS, type DashboardJob } from './data/dashboardJobs';
 import { SAMPLE_ROLES } from './data/roles';
@@ -53,6 +54,7 @@ import {
   navigate,
   stepFromPath,
   stepPath,
+  UNSUBSCRIBE_PATH,
   usePath,
 } from './lib/navigation';
 import {
@@ -190,7 +192,9 @@ export default function App() {
   const isAdmin = account?.role === 'admin';
   const showAdmin = isAdmin && isAdminPath(path);
   const isSignedIn = profile.email !== '';
-  const showAuth = !isSignedIn;
+  // The unsubscribe link from an email opens for everyone, also while someone is signed in.
+  const showUnsubscribe = path.split('?')[0] === UNSUBSCRIBE_PATH;
+  const showAuth = !isSignedIn || showUnsubscribe;
   const pagePath = !showAuth && !showAdmin ? allowedPath(path, maxCompletedStep) : path;
   const onboardingStep = showAuth ? -1 : stepFromPath(pagePath); // -1: not in onboarding
   const showDashboard = !showAuth && !showAdmin && onboardingStep === -1;
@@ -633,6 +637,8 @@ export default function App() {
                     aria-label="Loading"
                     className="h-7 w-7 animate-spin text-[#8B6BFF]"
                   />
+                ) : showUnsubscribe ? (
+                  <UnsubscribeCard onDone={() => navigate('/', { replace: true })} />
                 ) : (
                   <SignInCard
                     onSignedIn={openAccount}

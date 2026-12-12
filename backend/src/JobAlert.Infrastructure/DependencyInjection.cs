@@ -22,6 +22,7 @@ public static class DependencyInjection
 
         services.Configure<EmailOptions>(configuration.GetSection(EmailOptions.SectionName));
         services.AddSingleton<IEmailSender, SmtpEmailSender>();
+        services.AddSingleton<UnsubscribeLinks>();
 
         // Greenhouse reads its timeout, retries and backoff from the "Fetch" section, so they are set in one place.
         services.AddOptions<GreenhouseOptions>()

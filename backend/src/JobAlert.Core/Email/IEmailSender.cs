@@ -2,13 +2,18 @@ namespace JobAlert.Core.Email;
 
 /// <summary>One email ready to hand to the provider.</summary>
 /// <param name="MessageId">The Message-ID header value without angle brackets. Stable across retries.</param>
+/// <param name="OneClickUnsubscribeUrl">
+/// Sent as the List-Unsubscribe and List-Unsubscribe-Post headers (RFC 8058), so mail apps show their own
+/// unsubscribe button and POST to this address. Gmail and Yahoo require it of bulk senders.
+/// </param>
 public sealed record OutgoingEmail(
     string ToAddress,
     string? ToName,
     string Subject,
     string HtmlBody,
     string TextBody,
-    string MessageId);
+    string MessageId,
+    string? OneClickUnsubscribeUrl = null);
 
 public enum SendOutcome
 {
