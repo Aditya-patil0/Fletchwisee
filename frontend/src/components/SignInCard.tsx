@@ -71,6 +71,35 @@ export function SignInCard({ onSignedIn, onUseSampleUser }: SignInCardProps) {
             className={`mt-6 min-h-[44px] justify-center ${isSigningIn ? 'hidden' : 'flex'}`}
           />
         )}
+        {/* Without a client id Google draws nothing, so show where its button will be, switched off. */}
+        {!isGoogleConfigured && (
+          <button
+            type="button"
+            disabled
+            title="Set Google__ClientId to switch Google sign-in on"
+            className="mt-6 flex h-[44px] w-full cursor-not-allowed items-center justify-center gap-3 rounded-[9px] border border-[#DADCE0] bg-white text-[14px] font-medium text-[#3C4043] opacity-55"
+          >
+            <svg aria-hidden="true" viewBox="0 0 48 48" className="h-[18px] w-[18px]">
+              <path
+                fill="#EA4335"
+                d="M24 9.5c3.5 0 6.6 1.2 9 3.6l6.7-6.7C35.6 2.4 30.2 0 24 0 14.6 0 6.6 5.4 2.6 13.2l7.8 6.1C12.3 13.4 17.7 9.5 24 9.5z"
+              />
+              <path
+                fill="#4285F4"
+                d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.8c4.3-4 6.9-9.9 6.9-17.2z"
+              />
+              <path
+                fill="#FBBC05"
+                d="M10.4 28.7c-.5-1.4-.7-2.9-.7-4.7s.3-3.3.7-4.7l-7.8-6.1C1 16.4 0 20.1 0 24s1 7.6 2.6 10.8l7.8-6.1z"
+              />
+              <path
+                fill="#34A853"
+                d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.8c-2.1 1.4-4.8 2.3-8.5 2.3-6.3 0-11.7-4.2-13.6-9.9l-7.8 6.1C6.6 42.6 14.6 48 24 48z"
+              />
+            </svg>
+            Sign in with Google
+          </button>
+        )}
 
         {error && (
           <p className="mt-4 text-[13px] font-medium text-[#DC2626]" role="alert">
