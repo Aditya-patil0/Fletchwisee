@@ -85,9 +85,11 @@ public sealed class UserAdmin(AppDbContext db, AdminAudit audit, IOptions<AdminO
         var row = await Rows(db.Users.AsNoTracking().Where(u => u.Id == id), since).SingleOrDefaultAsync(ct);
         if (row is null) return null;
 
+        // One query for the profile and the preferences, which may not exist before onboarding.
         var user = await db.Users.AsNoTracking().Where(u => u.Id == id)
-            .Select(u => new { u.City, u.Timezone }).SingleAsync(ct);
-        var preferences = await db.UserPreferences.AsNoTracking().SingleOrDefaultAsync(p => p.UserId == id, ct);
+            .Select(u => new { u.City, u.Timezone, Preferences = db.UserPreferences.FirstOrDefault(p => p.UserId == u.Id) })
+            .SingleAsync(ct);
+        var preferences = user.Preferences;
         var roles = await (
             from ur in db.UserRoles.AsNoTracking()
             join r in db.Roles on ur.RoleId equals r.Id
@@ -129,39 +131,39 @@ public sealed class UserAdmin(AppDbContext db, AdminAudit audit, IOptions<AdminO
             return Fail(StatusCodes.Status409Conflict,
                 $"{user.Email} is in Admin__Emails, so the next sign-in would make them an admin again. Remove the address there first.");
 
+        // Three rows, read once for the check and for the audit snapshots.
+        var plans = await db.Plans.AsNoTracking().ToDictionaryAsync(p => p.Id, ct);
         Plan? plan = null;
         if (change.Plan is { } code)
         {
-            plan = await db.Plans.SingleOrDefaultAsync(p => p.Code == code && p.IsActive, ct);
+            plan = plans.Values.SingleOrDefault(p => p.Code == code && p.IsActive);
             if (plan is null) return Fail(StatusCodes.Status400BadRequest, "Choose free, pro or premium.");
         }
+        object Now() => Snapshot(user, plans[user.PlanId].Code);
 
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // The changes, the switched-off alert times and the audit rows are saved together by one SaveChanges.
         if (plan is not null && plan.Id != user.PlanId)
         {
-            var before = Snapshot(user, await PlanCodeAsync(user.PlanId, ct));
+            var before = Now();
             user.PlanId = plan.Id;
             await LimitSlotsAsync(user.Id, plan.MaxSlotsPerDay, ct);
-            audit.Record(actorId, "user.plan", "user", id, before, Snapshot(user, plan.Code));
+            audit.Record(actorId, "user.plan", "user", id, before, Now());
         }
         if (change.IsAdmin is { } isAdmin && isAdmin != (user.Role == "admin"))
         {
-            var before = Snapshot(user, await PlanCodeAsync(user.PlanId, ct));
+            var before = Now();
             user.Role = isAdmin ? "admin" : "user";
-            audit.Record(actorId, isAdmin ? "user.admin-grant" : "user.admin-revoke", "user", id, before,
-                Snapshot(user, await PlanCodeAsync(user.PlanId, ct)));
+            audit.Record(actorId, isAdmin ? "user.admin-grant" : "user.admin-revoke", "user", id, before, Now());
         }
         if (change.IsActive is { } isActive && isActive != user.IsActive)
         {
-            var before = Snapshot(user, await PlanCodeAsync(user.PlanId, ct));
+            var before = Now();
             // A disabled user is signed out at their next request, see AuthSetup, and gets no more emails.
             user.IsActive = isActive;
-            audit.Record(actorId, isActive ? "user.enable" : "user.disable", "user", id, before,
-                Snapshot(user, await PlanCodeAsync(user.PlanId, ct)));
+            audit.Record(actorId, isActive ? "user.enable" : "user.disable", "user", id, before, Now());
         }
         user.UpdatedAt = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
 
         return Outcome<AdminUserDetails>.Ok((await GetAsync(id, ct))!);
     }
@@ -186,9 +188,6 @@ public sealed class UserAdmin(AppDbContext db, AdminAudit audit, IOptions<AdminO
             slot.UpdatedAt = DateTimeOffset.UtcNow;
         }
     }
-
-    private Task<string> PlanCodeAsync(short planId, CancellationToken ct) =>
-        db.Plans.Where(p => p.Id == planId).Select(p => p.Code).SingleAsync(ct);
 
     private static object Snapshot(User u, string plan) => new { u.Email, u.FullName, Plan = plan, u.Role, u.IsActive };
 
