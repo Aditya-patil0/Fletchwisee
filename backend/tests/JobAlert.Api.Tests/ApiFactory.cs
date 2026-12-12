@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http.Json;
 using JobAlert.Api.Auth;
 using JobAlert.Core.Email;
+using JobAlert.Core.Entities;
+using JobAlert.Core.Jobs;
 using JobAlert.Infrastructure.Persistence;
 using JobAlert.Workers.Tests;
 using Microsoft.AspNetCore.Builder;
@@ -30,6 +32,9 @@ public class ApiFactory(string connectionString, string environment = "Developme
     /// <summary>The emails the API sent.</summary>
     public FakeEmailSender Emails { get; } = new();
 
+    /// <summary>The job boards that exist, by slug, with the number of jobs each has. Others answer "not found".</summary>
+    public Dictionary<string, int> Boards { get; } = new() { ["stripe"] = 3 };
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment(environment);
@@ -45,6 +50,7 @@ public class ApiFactory(string connectionString, string environment = "Developme
         builder.ConfigureTestServices(services => services
             .AddSingleton<IGoogleTokenVerifier>(new FakeGoogle(Accounts))
             .AddSingleton<IEmailSender>(Emails)
+            .AddSingleton<IJobSource>(new FakeBoards(Boards))
             .AddSingleton<IStartupFilter, PeerAddress>());
     }
 
@@ -84,6 +90,19 @@ public class ApiFactory(string connectionString, string environment = "Developme
         {
             Sent.Add(email);
             return Task.FromResult(Result);
+        }
+    }
+
+    private sealed class FakeBoards(Dictionary<string, int> boards) : IJobSource
+    {
+        public Task<JobSourceResult> GetJobsAsync(Company company, CancellationToken cancellationToken)
+        {
+            if (!boards.TryGetValue(company.AtsSlug, out var count))
+                return Task.FromResult(JobSourceResult.Fail(JobSourceFailure.NotFound, "No such board."));
+            var jobs = Enumerable.Range(1, count)
+                .Select(i => new FetchedJob($"{i}", $"Job {i}", null, null, "https://example.com/" + i, null, null, "unknown"))
+                .ToList();
+            return Task.FromResult(JobSourceResult.Success(jobs));
         }
     }
 

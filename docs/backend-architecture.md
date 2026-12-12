@@ -13,7 +13,8 @@ backend/
     JobAlert.Api                   Web API: Program.cs, /health, /api/health
       Auth/                        Google and password sign-in, session cookie, admin role
       Profile/                     Dashboard reader, profile writer, phone encryption
-      Controllers/                 Auth, Password, Me, Dashboard, AdminSettings
+      Admin/                       Admin services: companies, roles, health, audit helper, paging
+      Controllers/                 Auth, Password, Me, Dashboard, AdminSettings, AdminCompanies, AdminRoles, AdminHealth
     JobAlert.Core                  Domain entities (no Npgsql or EF dependencies)
       Entities/                    One class per table; JobRoleMatch is the job_roles table
     JobAlert.Infrastructure        EF Core / Npgsql
@@ -146,7 +147,21 @@ Code is in `JobAlert.Api/Profile/`. The app makes one call to open, and one for 
 | `DELETE /api/me` | Done. Deletes the account and signs out, 204 |
 | `GET /api/me` | Done. Not used by the app, which gets this with the dashboard. One query: id, email, name, photo, plan, role, `onboardingCompleted`, `username` and `hasPassword`. 401 without a session |
 | `GET /api/admin/settings` | Done, admins only. The running app settings, with secrets masked. Connection string, `Jwt` and environment variables are left out. Read-only; editing comes later |
-| Other admin endpoints, bounce and unsubscribe webhooks | Not started |
+| `GET /api/admin/companies`, `GET /api/admin/companies/{id}` | Done, admins only. List: query `search` (name or slug), `typeId`, `active`, `failing`, `page`, `pageSize` (max 100). Answer `{ items, total }`; a row has the type name, open jobs, last fetch status and error, `consecutiveFailures` and `isFailing` (active and at `Fetch:FailureFlagThreshold` or more). Three queries however long the list |
+| `POST /api/admin/companies`, `PUT /api/admin/companies/{id}` | Done. Body `{ name, slug, companyTypeId, website, isActive }`. Name unique without regard to case; slug lower case, letters, digits, `-`, `_`, unique; website http(s) or empty. 400 invalid, 404, 409 duplicate (also when two admins add the same at once). `isActive` left out: true on add, unchanged on edit |
+| `POST /api/admin/companies/{id}/reset-failures` | Done. Sets `consecutive_failures` to 0 after the cause was fixed |
+| `DELETE /api/admin/companies/{id}?confirm=true` | Done. Deletes the company and, by cascade, its jobs, matches and users' saved links. 400 without `confirm=true`, saying how many jobs would go. Deactivating (`isActive` false) is the normal way to stop fetching |
+| `GET /api/admin/company-types`, `POST /api/admin/companies/check-slug` | Done. The types for the form (including GCC). The check asks Greenhouse whether a board exists and how many jobs it has, and saves nothing |
+| `GET /api/admin/roles`, `GET /api/admin/roles/{id}` | Done, admins only. All roles by `sortOrder`: keywords, `isActive`, `followers` (users who follow it) and `matchedLast24h` (jobs first seen in the last 24 h that match). Three queries however many roles |
+| `POST /api/admin/roles`, `PUT /api/admin/roles/{id}` | Done. Body `{ name, titleKeywords, isActive, sortOrder }`. Name unique without regard to case, spaces collapsed; the slug is made from the name on add and never changes. Keywords are trimmed, lower case, without repeats: 1 to 50, up to 100 characters each. Answer `{ role, backfill }`: when the keywords or the active switch changed (always on add), the matches of recent jobs are rebuilt in the same transaction and `backfill` says how many were `removed` and `added`, otherwise it is null. 400 invalid, 404, 409 duplicate name |
+| `POST /api/admin/roles/{id}/backfill` | Done. Rebuilds the matches of recent jobs without changing the role. Same answer |
+| `DELETE /api/admin/roles/{id}` | Done. 409 while any user follows the role (the message gives the number); deactivate it instead. Otherwise deletes it and its `job_roles` rows |
+| `GET /api/admin/health?days=7` | Done, admins only. `days` 1 to 90 sets the period of the email counts. Users (active, onboarding, unsubscribed, disabled, admins) and by plan, companies (active, inactive, failing), the last 10 fetch runs, `notification_schedule` rows by status, emails by status in the period, sent in the last 24 h against `Send:DailyLimit`, the age of the oldest `ready` email, `workersEnabled`, `emailConfigured`, the last 5 admin changes, and `attention`: a list of `{ kind, severity, message, entityType, entityId }`. Kinds: `workers-disabled`, `email-not-configured`, `no-active-companies`, `company-failing`, `fetch-run-failed`, `fetch-run-stuck`, `schedule-stuck`, `emails-stuck`, `schedule-failed`, `emails-failed`, `daily-limit`. A fixed number of queries |
+| Admin users, insights and activity APIs, bounce and unsubscribe webhooks | Not started |
+
+**Audit.** Every admin change adds an `audit_log` row (`company.create`, `update`, `activate`, `deactivate`, `reset-failures`, `delete`; `role.create`, `update`, `backfill`, `delete`) with the actor and before and after JSON, in the same save as the change (`AdminAudit`). For roles the after JSON also holds the backfill counts. The activity API will read it; the health answer already shows the last five.
+
+**Role matches.** A role's matches are rebuilt for jobs first seen in the last `Prepare:CutoffHours` (48), because older jobs are never emailed. Older matches stay as they were. A deactivated role loses its recent matches, and gets them back when it is activated again. The SQL is `JobRoleMatcher.RebuildRoleAsync`, the same phrase search the fetch worker uses.
 
 ## CI
 
