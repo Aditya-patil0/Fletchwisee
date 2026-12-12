@@ -59,7 +59,8 @@ docs/                               design docs
 - Done: admin users and activity APIs (`UserAdmin`, `ActivityAdmin`). An admin cannot lock themselves out; the phone number never leaves the API.
 - Done: billing with Razorpay Subscriptions (`JobAlert.Api/Billing/`, `BillingController`, `Infrastructure/Billing/`, `BillingExpiryWorker`, our own payment page `CheckoutPage`). The webhook gives and ends plans, never the browser. Plans are bought only when their Razorpay plan id is set (`Razorpay__Plans__pro`, `__premium`), so leave premium empty until on-demand alerts exist. Details in the Billing section of backend-architecture.md.
 - Done: unsubscribe. `UnsubscribeLinks` (Infrastructure/Email) signs the user id; the link is in every email footer and the `List-Unsubscribe` headers; `POST /api/unsubscribe` (no session) and the `/unsubscribe` page. Switching alerts back on resubscribes. The send worker sends nothing without `App:PublicUrl`.
-- Not started: admin insights API, rate limits (`GetClientAddress()` gives the real address behind nginx), bounce and complaint webhooks, our own receipt email, an admin payments list.
+- Done: the Brevo webhook (`POST /api/webhooks/brevo?key=`, `BrevoEvents`): bounces mark the email, spam complaints and Brevo unsubscribes also unsubscribe the user. Off without `Email__WebhookKey`.
+- Not started: admin insights API, rate limits (`GetClientAddress()` gives the real address behind nginx), our own receipt email, an admin payments list.
 
 ## Commands
 

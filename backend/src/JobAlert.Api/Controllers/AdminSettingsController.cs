@@ -16,7 +16,7 @@ namespace JobAlert.Api.Controllers;
 public class AdminSettingsController : ControllerBase
 {
     private static readonly string[] VisibleSections = ["Google", "Email", "Workers", "Recovery", "Fetch", "Prepare", "Send"];
-    private static readonly string[] MaskedKeys = ["Username", "Password", "ApiKey"];
+    private static readonly string[] MaskedKeys = ["Username", "Password", "ApiKey", "WebhookKey"];
 
     private readonly IConfiguration _configuration;
 

@@ -33,6 +33,7 @@ services:
       - Razorpay__WebhookSecret=${Razorpay__WebhookSecret:-}
       - Razorpay__Plans__pro=${Razorpay__Plans__pro:-}
       - Razorpay__Plans__premium=${Razorpay__Plans__premium:-}
+      - Email__WebhookKey=${Email__WebhookKey:-}
       - Workers__Enabled=${Workers__Enabled}
     depends_on:
       db:

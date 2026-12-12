@@ -14,7 +14,8 @@ backend/
       Auth/                        Google sign-in, session cookie, admin role, client address
       Profile/                     Dashboard reader, profile writer, phone encryption
       Admin/                       Admin services: companies, roles, health, audit helper, paging
-      Controllers/                 Auth, Me, Dashboard, Unsubscribe, AdminSettings, AdminCompanies, AdminRoles, AdminHealth
+      Email/                       The Brevo webhook events
+      Controllers/                 Auth, Me, Dashboard, Unsubscribe, BrevoWebhook, AdminSettings, AdminCompanies, AdminRoles, AdminHealth
     JobAlert.Core                  Domain entities (no Npgsql or EF dependencies)
       Entities/                    One class per table; JobRoleMatch is the job_roles table
     JobAlert.Infrastructure        EF Core / Npgsql
@@ -75,7 +76,7 @@ dotnet ef migrations has-pending-model-changes --project src/JobAlert.Infrastruc
 | `Jwt:LifetimeDays` | `appsettings.json`, 7. How long a session lasts |
 | `Encryption:Key` | `Encryption__Key`. Secret, 32 random bytes in base64. Encrypts phone numbers. The app does not start without it. Keep it safe: with another key, saved numbers cannot be read any more |
 | `Admin:Emails` | `Admin__Emails`, comma-separated. These users become admin when they sign in |
-| `Email` (Brevo SMTP: host, port, security, `FromAddress`, `FromName`, `MessageIdDomain`) | `appsettings.json`. Secrets `Email__Smtp__Username`, `Email__Smtp__Password` |
+| `Email` (Brevo SMTP: host, port, security, `FromAddress`, `FromName`, `MessageIdDomain`) | `appsettings.json`. Secrets `Email__Smtp__Username`, `Email__Smtp__Password`, and `Email__WebhookKey` (the secret in the Brevo webhook address; empty switches the webhook off; masked in the admin settings) |
 | `Workers:Enabled` | `Workers__Enabled`. Workers, recovery and automatic migrations run only when true |
 | `Razorpay` (`KeyId`, `KeySecret`, `WebhookSecret`, `Plans:pro`, `Plans:premium`) | `Razorpay__...` in `.env`. Payments are off until the three secrets are real, not the `dummy-` ones. `Plans` holds the Razorpay plan id of each plan; a plan left empty cannot be bought and is hidden in the app |
 | `Fetch`, `Greenhouse`, `Prepare`, `Send`, `Recovery` | `appsettings.json`. Details in [workers.md](workers.md) |
@@ -166,7 +167,8 @@ Code is in `JobAlert.Api/Profile/`. The app makes one call to open, and one for 
 | `GET /api/admin/users`, `GET /api/admin/users/{id}` | Done, admins only. List: query `search` (name or email), `plan`, `status` (`active`, `onboarding`, `unsubscribed`, `disabled`), `failedEmail`, `admin`, `page`, `pageSize`; newest first. A row has the plan, status, admin flag, `usesGoogle` (false only for an account from the time of passwords), primary role and failed emails of the last 7 days. Three queries however long the list. Details add the city, roles (primary first), company types, work modes, locations, skills, experience, alert times, the last 10 emails and saved jobs. The phone number is never sent |
 | `PUT /api/admin/users/{id}` | Done. Body with any of `plan`, `isAdmin`, `isActive`. A smaller plan switches off the later alert times (a pending one goes back to idle); a bigger one switches nothing on. Disabling signs the user out at their next request. 400 nothing to change, an unknown plan, or an admin locking themselves out; 404; 409 taking admin access from an address in `Admin__Emails`, which would get it back at the next sign-in |
 | `GET /api/admin/activity` | Done, admins only. The audit log, newest first: query `entityType` (`company`, `role`, `user`), `page`, `pageSize`. Each entry has the actor, the action, the name of what changed at that time (`entityName`) and the `before` and `after` snapshots. Two queries per page |
-| Admin insights, bounce and complaint webhooks | Not started |
+| `POST /api/webhooks/brevo?key=` | Done, no session; the key must equal `Email:WebhookKey`. Brevo's event JSON (one object or a list). Hard bounce, invalid email and blocked set the `sent` email to `bounced`; spam sets it to `complained` and unsubscribes the user; `unsubscribed` unsubscribes. Other events are ignored. 204, 401 wrong key, 404 when no key is set. See [workers.md](workers.md#w3-send-worker) for the Brevo setup |
+| Admin insights | Not started |
 
 **Audit.** Every admin change adds an `audit_log` row (`company.create`, `update`, `activate`, `deactivate`, `reset-failures`, `delete`; `role.create`, `update`, `backfill`, `delete`; `user.plan`, `admin-grant`, `admin-revoke`, `disable`, `enable`) with the actor and before and after JSON, in the same save as the change (`AdminAudit`). For roles the after JSON also holds the backfill counts. The activity API reads it, and the health answer shows the last five.
 
