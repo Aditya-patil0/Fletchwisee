@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import { Bookmark, Search } from 'lucide-react';
+import { Bookmark, RotateCw, Search } from 'lucide-react';
 import type { CurrentUser } from '../api/auth';
 import type { RecentAlert } from '../api/dashboard';
 import type { DashboardJob } from '../data/dashboardJobs';
@@ -50,6 +50,8 @@ interface DashboardViewProps {
   onDeleteAccount: () => Promise<void>;
   onLogout: () => void;
   onNotify: (message: string) => void;
+  /** Loads the jobs again. Left out for the sample user. */
+  onRefresh?: () => Promise<void>;
 }
 
 const HOME_JOB_COUNT = 6;
@@ -91,6 +93,7 @@ export function DashboardView({
   onDeleteAccount,
   onLogout,
   onNotify,
+  onRefresh,
 }: DashboardViewProps) {
   const isLight = theme === 'light';
   const activeTab = dashboardTabFromPath(usePath());
@@ -98,6 +101,7 @@ export function DashboardView({
   const [filters, setFilters] = useState<JobFilters>(NO_FILTERS);
   const [savedView, setSavedView] = useState<'saved' | 'applied'>('saved');
   const [openJobId, setOpenJobId] = useState<string | null>(null);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const openJob = jobs.find((job) => job.id === openJobId);
 
   const matchedJobs = useMemo(() => jobs.filter((job) => job.isMatch), [jobs]);
@@ -237,6 +241,29 @@ export function DashboardView({
               }`}
             />
           </div>
+          {showsJobs && onRefresh && (
+            <button
+              type="button"
+              aria-label="Load new jobs"
+              title="Load new jobs"
+              disabled={isRefreshing}
+              onClick={async () => {
+                setIsRefreshing(true);
+                await onRefresh();
+                setIsRefreshing(false);
+              }}
+              className={`flex h-[38px] w-[38px] shrink-0 cursor-pointer items-center justify-center rounded-[10px] border transition-colors disabled:cursor-default ${
+                isLight
+                  ? 'border-[#DFDAFA] bg-white/90 text-[#4F46E5] hover:bg-[#F5F2FE]'
+                  : 'border-white/[0.1] bg-[#1C1230]/80 text-[#C4B5FD] hover:bg-[#2A1D45]'
+              }`}
+            >
+              <RotateCw
+                aria-hidden="true"
+                className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`}
+              />
+            </button>
+          )}
           {showsJobs && !account && (
             <span
               className={`shrink-0 rounded-full border px-3 py-1 text-[11.5px] font-semibold ${

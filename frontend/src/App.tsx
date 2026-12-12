@@ -128,6 +128,9 @@ const DEFAULT_SKILLS_COMPANIES: SkillsCompaniesData = {
 /** The parts of the dashboard that are not answers of the user. */
 type DashboardLists = Pick<Dashboard, 'roles' | 'jobs' | 'hasMoreJobs' | 'recentAlerts'>;
 
+/** How long the user must be away before coming back loads the jobs again. */
+const REFRESH_AFTER_MS = 2 * 60_000;
+
 const NO_LISTS: DashboardLists = { roles: [], jobs: [], hasMoreJobs: false, recentAlerts: [] };
 
 // Used by the development-only button on the sign-in screen. Has no session in the API.
@@ -185,6 +188,8 @@ export default function App() {
   const queueRef = useRef<Promise<void>>(Promise.resolve());
   // The marks of changed jobs as the API has them, to go back to when a change fails.
   const storedMarksRef = useRef(new Map<string, JobMarks>());
+  // When the jobs were loaded last, to load them again when the user comes back after a while.
+  const loadedAtRef = useRef(0);
 
   // What to show comes from the address and from who is signed in. A signed-out user gets the
   // sign-in screen at any address, and goes on to that address afterwards.
@@ -245,6 +250,7 @@ export default function App() {
   ) => {
     sessionRef.current += 1;
     storedMarksRef.current.clear();
+    loadedAtRef.current = Date.now();
     setLists(newLists);
     setProfile({
       ...EMPTY_PROFILE,
@@ -412,6 +418,53 @@ export default function App() {
     );
   };
 
+  /**
+   * Loads the jobs and recent alerts again, with the same one call, so jobs fetched since show up without signing
+   * in again. Saved answers and open forms are left alone. Returns the number of new jobs, null if it failed, or
+   * undefined if the answer was dropped.
+   */
+  const refreshLists = async (): Promise<number | null | undefined> => {
+    if (!account) return undefined;
+    const session = sessionRef.current;
+    await queueRef.current; // saved and applied marks still on their way go first
+    const queue = queueRef.current;
+    const dashboard = await getDashboard();
+    // Signed out, or a mark was clicked while loading: that answer may be older than the page.
+    if (session !== sessionRef.current || queue !== queueRef.current) return undefined;
+    if (!dashboard) return null;
+    const { user, saved, ...newLists } = dashboard;
+    const known = new Set(lists.jobs.map((job) => job.id));
+    storedMarksRef.current.clear();
+    loadedAtRef.current = Date.now();
+    setAccount(user);
+    setLists(newLists);
+    setAlertsEnabled(saved.alertsEnabled ?? true); // an unsubscribe from an email turns them off
+    return newLists.jobs.filter((job) => !known.has(job.id)).length;
+  };
+
+  const handleRefresh = async () => {
+    const added = await refreshLists();
+    if (added === undefined) return;
+    showNotification(
+      added === null
+        ? 'Could not load new jobs. Check your connection and try again.'
+        : added === 0
+          ? 'No new jobs since you opened the page.'
+          : `${added} new ${added === 1 ? 'job' : 'jobs'}.`
+    );
+  };
+
+  // Coming back to the tab after a while loads the jobs again. Jobs are fetched three times a day, so there is
+  // no need to ask the API all the time.
+  const refreshWhenBack = useEffectEvent(() => {
+    if (showDashboard && account && Date.now() - loadedAtRef.current > REFRESH_AFTER_MS) void refreshLists();
+  });
+  useEffect(() => {
+    const onVisible = () => document.visibilityState === 'visible' && refreshWhenBack();
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, []);
+
   /** Forgets the user and returns to the sign-in screen. */
   const closeUser = () => {
     sessionRef.current += 1;
@@ -495,6 +548,7 @@ export default function App() {
           onDeleteAccount={handleDeleteAccount}
           onLogout={handleSignOut}
           onNotify={showNotification}
+          onRefresh={account ? handleRefresh : undefined}
         />
         <Toast message={notice} onDismiss={() => setNotice(null)} />
       </MotionConfig>
