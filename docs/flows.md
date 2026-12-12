@@ -102,7 +102,7 @@ flowchart TD
     S7 --> S8[8. close the run]
     S8 --> Res{Run status}
     Res -->|success or partial| S9[9. plan the slot:<br/>schedule rows idle or failed to pending]
-    Res -->|failed: all companies failed| Alert[do not plan, alert admin]
+    Res -->|failed: all companies failed| Alert[do not plan, email the admins]
     S9 --> Unlock[release the advisory lock]
     Alert --> Unlock
     Unlock --> T
@@ -155,7 +155,7 @@ flowchart TD
     R -->|accepted| Sent[status sent<br/>provider_message_id, sent_at]
     R -->|transient: connection, timeout, login, 4xx| Tr{attempts < 5?}
     Tr -->|yes| Ready[status ready,<br/>next_attempt_at = now + 1, 5, 15, 30 or 60 min,<br/>error saved]
-    Tr -->|no| FailRel2[status failed, release jobs, alert admin]
+    Tr -->|no| FailRel2[status failed, release jobs,<br/>shown on the admin health page]
     R -->|permanent: invalid address| FailRel2
     Sent -.->|Brevo webhook| BC[bounced or complained]
 ```

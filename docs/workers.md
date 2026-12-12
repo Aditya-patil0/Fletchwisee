@@ -114,7 +114,7 @@ WHERE u.id = ns.user_id
 - **Upsert.** One `INSERT ... SELECT FROM unnest(...) ON CONFLICT DO UPDATE ... RETURNING (xmax = 0)` per batch of `UpsertBatchSize`; the flag tells new rows from refreshed ones. `first_seen_at` and `posted_at` are kept on update. The statement returns the ids of the rows it inserted, and those ids feed step 7.
 - **Old jobs are not "new".** `first_seen_at` is `now()` for a job posted within `FirstFetchHours` (or with a future date), and the job's own `posted_at` when it is older. W2 and the "new since last email" logic read `first_seen_at`, so a company's back catalogue, whether it arrives on the first fetch or the second, is stored but never emailed. A job with no posted date is skipped on a company's first fetch (its age is unknown) and stored as new on later ones. A failed first fetch leaves `last_fetched_at` empty.
 - **Greenhouse.** `GET {BaseUrl}/{slug}/jobs?content=true`, one call per company (a big board is several MB). `posted_at` is `first_published`, else `updated_at`. The description is decoded and stripped to plain text, cut to `DescriptionMaxChars`. `work_mode` is guessed from the location and title (hybrid, remote, onsite, or unknown with no location). Jobs without an id, title or http(s) link are skipped. 429, 5xx, timeouts and connection errors are retried `Retries` times with backoff (and `Retry-After`); 404 and other 4xx are not. NUL characters (which Postgres cannot store) are removed from text fields, and the HTML-to-text regexes have a 1 s timeout so odd markup cannot hang a run.
-- **Admin alert.** There is no alert channel yet. At `FailureFlagThreshold` failures in a row a warning is logged, and an all-failed run logs an error; the admin screens read `consecutive_failures` and the failed run.
+- **Admin alert.** `Alerts/AdminAlerts` emails every active admin, through the same `IEmailSender`, when a problem starts: once in the run where a company reaches `FailureFlagThreshold` failures in a row (not again while it keeps failing), when every company failed, and when a run stops with an error. One email per run, with the details and a link to `/admin`. Without `Email:FromAddress`, or without an active admin, the alert is only logged; it never stops the run. Alerts are not counted in `Send:DailyLimit`. The health page shows the same problems for as long as they last.
 - **Configuration binding.** `FetchOptions.SlotTimes` has no default items on purpose, because .NET configuration binding adds config items to an existing array and would double the list.
 - **Role keyword edits.** The matching SQL is `JobAlert.Infrastructure/Jobs/JobRoleMatcher`: `MatchJobsAsync` for the jobs of a run, `RebuildRoleAsync` for one role and the jobs first seen since a date. The admin roles API calls the second one when an admin changes a role's keywords or active switch, so the matches of the last 48 hours follow the edit at once (see [backend-architecture.md](backend-architecture.md#endpoints)).
 - **Companies.** Admins now add companies through `POST /api/admin/companies`; the next fetch run picks up an active one. No SQL needed.
@@ -140,7 +140,7 @@ WHERE u.id = ns.user_id
 | Failure | Handling |
 |---------|----------|
 | One company fails | Record it and continue. Never stops the run |
-| All companies fail | Run `failed`, slot is not planned, admin alerted |
+| All companies fail | Run `failed`, slot is not planned, the admins get an email |
 | Crash mid-run | W0 statement F marks the run failed, and the next minute's check retries the slot |
 
 ## W2: Prepare worker
@@ -223,7 +223,7 @@ RETURNING id;
 | 4 | Build the Message-ID, then send via `IEmailSender` (`SmtpEmailSender`, MailKit). Message-ID = `SHA-256("deliveryId\|userId\|slotType\|localDate")` in hex, as `<hash@Email:MessageIdDomain>` (`MessageIdFactory`). It is the same on every retry |
 | 5a | Accepted: `sent`, `provider_message_id` (the Message-ID, without angle brackets), `sent_at` |
 | 5b | Transient error (connection, timeout, login, 4xx, other 5xx) and attempts left: `ready`, `next_attempt_at = now() + BackoffMinutes[attempts - 1]`, error saved. A retry can never run before the next 150 s run |
-| 5c | Permanent error (recipient rejected with a 5xx) or `MaxAttempts` (5) used: `failed`, delete this delivery's `user_job_deliveries` rows so the jobs go out at the next slot, alert the admin |
+| 5c | Permanent error (recipient rejected with a 5xx) or `MaxAttempts` (5) used: `failed`, delete this delivery's `user_job_deliveries` rows so the jobs go out at the next slot, the admin sees it on the health page |
 
 The bounce and complaint webhook is an API endpoint, not a worker (`POST /api/webhooks/brevo`, `BrevoEvents`). A hard bounce, `invalid_email` or `blocked` sets the `sent` email to `bounced`; a spam complaint sets it to `complained` and sets `users.unsubscribed_at`; Brevo's own `unsubscribed` event unsubscribes too. The email is found by `provider_message_id`; a complaint or unsubscribe whose Message-ID is unknown still unsubscribes the user by address. Soft bounces, deliveries, opens and clicks are ignored.
 

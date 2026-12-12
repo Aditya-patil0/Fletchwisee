@@ -1,4 +1,5 @@
 using JobAlert.Core.Email;
+using JobAlert.Workers.Alerts;
 using JobAlert.Workers.Fetch;
 using JobAlert.Workers.Prepare;
 using JobAlert.Workers.Recovery;
@@ -26,6 +27,7 @@ public static class ServiceCollectionExtensions
 
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<IEmailTemplateRenderer, EmailTemplateRenderer>();
+        services.AddScoped<AdminAlerts>();
         services.AddScoped<FetchProcessor>();
         services.AddScoped<PrepareProcessor>();
         services.AddScoped<SendProcessor>();

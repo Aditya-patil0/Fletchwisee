@@ -3,6 +3,7 @@ using JobAlert.Core.Entities;
 using JobAlert.Core.Jobs;
 using JobAlert.Infrastructure.Jobs;
 using JobAlert.Infrastructure.Persistence;
+using JobAlert.Workers.Alerts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -22,13 +23,18 @@ public sealed class FetchProcessor
     private readonly IJobSource _source;
     private readonly FetchOptions _options;
     private readonly ILogger<FetchProcessor> _logger;
+    private readonly AdminAlerts? _alerts;
 
-    public FetchProcessor(AppDbContext db, IJobSource source, IOptions<FetchOptions> options, ILogger<FetchProcessor> logger)
+    /// <param name="alerts">Emails the admins when a run fails or a company starts failing. Null sends none.</param>
+    public FetchProcessor(
+        AppDbContext db, IJobSource source, IOptions<FetchOptions> options, ILogger<FetchProcessor> logger,
+        AdminAlerts? alerts = null)
     {
         _db = db;
         _source = source;
         _options = options.Value;
         _logger = logger;
+        _alerts = alerts;
     }
 
     /// <summary>The timer entry point: runs the earliest slot that is due, if any.</summary>
@@ -164,6 +170,9 @@ public sealed class FetchProcessor
                 .SetProperty(r => r.Status, "failed")
                 .SetProperty(r => r.FinishedAt, DateTimeOffset.UtcNow)
                 .SetProperty(r => r.ErrorSummary, Truncate(ex.Message, 2000)), CancellationToken.None);
+            await AlertAsync($"The {slot} fetch run stopped with an error",
+                [$"The {slot} fetch run stopped before it finished: {Truncate(ex.Message, 500)}",
+                 "It is tried again at the next check while the slot is due."]);
             return new FetchRunResult(slot, "failed", 0, 0, 0, 0, 0);
         }
     }
@@ -181,6 +190,7 @@ public sealed class FetchProcessor
         int failed = 0, seen = 0;
         var newJobIds = new List<long>();
         var failures = new List<string>();
+        var startedFailing = new List<string>();
         await foreach (var (company, fetched) in FetchAllAsync(companies, ct))
         {
             var outcome = await StoreCompanyAsync(company, fetched, startedAt, ct);
@@ -190,6 +200,8 @@ public sealed class FetchProcessor
             {
                 failed++;
                 failures.Add($"{company.Name}: {outcome.Error}");
+                if (outcome.StartedFailing)
+                    startedFailing.Add($"{company.Name} failed {_options.FailureFlagThreshold} times in a row: {outcome.Error}");
             }
         }
 
@@ -217,6 +229,16 @@ public sealed class FetchProcessor
             _logger.LogError("Fetch {Slot}: all {Count} companies failed; the slot is not planned. Admin attention needed", slot, companies.Count);
         else
             planned = await PlanSlotAsync(slot, ct);
+
+        // Tell the admins once, when a problem starts. A run where everything failed says enough on its own.
+        if (status == "failed")
+            await AlertAsync($"All companies failed in the {slot} fetch run",
+                [$"All {companies.Count} companies failed, so no {slot} alerts go out today unless a later run works.",
+                 .. failures.Take(5)]);
+        else if (startedFailing.Count > 0)
+            await AlertAsync(
+                startedFailing.Count == 1 ? "A company keeps failing" : $"{startedFailing.Count} companies keep failing",
+                [.. startedFailing, "Check the board slug in the catalog, or set the company to inactive."]);
 
         return new FetchRunResult(slot, status, companies.Count, failed, seen, created, planned);
     }
@@ -290,7 +312,14 @@ public sealed class FetchProcessor
         }
     }
 
-    private sealed record CompanyOutcome(int Seen, IReadOnlyList<long> NewJobIds, string? Error);
+    /// <param name="StartedFailing">This failure made the company reach FailureFlagThreshold failures in a row.</param>
+    private sealed record CompanyOutcome(int Seen, IReadOnlyList<long> NewJobIds, string? Error, bool StartedFailing = false);
+
+    private async Task AlertAsync(string subject, IReadOnlyList<string> lines)
+    {
+        // Not cancelled with the run: the alert is short, and a shutdown should not swallow it.
+        if (_alerts is not null) await _alerts.SendAsync(subject, lines, CancellationToken.None);
+    }
 
     /// <summary>Steps 4 to 6 for one company. A failure here is recorded on the company and never stops the run.</summary>
     private async Task<CompanyOutcome> StoreCompanyAsync(Company company, JobSourceResult fetched, DateTimeOffset runStartedAt, CancellationToken ct)
@@ -298,6 +327,7 @@ public sealed class FetchProcessor
         string? error = fetched.IsSuccess ? null : fetched.Error ?? fetched.Failure.ToString();
         var seen = 0;
         var newJobIds = new List<long>();
+        var startedFailing = false;
 
         if (fetched.IsSuccess)
         {
@@ -346,6 +376,7 @@ public sealed class FetchProcessor
                 .SetProperty(c => c.UpdatedAt, DateTimeOffset.UtcNow), ct);
 
             var failures = company.ConsecutiveFailures + 1;
+            startedFailing = failures == _options.FailureFlagThreshold; // exactly at the limit, so it is said once
             if (failures >= _options.FailureFlagThreshold)
                 _logger.LogWarning("Fetch: {Company} has failed {Count} times in a row and needs admin review ({Error})",
                     company.Name, failures, message);
@@ -353,7 +384,7 @@ public sealed class FetchProcessor
                 _logger.LogInformation("Fetch: {Company} failed: {Error}", company.Name, message);
         }
 
-        return new CompanyOutcome(seen, newJobIds, error);
+        return new CompanyOutcome(seen, newJobIds, error, startedFailing);
     }
 
     /// <summary>
