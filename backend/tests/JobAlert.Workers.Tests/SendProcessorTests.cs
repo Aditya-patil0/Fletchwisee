@@ -4,6 +4,7 @@ using JobAlert.Infrastructure.Email;
 using JobAlert.Infrastructure.Persistence;
 using JobAlert.Workers.Send;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -37,13 +38,22 @@ public class SendProcessorTests
         return o;
     }
 
-    private static SendProcessor Processor(AppDbContext db, FakeSender sender, SendOptions options, EmailOptions? email = null) =>
+    private static SendProcessor Processor(
+        AppDbContext db, FakeSender sender, SendOptions options, EmailOptions? email = null, UnsubscribeLinks? links = null) =>
         new(db,
             new EmailTemplateRenderer(new FakeTimeProvider(DateTimeOffset.UtcNow)),
             sender,
             Options.Create(options),
             Options.Create(email ?? new EmailOptions { FromAddress = "alerts@example.com", MessageIdDomain = "example.com" }),
+            links ?? Links(),
             NullLogger<SendProcessor>.Instance);
+
+    private static UnsubscribeLinks Links(string publicUrl = "https://fletchwise.example") =>
+        new(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["App:PublicUrl"] = publicUrl,
+            ["Jwt:Key"] = "a-test-signing-key-of-more-than-32-characters",
+        }).Build());
 
     /// <summary>Seeds a user, a company, two jobs and a delivery. Returns the delivery id.</summary>
     private static async Task<long> SeedDeliveryAsync(
@@ -132,6 +142,27 @@ public class SendProcessorTests
         Assert.Equal(mail.MessageId, d.ProviderMessageId);
         Assert.Equal(MessageIdFactory.Create(id, d.UserId, "morning", d.LocalDate, "example.com"), mail.MessageId);
         Assert.Contains("automated email from Fletchwise", mail.HtmlBody);
+        // The one-click header and the footer link both lead back to this user.
+        var token = new Uri(mail.OneClickUnsubscribeUrl!).Query.Split("token=")[1];
+        Assert.StartsWith("https://fletchwise.example/api/unsubscribe?token=", mail.OneClickUnsubscribeUrl);
+        Assert.Equal(d.UserId, Links().Read(token));
+        Assert.Contains($"https://fletchwise.example/unsubscribe?token={token}", mail.HtmlBody);
+        Assert.Contains($"https://fletchwise.example/unsubscribe?token={token}", mail.TextBody);
+    }
+
+    [Fact]
+    public async Task Without_the_site_address_nothing_is_sent_because_the_unsubscribe_link_would_break()
+    {
+        var cs = await _pg.CreateDatabaseAsync();
+        await using var db = PostgresFixture.NewContext(cs);
+        var id = await SeedDeliveryAsync(db);
+        var sender = new FakeSender();
+
+        var result = await Processor(db, sender, Fast(), links: Links(publicUrl: "")).ProcessBatchAsync(default);
+
+        Assert.Equal(SendBatchResult.None, result);
+        Assert.Empty(sender.Sent);
+        Assert.Equal(("ready", 0), ((await LoadAsync(cs, id)).Status, (await LoadAsync(cs, id)).Attempts));
     }
 
     [Fact]

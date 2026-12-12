@@ -14,7 +14,7 @@ backend/
       Auth/                        Google sign-in, session cookie, admin role, client address
       Profile/                     Dashboard reader, profile writer, phone encryption
       Admin/                       Admin services: companies, roles, health, audit helper, paging
-      Controllers/                 Auth, Me, Dashboard, AdminSettings, AdminCompanies, AdminRoles, AdminHealth
+      Controllers/                 Auth, Me, Dashboard, Unsubscribe, AdminSettings, AdminCompanies, AdminRoles, AdminHealth
     JobAlert.Core                  Domain entities (no Npgsql or EF dependencies)
       Entities/                    One class per table; JobRoleMatch is the job_roles table
     JobAlert.Infrastructure        EF Core / Npgsql
@@ -67,10 +67,11 @@ dotnet ef migrations has-pending-model-changes --project src/JobAlert.Infrastruc
 | Setting | Source |
 |---------|--------|
 | `ConnectionStrings:Default` | `ConnectionStrings__Default` |
+| `App:PublicUrl` | `App__PublicUrl`. The address users open, for example `https://fletchwise.example`. The unsubscribe link in every email starts with it; without it the send worker sends nothing |
 | `Proxy:TrustedNetworks` | `Proxy__TrustedNetworks`, comma-separated networks such as `172.16.0.0/12`. Only proxies there may name the client's address. Empty means only this computer. docker-compose sets the private networks, because nginx connects from one |
 | `Proxy:Hops` | `Proxy__Hops`, 1. The number of proxies in front of the API. With a load balancer before nginx: 2, and add its network |
 | `Google:ClientId` | `Google__ClientId`. Until it is real, sign-in returns 503. Docker also builds it into the frontend, so rebuild after changing it |
-| `Jwt:Key` | `Jwt__Key`. Secret, at least 32 characters. The app does not start with a short key or the dummy one. Changing it signs everyone out |
+| `Jwt:Key` | `Jwt__Key`. Secret, at least 32 characters. The app does not start with a short key or the dummy one. Changing it signs everyone out, and makes the unsubscribe links in emails already sent stop working (their signature is derived from it) |
 | `Jwt:LifetimeDays` | `appsettings.json`, 7. How long a session lasts |
 | `Encryption:Key` | `Encryption__Key`. Secret, 32 random bytes in base64. Encrypts phone numbers. The app does not start without it. Keep it safe: with another key, saved numbers cannot be read any more |
 | `Admin:Emails` | `Admin__Emails`, comma-separated. These users become admin when they sign in |
@@ -146,7 +147,8 @@ Code is in `JobAlert.Api/Profile/`. The app makes one call to open, and one for 
 | `POST /api/billing/cancel` | Done. Stops renewal at the end of the paid period. Returns the dashboard. 404 nothing to cancel, 502 Razorpay failed |
 | `POST /api/billing/razorpay/webhook` | Done, anonymous, proved by the signature. Gives or ends plans; see [Billing](#billing). 400 bad signature, 503 not set up, otherwise 200 |
 | `PUT /api/me/details` | Done. Body with any of `profile`, `preferences`, `skills`, `alertSlots`. Returns the new dashboard, because other preferences match other jobs. 400 if something is not valid |
-| `PUT /api/me/alerts` | Done. Body `{ "enabled" }`. Pauses or resumes all alerts, 204 |
+| `PUT /api/me/alerts` | Done. Body `{ "enabled" }`. Pauses or resumes all alerts, 204. Resuming also undoes an unsubscribe from an email link. The dashboard shows alerts as off while the user is unsubscribed |
+| `POST /api/unsubscribe?token=` | Done, no session needed. Sets `users.unsubscribed_at`; again changes nothing. The token is the user id signed with a key derived from `Jwt:Key`, from the link in the email; it never expires. Mail apps post here for the `List-Unsubscribe-Post` one-click header (form body, ignored); the `/unsubscribe` page posts after a click. 204, or 400 for a token that is not ours. A GET changes nothing, because mail scanners open links |
 | `PUT /api/me/jobs/{id}` | Done. Body `{ "saved", "applied" }`, 204. 404 if the job is gone |
 | `DELETE /api/me` | Done. Deletes the account and signs out, 204 |
 | `GET /api/me` | Done. Not used by the app, which gets this with the dashboard. One query: id, email, name, photo, plan, role and `onboardingCompleted`. 401 without a session |
@@ -164,7 +166,7 @@ Code is in `JobAlert.Api/Profile/`. The app makes one call to open, and one for 
 | `GET /api/admin/users`, `GET /api/admin/users/{id}` | Done, admins only. List: query `search` (name or email), `plan`, `status` (`active`, `onboarding`, `unsubscribed`, `disabled`), `failedEmail`, `admin`, `page`, `pageSize`; newest first. A row has the plan, status, admin flag, `usesGoogle` (false only for an account from the time of passwords), primary role and failed emails of the last 7 days. Three queries however long the list. Details add the city, roles (primary first), company types, work modes, locations, skills, experience, alert times, the last 10 emails and saved jobs. The phone number is never sent |
 | `PUT /api/admin/users/{id}` | Done. Body with any of `plan`, `isAdmin`, `isActive`. A smaller plan switches off the later alert times (a pending one goes back to idle); a bigger one switches nothing on. Disabling signs the user out at their next request. 400 nothing to change, an unknown plan, or an admin locking themselves out; 404; 409 taking admin access from an address in `Admin__Emails`, which would get it back at the next sign-in |
 | `GET /api/admin/activity` | Done, admins only. The audit log, newest first: query `entityType` (`company`, `role`, `user`), `page`, `pageSize`. Each entry has the actor, the action, the name of what changed at that time (`entityName`) and the `before` and `after` snapshots. Two queries per page |
-| Admin insights, bounce and unsubscribe webhooks | Not started |
+| Admin insights, bounce and complaint webhooks | Not started |
 
 **Audit.** Every admin change adds an `audit_log` row (`company.create`, `update`, `activate`, `deactivate`, `reset-failures`, `delete`; `role.create`, `update`, `backfill`, `delete`; `user.plan`, `admin-grant`, `admin-revoke`, `disable`, `enable`) with the actor and before and after JSON, in the same save as the change (`AdminAudit`). For roles the after JSON also holds the backfill counts. The activity API reads it, and the health answer shows the last five.
 

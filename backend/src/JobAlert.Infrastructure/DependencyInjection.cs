@@ -24,6 +24,7 @@ public static class DependencyInjection
 
         services.Configure<EmailOptions>(configuration.GetSection(EmailOptions.SectionName));
         services.AddSingleton<IEmailSender, SmtpEmailSender>();
+        services.AddSingleton<UnsubscribeLinks>();
 
         services.AddOptions<RazorpayOptions>().Bind(configuration.GetSection(RazorpayOptions.SectionName));
         services.AddHttpClient<IPaymentProvider, RazorpayClient>();

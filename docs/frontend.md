@@ -18,6 +18,7 @@ The React app in `frontend/`: what is built, how it is organised, and what is st
 | Screen | Component | Status |
 |---|---|---|
 | Sign-in | `SignInCard` | Built, connected to the API. Google only |
+| Unsubscribe | `UnsubscribeCard` | Built, connected to the API. Opens from the link in every email, for everyone, signed in or not |
 | Onboarding 1: personal details | `PersonalDetailsCard`, `OnboardingSidebar` | Built, connected to the API |
 | Onboarding 2: job preferences | `JobPreferencesStep` | Built, connected to the API |
 | Onboarding 3: skills and companies | `SkillsCompaniesStep` | Built, connected to the API. The resume is [switched off](#switching-features-on) |
@@ -36,6 +37,7 @@ The React app in `frontend/`: what is built, how it is organised, and what is st
 | Address | Page |
 |---|---|
 | `/onboarding/personal`, `preferences`, `skills`, `plan`, `alerts`, `done` | The six onboarding steps |
+| `/unsubscribe?token=…` | Stop the alert emails, from the link in an email. Opens for everyone. The token is removed from the address once read |
 | `/dashboard` | Dashboard home |
 | `/dashboard/jobs`, `saved`, `resume`, `alerts`, `plan`, `profile` | The other dashboard tabs. `resume` opens Home while it is switched off |
 | `/admin`, `/admin/catalog`, `users`, `billing`, `activity` | Admin tabs, for admins only. `/admin/catalog?filter=failing` opens the failing companies, `/admin/users?filter=failed-email` the users with a failed email |
@@ -58,7 +60,8 @@ frontend/
     api/client.ts            sends a request, turns errors into messages for the user
     api/auth.ts              API calls: sign in with Google, sign out
     api/dashboard.ts         API calls: dashboard, answers, alerts, saved jobs, deleting the account
-    api/admin.ts             admin API calls: health, companies, roles
+    api/admin.ts             admin API calls: health, companies, roles, users, activity
+    api/unsubscribe.ts       stops the alert emails with the token from an email link
     auth/google.ts           loads Google's script and draws its button
     lib/onboarding.ts        which step is done, and the sample user's answers (localStorage)
     lib/photo.ts             makes a chosen photo small
@@ -85,6 +88,7 @@ frontend/
     test/apiAdmin.ts         an admin API in memory, for tests
     components/
       SignInCard.tsx         sign-in with Google
+      UnsubscribeCard.tsx    the page behind the unsubscribe link in every email
       OnboardingSidebar.tsx  onboarding progress
       PersonalDetailsCard.tsx  onboarding step 1
       JobPreferencesStep.tsx   onboarding step 2
@@ -263,7 +267,8 @@ Shows the chosen role, work mode, locations and plan, and the time of the first 
 - **Search and filters.** They look through the loaded jobs, so nothing older than the newest 100. They combine, and stay in place between Home and Jobs. Searching from any other tab opens Jobs.
 - **Profile completeness.** Worked out from the onboarding answers in `lib/profileCompleteness.ts`: 45 to start with, up to 100. The resume adds the most, 15. While it is switched off, the other answers are scaled up so that 100 can still be reached.
 - **Resume.** Same file checks as onboarding, from `lib/resume.ts`. As there, the file itself is not kept.
-- **Pausing alerts.** The switch changes `users.alerts_enabled`, which the fetch and prepare workers check (see [flows.md](flows.md#changing-a-slot-time-or-pausing-alerts)).
+- **Pausing alerts.** The switch changes `users.alerts_enabled`, which the fetch and prepare workers check (see [flows.md](flows.md#changing-a-slot-time-or-pausing-alerts)). A user who unsubscribed from an email sees the switch off; switching it on resubscribes them.
+- **Unsubscribing.** The link in every email opens `/unsubscribe`, which asks for one click before it calls the API, because mail scanners open links on their own. It needs no sign-in. Mail apps can also unsubscribe directly through the email's `List-Unsubscribe` header.
 - **Recent alerts.** From `email_deliveries`. Empty until the workers send the first email.
 - **Saving.** Saved jobs and the alert switch are saved at once; there is no save button.
 - **Editing answers.** The profile cards open the onboarding forms for steps 1 to 3 in a dialog, so the rules are the same in both places. The dialog closes only with Cancel or Save, so a stray click does not lose edits. The sign-in email cannot be changed.
@@ -326,7 +331,7 @@ Run `npm test` in `frontend/`. CI runs lint, tests and the build on every pull r
 
 | File | Covers |
 |---|---|
-| `src/App.test.tsx` | Signing in with Google, sign-in errors, opening everything with one call, page addresses and the Back button, signing out, the sample user, the onboarding steps and what each one sends, a step that cannot be saved, dashboard changes with one call each, taking back a refused change, deleting the account, the theme, the Terms dialog |
+| `src/App.test.tsx` | Signing in with Google, sign-in errors, opening everything with one call, page addresses and the Back button, signing out, the sample user, the onboarding steps and what each one sends, a step that cannot be saved, dashboard changes with one call each, taking back a refused change, deleting the account, the theme, the Terms dialog, unsubscribing from an email link and a link that is not valid |
 | `src/api/dashboard.test.ts` | Turning the API's answers into what the screens use and back, jobs with missing parts, links that are not web pages, a session that has ended |
 | `src/auth/google.test.ts` | Client id checks, loading Google's script once, trying again after a failure |
 | `src/components/PersonalDetailsCard.test.tsx` | Required fields, LinkedIn validation, clearing errors, city search while offline |

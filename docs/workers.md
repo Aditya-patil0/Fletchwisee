@@ -203,7 +203,7 @@ Do not match users against `jobs` in the database, one user at a time. PostgreSQ
 
 **Trigger.** Once at startup, then every `Send:IntervalSec` (150 s). One batch per run, no immediate re-loop, so the database and the SMTP relay rest between runs. Batch of `BatchSize`, throttled to `RatePerSec`.
 
-**Daily cap.** Brevo's free plan allows 300 emails a day. Before each run the worker counts rows with `sent_at` in the last 24 hours (rolling, because the provider's reset time is not confirmed) and claims at most `DailyLimit - sent`. Rows over the cap stay `ready` and use no attempt. If `Email:FromAddress` or `Email:MessageIdDomain` is empty the worker logs a warning and claims nothing.
+**Daily cap.** Brevo's free plan allows 300 emails a day. Before each run the worker counts rows with `sent_at` in the last 24 hours (rolling, because the provider's reset time is not confirmed) and claims at most `DailyLimit - sent`. Rows over the cap stay `ready` and use no attempt. If `Email:FromAddress` or `Email:MessageIdDomain` is empty, or `App:PublicUrl` is not a web address (every email needs a working unsubscribe link), the worker logs a warning and claims nothing.
 
 Claim (Queue 2), `LIMIT` is `min(BatchSize, remaining quota)`:
 
@@ -219,7 +219,7 @@ RETURNING id;
 |------|--------|
 | 1 | Load the delivery, its jobs (`user_job_deliveries` joined to `jobs`, ordered by `position`) and the user |
 | 2 | Pre-send checks: if the user is missing, deactivated or unsubscribed, or the email was queued more than `MaxAgeHours` (3) ago, or it has no jobs: mark `failed` with the reason and release the jobs |
-| 3 | Render the template by `plan_code` (free: 4 jobs plus "total_matches - job_count more, upgrade"; pro and premium: full list). The templates carry no unsubscribe, preferences, upgrade or on-demand links yet, and no `List-Unsubscribe` header is sent (to be added with the unsubscribe endpoint). An unknown `plan_code` is a permanent failure |
+| 3 | Render the template by `plan_code` (free: 4 jobs plus "total_matches - job_count more, upgrade"; pro and premium: full list). Every email has an unsubscribe link in its footer (`{App:PublicUrl}/unsubscribe?token=…`) and the `List-Unsubscribe` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` headers pointing at `POST /api/unsubscribe` (RFC 8058, required by Gmail and Yahoo for bulk senders). The token is from `UnsubscribeLinks` (Infrastructure/Email). There are no preferences, upgrade or on-demand links yet. An unknown `plan_code` is a permanent failure |
 | 4 | Build the Message-ID, then send via `IEmailSender` (`SmtpEmailSender`, MailKit). Message-ID = `SHA-256("deliveryId\|userId\|slotType\|localDate")` in hex, as `<hash@Email:MessageIdDomain>` (`MessageIdFactory`). It is the same on every retry |
 | 5a | Accepted: `sent`, `provider_message_id` (the Message-ID, without angle brackets), `sent_at` |
 | 5b | Transient error (connection, timeout, login, 4xx, other 5xx) and attempts left: `ready`, `next_attempt_at = now() + BackoffMinutes[attempts - 1]`, error saved. A retry can never run before the next 150 s run |
@@ -247,7 +247,7 @@ Every hour `BillingExpiryWorker` runs `SubscriptionExpiry` (Infrastructure/Billi
 | pro | Full list |
 | premium | Stats (jobs, companies) and the full list |
 
-Every email ends with "This is an automated email from Fletchwise. Please do not reply to this message." Links to unsubscribe, preferences, upgrade and on-demand fetch were removed from the templates for now and will return with those features.
+Every email ends with "This is an automated email from Fletchwise. Please do not reply to this message." The footer also has the unsubscribe link (`{{UnsubscribeUrl}}`, the same in the plain-text body). Links to preferences, upgrade and on-demand fetch will come with those features.
 
 ## Cross-cutting rules
 
@@ -286,7 +286,7 @@ Do not use the EF in-memory provider: it ignores `SKIP LOCKED`, partial indexes 
 | W0 | Stuck and stale scenarios for schedule rows, stuck and stale emails, orphan fetch run; idempotent when run twice; runs before the workers |
 | W1 | Upsert does not duplicate; vanished jobs set inactive; one failing company does not stop the run; `job_roles` created; slot plan converts timezones; `GREATEST(now())` when late; inactive users not planned; catch-up after a restart; advisory lock blocks a second instance |
 | W2 | Matching (role, company type, filters, excluded words); never repeats a job; sends jobs that were stored late or fit after a preference change; one job list per run; unknown timezone; free limit of 4 with correct `total_matches`; no jobs means no email; unique-key violation handled; a bad row does not stop the others; retry and giving up; two slots of one user; timezones; shutdown gives rows back; two workers never claim the same row (`PrepareProcessorTests`, needs Docker) |
-| W3 | Free vs pro template; automated-mail line present; retry and backoff; 5th failure releases the jobs; permanent error fails at once; pre-send unsubscribe and inactive checks; stale email dropped; daily cap; two processors never claim the same row; provider faked via `IEmailSender` (`SendProcessorTests`, needs Docker) |
+| W3 | Free vs pro template; automated-mail line present; retry and backoff; 5th failure releases the jobs; permanent error fails at once; pre-send unsubscribe and inactive checks; the unsubscribe link and header; idle without `App:PublicUrl`; stale email dropped; daily cap; two processors never claim the same row; provider faked via `IEmailSender` (`SendProcessorTests`, needs Docker) |
 | End to end | Fake Greenhouse and fake email sender: fetch, prepare, send for 3 users, then assert the final table states |
 
 ## Build order
@@ -299,7 +299,7 @@ Do not use the EF in-memory provider: it ignores `SKIP LOCKED`, partial indexes 
 | 4 | W2 (match, limits, transaction) | `email_deliveries` created | done |
 | 5 | W3 with `IEmailSender`, `SmtpEmailSender` (Brevo) and `SendProcessor` | Emails sent | done in code; needs a real Brevo smoke test |
 | 6 | W0 recovery D to F | Crash-safe | done (A to F) |
-| 7 | Webhooks (bounce, unsubscribe), `/health`, an end-to-end test, a docker-compose run | v1 complete | todo |
+| 7 | Unsubscribe link and endpoint (done), bounce and complaint webhooks, `/health`, an end-to-end test, a docker-compose run | v1 complete | unsubscribe done, the rest todo |
 
 ## Main risks
 

@@ -323,6 +323,31 @@ describe('App', () => {
     expect(screen.getByRole('switch', { name: 'Job alerts' })).toBeChecked()
   })
 
+  it('unsubscribes from the email link without signing in, after one click', async () => {
+    window.history.replaceState(null, '', '/unsubscribe?token=abc')
+    answers['/api/unsubscribe?token=abc'] = () => new Response(null, { status: 204 })
+    render(<App />)
+    expect(await screen.findByRole('heading', { name: 'Stop job alert emails?' })).toBeInTheDocument()
+    expect(window.location.search).toBe('') // the token does not stay in the address
+    expect(calledUrls()).not.toContain('/api/unsubscribe?token=abc') // opening the page changes nothing
+
+    fireEvent.click(screen.getByRole('button', { name: 'Unsubscribe' }))
+    expect(await screen.findByRole('heading', { name: 'You are unsubscribed' })).toBeInTheDocument()
+    const [, request] = fetchMock.mock.calls.find(([url]) => url === '/api/unsubscribe?token=abc')!
+    expect(request?.method).toBe('POST')
+    fireEvent.click(screen.getByRole('button', { name: 'Go to Fletchwise' }))
+    expect(await screen.findByRole('heading', { name: 'Welcome' })).toBeInTheDocument()
+  })
+
+  it('explains an unsubscribe link that is not valid', async () => {
+    window.history.replaceState(null, '', '/unsubscribe?token=forged')
+    answers['/api/unsubscribe?token=forged'] = () =>
+      Response.json({ title: 'This unsubscribe link is not valid.' }, { status: 400 })
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Unsubscribe' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('This unsubscribe link is not valid.')
+  })
+
   it('opens the terms dialog', async () => {
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'Terms' }))

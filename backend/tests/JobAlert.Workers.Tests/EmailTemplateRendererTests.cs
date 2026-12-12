@@ -14,7 +14,8 @@ public class EmailTemplateRendererTests
         new($"Company{i}", title, "Pune", "hybrid", Now.AddHours(-3), $"https://example.com/jobs/{i}");
 
     private static EmailTemplateModel Model(string plan, int shown, int total, string? name = "Sanket Sawant") =>
-        new(plan, name, "morning", total, Enumerable.Range(1, shown).Select(i => Job(i)).ToList());
+        new(plan, name, "morning", total, Enumerable.Range(1, shown).Select(i => Job(i)).ToList(),
+            "https://fletchwise.example/unsubscribe?token=abc");
 
     [Theory]
     [InlineData("free", 4, 23)]
@@ -26,6 +27,8 @@ public class EmailTemplateRendererTests
         Assert.DoesNotContain("{{", mail.HtmlBody);
         Assert.Contains("automated email from Fletchwise. Please do not reply", mail.HtmlBody);
         Assert.Contains("automated email from Fletchwise. Please do not reply", mail.TextBody);
+        Assert.Contains("href=\"https://fletchwise.example/unsubscribe?token=abc\"", mail.HtmlBody);
+        Assert.Contains("Unsubscribe: https://fletchwise.example/unsubscribe?token=abc", mail.TextBody);
         Assert.Contains("Hi Sanket", mail.HtmlBody);
     }
 
@@ -46,15 +49,15 @@ public class EmailTemplateRendererTests
     }
 
     [Fact]
-    public void No_plan_contains_unsubscribe_or_account_links_yet()
+    public void Every_plan_has_the_unsubscribe_link_and_no_other_account_links()
     {
         foreach (var plan in new[] { "free", "pro", "premium" })
         {
             var html = Renderer().Render(Model(plan, 3, 9)).HtmlBody;
-            Assert.DoesNotContain("Unsubscribe", html);
+            Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, ">Unsubscribe<"));
             Assert.DoesNotContain("{{", html);
-            // the only links are the job links
-            Assert.Equal(3, System.Text.RegularExpressions.Regex.Matches(html, "href=").Count);
+            // the three job links and the unsubscribe link
+            Assert.Equal(4, System.Text.RegularExpressions.Regex.Matches(html, "href=").Count);
         }
     }
 
