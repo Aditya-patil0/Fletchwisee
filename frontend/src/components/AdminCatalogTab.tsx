@@ -1,32 +1,21 @@
 import { useState } from 'react';
-import type { AdminCompany, AdminRole } from '../data/adminData';
 import type { Theme } from '../lib/theme';
-import { AdminCompanies, type CompanyDraft, type CompanyFilter } from './AdminCompanies';
+import { AdminCompanies, type CompanyFilter } from './AdminCompanies';
 import { FilterChips } from './AdminControls';
-import { AdminRoles, type RoleDraft } from './AdminRoles';
+import { AdminRoles } from './AdminRoles';
 
 interface AdminCatalogTabProps {
   theme: Theme;
-  companies: AdminCompany[];
-  roles: AdminRole[];
   /** Filter to open the companies with. */
   initialFilter: CompanyFilter;
-  onSaveCompany: (id: number | null, draft: CompanyDraft) => void;
-  onSaveRole: (id: number | null, draft: RoleDraft) => void;
+  onNotify: (message: string) => void;
 }
 
 const SECTIONS = ['Companies', 'Roles'] as const;
 type Section = (typeof SECTIONS)[number];
 
-/** Companies to fetch jobs from, and the roles those jobs are matched to. */
-export function AdminCatalogTab({
-  theme,
-  companies,
-  roles,
-  initialFilter,
-  onSaveCompany,
-  onSaveRole,
-}: AdminCatalogTabProps) {
+/** Companies to fetch jobs from, and the roles those jobs are matched to. Each loads its own data. */
+export function AdminCatalogTab({ theme, initialFilter, onNotify }: AdminCatalogTabProps) {
   const [section, setSection] = useState<Section>('Companies');
   return (
     <>
@@ -41,14 +30,9 @@ export function AdminCatalogTab({
         />
       </div>
       {section === 'Companies' ? (
-        <AdminCompanies
-          theme={theme}
-          companies={companies}
-          initialFilter={initialFilter}
-          onSave={onSaveCompany}
-        />
+        <AdminCompanies theme={theme} initialFilter={initialFilter} onNotify={onNotify} />
       ) : (
-        <AdminRoles theme={theme} roles={roles} onSave={onSaveRole} />
+        <AdminRoles theme={theme} onNotify={onNotify} />
       )}
     </>
   );

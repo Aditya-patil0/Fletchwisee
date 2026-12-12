@@ -16,6 +16,15 @@ export interface Plan {
   period: string;
   tagline: string;
   features: PlanFeature[];
+  /** The plan's row in the `plans` table, for the admin's billing tab. */
+  limits: {
+    priceInr: number;
+    /** `max_slots_per_day`. */
+    alertsPerDay: number;
+    /** `max_jobs_per_email`; null means all jobs. */
+    jobsPerEmail: number | null;
+    onDemand: boolean;
+  };
 }
 
 /** The plans as shown to users. Prices and limits must match the `plans` table. See docs/frontend.md. */
@@ -27,6 +36,7 @@ export const PLANS: Record<PlanId, Plan> = {
     period: '/ forever',
     tagline: 'For casual job seekers',
     features: [{ label: '1 alert / day' }, { label: '4 jobs per email' }, { label: 'Email only' }],
+    limits: { priceInr: 0, alertsPerDay: 1, jobsPerEmail: 4, onDemand: false },
   },
   pro: {
     id: 'pro',
@@ -39,6 +49,7 @@ export const PLANS: Record<PlanId, Plan> = {
       { label: 'All matching jobs' },
       { label: 'Email + WhatsApp + SMS' },
     ],
+    limits: { priceInr: 200, alertsPerDay: 3, jobsPerEmail: null, onDemand: false },
   },
   premium: {
     id: 'premium',
@@ -51,6 +62,7 @@ export const PLANS: Record<PlanId, Plan> = {
       { label: 'On-demand alerts' },
       { label: 'Resume fit insights', needsResume: true, comingSoon: true },
     ],
+    limits: { priceInr: 1000, alertsPerDay: 3, jobsPerEmail: null, onDemand: true },
   },
 };
 

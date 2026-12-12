@@ -1,15 +1,32 @@
-import { PLANS, type AdminUser } from '../data/adminData';
+import { useEffect, useState } from 'react';
+import { getHealth } from '../api/admin';
+import { errorMessage } from '../api/client';
+import { PLANS } from '../data/plans';
 import { formatInr } from '../lib/chart';
 import { getAdminStyles, type Theme } from '../lib/theme';
 
 interface AdminBillingTabProps {
   theme: Theme;
-  users: AdminUser[];
 }
 
 /** The plans and their limits. Read-only: billing is not built, so there is nothing to manage. */
-export function AdminBillingTab({ theme, users }: AdminBillingTabProps) {
+export function AdminBillingTab({ theme }: AdminBillingTabProps) {
   const { panel, mutedText, divide } = getAdminStyles(theme);
+  // The number of users on each plan comes with the health report.
+  const [usersByPlan, setUsersByPlan] = useState<Record<string, number> | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let ignore = false;
+    getHealth(1).then(
+      (health) => !ignore && setUsersByPlan(health.usersByPlan),
+      (reason) => !ignore && setError(errorMessage(reason))
+    );
+    return () => {
+      ignore = true;
+    };
+  }, []);
+
   return (
     <>
       <div>
@@ -20,24 +37,29 @@ export function AdminBillingTab({ theme, users }: AdminBillingTabProps) {
           Billing is coming soon. Users cannot buy Pro or Premium yet, and no payments are taken.
         </p>
       </div>
+      {error && (
+        <p role="alert" className="text-[13px] font-medium text-[#F87171]">
+          {error}
+        </p>
+      )}
       <div className="grid grid-cols-1 gap-3.5 md:grid-cols-3">
-        {PLANS.map((plan) => {
+        {Object.values(PLANS).map(({ id, name, limits }) => {
           const rows = [
-            ['Alerts a day', String(plan.maxAlertTimes)],
-            ['Jobs per email', plan.maxJobsPerEmail === null ? 'All' : String(plan.maxJobsPerEmail)],
-            ['On-demand alerts', plan.allowsOnDemand ? 'Yes' : 'No'],
-            ['Users', String(users.filter((user) => user.plan === plan.code).length)],
+            ['Alerts a day', String(limits.alertsPerDay)],
+            ['Jobs per email', limits.jobsPerEmail === null ? 'All' : String(limits.jobsPerEmail)],
+            ['On-demand alerts', limits.onDemand ? 'Yes' : 'No'],
+            ['Users', usersByPlan ? String(usersByPlan[id] ?? 0) : '…'],
           ];
           return (
             <section
-              key={plan.code}
-              aria-label={plan.name}
+              key={id}
+              aria-label={name}
               className={`rounded-[14px] border p-4 sm:p-5 ${panel}`}
             >
-              <h2 className="text-[15px] font-bold">{plan.name}</h2>
+              <h2 className="text-[15px] font-bold">{name}</h2>
               <p className="mt-1">
                 <span className="text-[24px] font-extrabold tracking-[-0.02em]">
-                  {formatInr(plan.priceInr)}
+                  {formatInr(limits.priceInr)}
                 </span>{' '}
                 <span className={`text-[12.5px] ${mutedText}`}>a month</span>
               </p>

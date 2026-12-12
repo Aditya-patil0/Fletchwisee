@@ -7,6 +7,7 @@ import {
   FileText,
   Home,
   LogOut,
+  ShieldCheck,
   Moon,
   Sun,
   User,
@@ -30,6 +31,8 @@ interface DashboardSidebarProps {
   photoDataUrl: string | null;
   savedCount: number;
   onLogout: () => void;
+  /** Opens the admin dashboard. Only given for admins. */
+  onOpenAdmin?: () => void;
 }
 
 const NAV_ITEMS: {
@@ -58,6 +61,7 @@ export function DashboardSidebar({
   photoDataUrl,
   savedCount,
   onLogout,
+  onOpenAdmin,
 }: DashboardSidebarProps) {
   const isLight = theme === 'light';
   const displayName = fullName.trim() || 'Fletchwise Member';
@@ -266,6 +270,20 @@ export function DashboardSidebar({
               </div>
             </div>
 
+            {onOpenAdmin && (
+              <button
+                type="button"
+                onClick={onOpenAdmin}
+                className={`mt-1.5 flex h-[34px] w-full cursor-pointer items-center gap-2 rounded-[9px] px-2.5 text-[12.5px] font-semibold transition-colors ${
+                  isLight
+                    ? 'text-[#5C5675] hover:bg-[#EFEBFD] hover:text-[#141122]'
+                    : 'text-[#9F96B8] hover:bg-white/[0.06] hover:text-white'
+                }`}
+              >
+                <ShieldCheck className="h-[15px] w-[15px]" />
+                <span>Admin</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={onLogout}
@@ -313,6 +331,20 @@ export function DashboardSidebar({
             >
               {isLight ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
             </button>
+            {onOpenAdmin && (
+              <button
+                type="button"
+                onClick={onOpenAdmin}
+                aria-label="Admin"
+                className={`flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border transition-colors ${
+                  isLight
+                    ? 'border-[#DFDAFA] bg-white text-[#5C5675]'
+                    : 'border-white/10 bg-white/[0.06] text-[#B2A9C9]'
+                }`}
+              >
+                <ShieldCheck className="h-4 w-4" />
+              </button>
+            )}
             <button
               type="button"
               onClick={onLogout}

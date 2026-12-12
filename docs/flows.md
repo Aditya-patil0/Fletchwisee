@@ -326,7 +326,7 @@ sequenceDiagram
 
 ### Admin: companies and roles
 
-Companies are built (`/api/admin/companies`, audited). The rest of this flow is the target. Today the admin screens work on sample data, in local development only; see [frontend.md](frontend.md#admin-dashboard).
+Built: the admin pages for companies and roles use `/api/admin/companies` and `/api/admin/roles`, and every change is audited; see [frontend.md](frontend.md#admin-dashboard).
 
 ```mermaid
 flowchart LR
@@ -368,6 +368,6 @@ sequenceDiagram
 | `IEmailSender` and Brevo SMTP sender | `JobAlert.Core/Email/`, `JobAlert.Infrastructure/Email/SmtpEmailSender.cs` | done |
 | Google sign-in, session, admin role | `JobAlert.Api/Auth/`, `Controllers/AuthController.cs`, `MeController.cs`; `frontend/src/auth/`, `src/api/` | done; a test with a real Google client id is pending |
 | Password sign-up, sign-in and change | `JobAlert.Api/Auth/Password*.cs`, `Controllers/PasswordController.cs`; `frontend/src/components/SetPasswordCard.tsx`, `NewPasswordForm.tsx` | done; a test with real Brevo settings is pending |
-| Onboarding, dashboard, saved jobs, account deletion | `JobAlert.Api/Profile/`, `Controllers/DashboardController.cs`; `frontend/src/api/dashboard.ts`, `src/App.tsx` | done; jobs show once the fetch worker exists |
-| Admin companies, roles, health | `JobAlert.Api/Admin/CompanyAdmin.cs`, `RoleAdmin.cs`, `HealthAdmin.cs`, `Controllers/Admin*Controller.cs` | done |
+| Onboarding, dashboard, saved jobs, account deletion | `JobAlert.Api/Profile/`, `Controllers/DashboardController.cs`; `frontend/src/api/dashboard.ts`, `src/App.tsx` | done |
+| Admin companies, roles, health | `JobAlert.Api/Admin/CompanyAdmin.cs`, `RoleAdmin.cs`, `HealthAdmin.cs`, `Controllers/Admin*Controller.cs`; `frontend/src/api/admin.ts`, `components/Admin*.tsx` | done |
 | Admin users, insights, activity, webhooks | `JobAlert.Api` | planned |
