@@ -1,5 +1,13 @@
 import { vi } from 'vitest';
-import type { Company, FetchRun, Health, Role } from '../api/admin';
+import type {
+  ActivityChange,
+  AdminUser,
+  AdminUserDetails,
+  Company,
+  FetchRun,
+  Health,
+  Role,
+} from '../api/admin';
 
 /** Answers of the admin API for tests. See `JobAlert.Api/Admin/`. */
 
@@ -110,8 +118,87 @@ export function apiHealth(changes: Partial<Health> = {}): Health {
         action: 'company.create',
         entityType: 'company',
         entityId: '1',
+        entityName: 'Acme Cloud',
       },
     ],
+    ...changes,
+  };
+}
+
+export function apiUser(changes: Partial<AdminUser> = {}): AdminUser {
+  return {
+    id: 'u1',
+    fullName: 'Priya Sharma',
+    email: 'priya@example.com',
+    username: 'priya',
+    plan: 'pro',
+    isAdmin: false,
+    status: 'active',
+    alertsEnabled: true,
+    usesGoogle: true,
+    hasPassword: false,
+    primaryRole: 'Backend Engineer',
+    failedEmails: 0,
+    createdAt: ago(48),
+    lastLoginAt: ago(2),
+    ...changes,
+  };
+}
+
+export function apiUserDetails(user: AdminUser): AdminUserDetails {
+  return {
+    user,
+    city: 'Pune',
+    timezone: 'Asia/Kolkata',
+    roles: [user.primaryRole ?? 'Backend Engineer', 'Full Stack Engineer'],
+    companyTypes: ['Product-based', 'GCC'],
+    workModes: ['hybrid'],
+    locations: ['Pune, Maharashtra'],
+    skills: ['Go', 'PostgreSQL'],
+    experience: '1–3 yrs',
+    slots: [
+      { slot: 'morning', localTime: '07:30:00', isEnabled: true, status: 'idle' },
+      { slot: 'evening', localTime: '18:30:00', isEnabled: user.plan !== 'free', status: 'idle' },
+    ],
+    recentEmails: [
+      {
+        id: 2,
+        slot: 'morning',
+        localDate: '2026-12-12',
+        status: 'failed',
+        jobCount: 6,
+        totalMatches: 6,
+        queuedAt: ago(5),
+        sentAt: null,
+        error: 'Mailbox unavailable',
+      },
+      {
+        id: 1,
+        slot: 'evening',
+        localDate: '2026-12-11',
+        status: 'sent',
+        jobCount: 9,
+        totalMatches: 9,
+        queuedAt: ago(20),
+        sentAt: ago(20),
+      },
+    ].map((email) => ({ error: null, ...email })) as AdminUserDetails['recentEmails'],
+    savedJobs: 3,
+  };
+}
+
+export function apiActivity(changes: Partial<ActivityChange> = {}): ActivityChange {
+  return {
+    id: 1,
+    at: ago(1),
+    actorUserId: 'a1',
+    actor: 'Asha Rao',
+    action: 'company.update',
+    entityType: 'company',
+    entityId: '1',
+    entityName: 'Acme Cloud',
+    before: { name: 'Acme', atsSlug: 'acme', isActive: true },
+    after: { name: 'Acme Cloud', atsSlug: 'acme', isActive: true },
     ...changes,
   };
 }
@@ -155,8 +242,62 @@ export function fakeAdminApi({
     }),
   ],
   health = apiHealth(),
-}: { companies?: Company[]; roles?: Role[]; health?: Health } = {}) {
-  const state = { companies: [...companies], roles: [...roles], calls: [] as string[] };
+  users = [
+    apiUser(),
+    apiUser({
+      id: 'u2',
+      fullName: 'Meera Iyer',
+      email: 'meera@example.com',
+      plan: 'free',
+      status: 'onboarding',
+      primaryRole: null,
+    }),
+    apiUser({
+      id: 'u3',
+      fullName: 'Rohan Verma',
+      email: 'rohan@example.com',
+      isAdmin: true,
+      failedEmails: 2,
+    }),
+  ],
+  activity = [
+    apiActivity({
+      id: 3,
+      action: 'user.plan',
+      entityType: 'user',
+      entityId: 'u1',
+      entityName: 'Priya Sharma',
+      before: { plan: 'free' },
+      after: { plan: 'pro' },
+    }),
+    apiActivity({
+      id: 2,
+      action: 'role.update',
+      entityType: 'role',
+      entityId: '8',
+      entityName: 'QA Engineer',
+      before: { name: 'QA Engineer', titleKeywords: ['qa'] },
+      after: {
+        role: { name: 'QA Engineer', titleKeywords: ['qa', 'tester'] },
+        backfill: { added: 2, removed: 0 },
+      },
+    }),
+    apiActivity({ id: 1 }),
+  ],
+}: {
+  companies?: Company[];
+  roles?: Role[];
+  health?: Health;
+  users?: AdminUser[];
+  activity?: ActivityChange[];
+} = {}) {
+  const state = {
+    companies: [...companies],
+    roles: [...roles],
+    users: [...users],
+    activity: [...activity],
+    calls: [] as string[],
+  };
 
   const handle = (method: string, url: URL, body: Record<string, unknown>): Response => {
     const path = url.pathname;
@@ -223,6 +364,56 @@ export function fakeAdminApi({
         return problem(400, 'Repeat with confirm=true.');
       state.companies = state.companies.filter((c) => c.id !== id);
       return Response.json({ id, name: 'x', jobsDeleted: 1 });
+    }
+
+    if (path === '/api/admin/users' && method === 'GET') {
+      const q = url.searchParams;
+      const search = q.get('search')?.toLowerCase() ?? '';
+      const rows = state.users
+        .filter((u) => `${u.fullName} ${u.email}`.toLowerCase().includes(search))
+        .filter((u) => !q.has('plan') || u.plan === q.get('plan'))
+        .filter((u) => !q.has('status') || u.status === q.get('status'))
+        .filter((u) => !q.has('admin') || String(u.isAdmin) === q.get('admin'))
+        .filter((u) => !q.has('failedEmail') || u.failedEmails > 0);
+      const size = Number(q.get('pageSize'));
+      const page = Number(q.get('page'));
+      return Response.json({
+        items: rows.slice((page - 1) * size, page * size),
+        total: rows.length,
+      });
+    }
+    if (path.startsWith('/api/admin/users/')) {
+      const uid = path.split('/')[4];
+      const user = state.users.find((u) => u.id === uid);
+      if (!user) return problem(404, 'That user does not exist.');
+      if (method === 'PUT') {
+        if (body.isAdmin === false && user.email === 'rohan@example.com')
+          return problem(
+            409,
+            'rohan@example.com is in Admin__Emails. Remove the address there first.'
+          );
+        const saved: AdminUser = {
+          ...user,
+          ...(body.plan ? { plan: body.plan as AdminUser['plan'] } : {}),
+          ...(body.isAdmin !== undefined ? { isAdmin: Boolean(body.isAdmin) } : {}),
+          ...(body.isActive !== undefined ? { status: body.isActive ? 'active' : 'disabled' } : {}),
+        };
+        state.users = state.users.map((u) => (u.id === uid ? saved : u));
+        return Response.json(apiUserDetails(saved));
+      }
+      return Response.json(apiUserDetails(user));
+    }
+    if (path === '/api/admin/activity') {
+      const q = url.searchParams;
+      const rows = state.activity.filter(
+        (a) => !q.has('entityType') || a.entityType === q.get('entityType')
+      );
+      const size = Number(q.get('pageSize'));
+      const page = Number(q.get('page'));
+      return Response.json({
+        items: rows.slice((page - 1) * size, page * size),
+        total: rows.length,
+      });
     }
 
     if (path === '/api/admin/roles' && method === 'GET') return Response.json(state.roles);

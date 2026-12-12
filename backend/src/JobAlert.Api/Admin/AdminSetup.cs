@@ -8,6 +8,8 @@ public static class AdminSetup
         services.AddScoped<CompanyAdmin>();
         services.AddScoped<RoleAdmin>();
         services.AddScoped<HealthAdmin>();
+        services.AddScoped<UserAdmin>();
+        services.AddScoped<ActivityAdmin>();
         return services;
     }
 }

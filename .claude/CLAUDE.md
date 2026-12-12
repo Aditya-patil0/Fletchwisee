@@ -52,11 +52,12 @@ docs/                               design docs
 - Done: recovery D and E (stuck `sending` emails, stale `ready` emails), in `StartupRecoveryService`.
 - Done: Google sign-in in the frontend (`src/auth/google.ts`, `src/api/auth.ts`, `SignInCard`). The client id is `VITE_GOOGLE_CLIENT_ID`, read at build time.
 - Done: onboarding and the user dashboard, API and screens (`JobAlert.Api/Profile/`, `DashboardController`, `src/api/dashboard.ts`, `App.tsx`). One call, `GET /api/dashboard`, loads everything, and signing in returns the same. Keep it that way: add new data to `DashboardReader` and its query-count test, not to a new call. Phone numbers are encrypted with `Encryption__Key`.
-- Done: admin health, catalog (companies, roles) and plans pages on the API (`src/api/admin.ts`). They open only for `user.role === 'admin'`, and load as a separate file. Page addresses are in `src/lib/navigation.ts` (no router library).
-- Frontend, still on sample data and in local development only: the admin users, insights and activity tabs (`AdminSampleTabs.tsx`, `src/data/adminData.ts`, `src/data/adminInsights.ts`) and the sample user (`src/data/dashboardJobs.ts`). Keep them behind `import.meta.env.DEV` until their APIs exist.
+- Done: the admin pages on the API (`src/api/admin.ts`): health, catalog (companies, roles), users, plans and the activity log. They open only for `user.role === 'admin'`, and load as a separate file. Page addresses are in `src/lib/navigation.ts` (no router library).
+- Frontend, still on sample data and in local development only: admin Insights (`AdminSampleTabs.tsx`, `src/data/adminData.ts`, `src/data/adminInsights.ts`) and the sample user (`src/data/dashboardJobs.ts`). Keep them behind `import.meta.env.DEV` until their APIs exist.
 - Switched off: the resume features, with `VITE_RESUME_ENABLED` (`src/lib/features.ts`). Put new on/off settings there too.
 - Done: admin companies, roles and health APIs (`JobAlert.Api/Admin/`, `Admin*Controller`): companies list, add, edit, delete, reset failures, check slug; roles with keyword editing that rebuilds the matches of the last 48 h; a health report with an attention list. Every change is audited in `audit_log`. `JobRoleMatcher` (`Infrastructure/Jobs`) holds the role-match SQL.
-- Not started: admin users, insights and activity APIs, rate limits outside sign-in, admin and webhook endpoints, billing.
+- Done: admin users and activity APIs (`UserAdmin`, `ActivityAdmin`). An admin cannot lock themselves out; the phone number never leaves the API.
+- Not started: admin insights API, rate limits outside sign-in, admin and webhook endpoints, billing.
 
 ## Commands
 

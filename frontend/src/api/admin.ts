@@ -36,6 +36,8 @@ export interface ActivityEntry {
   action: string;
   entityType: string;
   entityId: string;
+  /** The name of what changed, at the time of the change. Null for very old entries. */
+  entityName: string | null;
 }
 
 export interface Health {
@@ -132,11 +134,7 @@ export async function getCompanyTypes(): Promise<CompanyType[]> {
 
 /** One page of companies, by name. */
 export async function getCompanies(query: CompanyQuery): Promise<Page<Company>> {
-  const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(query)) {
-    if (value !== undefined && value !== '') params.set(key, String(value));
-  }
-  return (await send(`/api/admin/companies?${params}`, { method: 'GET' })).json();
+  return (await send(`/api/admin/companies?${toParams(query)}`, { method: 'GET' })).json();
 }
 
 /** Adds a company when `id` is null, otherwise saves the changes. */
@@ -221,4 +219,111 @@ export async function rebuildRoleMatches(id: number): Promise<RoleSaved> {
 /** Refused with a message while users follow the role. */
 export async function deleteRole(id: number): Promise<void> {
   await send(`/api/admin/roles/${id}`, { method: 'DELETE' });
+}
+
+export type UserStatus = 'active' | 'onboarding' | 'unsubscribed' | 'disabled';
+export type PlanCode = 'free' | 'pro' | 'premium';
+
+/** A user in the admin list. `failedEmails` counts the last 7 days. */
+export interface AdminUser {
+  id: string;
+  fullName: string | null;
+  email: string;
+  username: string | null;
+  plan: PlanCode;
+  isAdmin: boolean;
+  /** The one that matters most; only active users get emails. */
+  status: UserStatus;
+  alertsEnabled: boolean;
+  usesGoogle: boolean;
+  hasPassword: boolean;
+  primaryRole: string | null;
+  failedEmails: number;
+  createdAt: string;
+  lastLoginAt: string | null;
+}
+
+export interface AdminUserEmail {
+  id: number;
+  slot: string;
+  localDate: string;
+  status: 'ready' | 'sending' | 'sent' | 'failed' | 'bounced' | 'complained';
+  jobCount: number;
+  totalMatches: number;
+  queuedAt: string;
+  sentAt: string | null;
+  error: string | null;
+}
+
+/** One user, for the side panel. The phone number is never sent. */
+export interface AdminUserDetails {
+  user: AdminUser;
+  city: string | null;
+  timezone: string;
+  /** The primary role first. */
+  roles: string[];
+  companyTypes: string[];
+  workModes: string[];
+  locations: string[];
+  skills: string[];
+  experience: string | null;
+  /** In the order of the day. "08:30:00" is the user's own time. */
+  slots: { slot: string; localTime: string; isEnabled: boolean; status: string }[];
+  /** The last 10, newest first. */
+  recentEmails: AdminUserEmail[];
+  savedJobs: number;
+}
+
+export interface UserQuery {
+  search?: string;
+  plan?: PlanCode;
+  status?: UserStatus;
+  failedEmail?: boolean;
+  admin?: boolean;
+  page: number;
+  pageSize: number;
+}
+
+/** What an admin can change. Left out means unchanged. */
+export interface UserChange {
+  plan?: PlanCode;
+  isAdmin?: boolean;
+  isActive?: boolean;
+}
+
+function toParams(query: object): URLSearchParams {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (value !== undefined && value !== '') params.set(key, String(value));
+  }
+  return params;
+}
+
+/** One page of users, newest first. */
+export async function getUsers(query: UserQuery): Promise<Page<AdminUser>> {
+  return (await send(`/api/admin/users?${toParams(query)}`, { method: 'GET' })).json();
+}
+
+export async function getUser(id: string): Promise<AdminUserDetails> {
+  return (await send(`/api/admin/users/${id}`, { method: 'GET' })).json();
+}
+
+/** A smaller plan switches off the later alert times; disabling signs the user out at once. */
+export async function updateUser(id: string, change: UserChange): Promise<AdminUserDetails> {
+  return (await send(`/api/admin/users/${id}`, { method: 'PUT', body: change })).json();
+}
+
+/** An activity entry with what the thing looked like before and after the change. */
+export interface ActivityChange extends ActivityEntry {
+  before: Record<string, unknown> | null;
+  after: Record<string, unknown> | null;
+}
+
+/** One page of the audit log, newest first. `entityType` is company, role or user; left out means all. */
+export async function getActivity(query: {
+  entityType?: string;
+  page: number;
+  pageSize: number;
+}): Promise<Page<ActivityChange>> {
+  return (await send(`/api/admin/activity?${toParams(query)}`, { method: 'GET' })).json();
 }

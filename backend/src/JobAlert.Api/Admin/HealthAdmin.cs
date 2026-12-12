@@ -17,9 +17,6 @@ public record EmailHealth(Dictionary<string, int> ByStatus, int SentLast24h, int
 /// <summary>One thing an admin should look at. Severity is "error", "warning" or "info".</summary>
 public record AttentionItem(string Kind, string Severity, string Message, string? EntityType, string? EntityId);
 
-public record ActivityEntry(
-    long Id, DateTimeOffset At, Guid? ActorUserId, string? Actor, string Action, string EntityType, string EntityId);
-
 public record HealthDto(
     DateTimeOffset GeneratedAt, int Days, bool WorkersEnabled, bool EmailConfigured,
     UserCounts Users, Dictionary<string, int> UsersByPlan, CompanyCounts Companies,
@@ -31,7 +28,7 @@ public record HealthDto(
 /// What an admin needs to see at a glance: counts, the last fetch runs, the two work queues, and a list of what
 /// needs attention. A fixed number of queries, whatever the amount of data.
 /// </summary>
-public sealed class HealthAdmin(AppDbContext db, IConfiguration configuration)
+public sealed class HealthAdmin(AppDbContext db, ActivityAdmin activityLog, IConfiguration configuration)
 {
     private const int RecentRunCount = 10;
     private const int FailingListLimit = 20;
@@ -90,7 +87,7 @@ public sealed class HealthAdmin(AppDbContext db, IConfiguration configuration)
         var stuckEmails = await db.EmailDeliveries.CountAsync(e => e.Status == "sending" && e.LockedAt < stuckBefore, ct);
         var oldestReady = await db.EmailDeliveries.Where(e => e.Status == "ready").MinAsync(e => (DateTimeOffset?)e.QueuedAt, ct);
 
-        var activity = await RecentActivityAsync(5, ct);
+        var activity = await activityLog.LatestAsync(5, ct);
 
         var attention = new List<AttentionItem>();
         if (!workersEnabled)
@@ -123,14 +120,4 @@ public sealed class HealthAdmin(AppDbContext db, IConfiguration configuration)
             new EmailHealth(emailsByStatus, sentLast24h, dailyLimit, oldestReady is null ? null : (int)(now - oldestReady.Value).TotalMinutes),
             attention, activity);
     }
-
-    /// <summary>The newest audit entries with the name of the admin who made each.</summary>
-    private Task<List<ActivityEntry>> RecentActivityAsync(int count, CancellationToken ct) =>
-        (from a in db.AuditLogs.AsNoTracking()
-         join u in db.Users on a.ActorUserId equals u.Id into actors
-         from actor in actors.DefaultIfEmpty()
-         orderby a.Id descending
-         select new ActivityEntry(a.Id, a.CreatedAt, a.ActorUserId, actor == null ? null : actor.FullName ?? actor.Email,
-             a.Action, a.EntityType, a.EntityId))
-        .Take(count).ToListAsync(ct);
 }

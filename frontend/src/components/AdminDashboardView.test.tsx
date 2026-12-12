@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { navigate } from '../lib/navigation'
-import { apiCompany, apiHealth, apiRun, fakeAdminApi } from '../test/apiAdmin'
+import { apiActivity, apiCompany, apiHealth, apiRun, fakeAdminApi } from '../test/apiAdmin'
 import AdminDashboardView from './AdminDashboardView'
 
 let api: ReturnType<typeof fakeAdminApi>
@@ -48,7 +48,7 @@ describe('AdminDashboardView', () => {
       expect(screen.getByRole('region', { name: 'Last fetch run' })).toHaveTextContent('Morning · Partial')
       expect(screen.getByText('1 issue')).toBeInTheDocument()
       expect(screen.getByText(/Nexus failed 6 fetches in a row/)).toBeInTheDocument()
-      expect(screen.getByText('Added a company (company 1)')).toBeInTheDocument()
+      expect(screen.getByText('Added company Acme Cloud')).toBeInTheDocument()
       expect(api.state.calls).toEqual(['GET /api/admin/health?days=1'])
     })
 
@@ -300,10 +300,112 @@ describe('AdminDashboardView', () => {
     await waitFor(() => expect(screen.getByRole('region', { name: 'Free' })).toHaveTextContent('Users7'))
   })
 
-  it('opens the sample tabs in development, labelled as such', async () => {
-    renderAdmin('/admin/users')
-    expect(await screen.findByText(/Sample data · changes are not saved/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Users' })).toHaveAttribute('aria-current', 'page')
+  describe('users', () => {
+    it('lists users with their status, and filters on the server', async () => {
+      renderAdmin('/admin/users')
+      await screen.findByRole('button', { name: 'Priya Sharma' })
+      expect(rows().map((row) => within(row).getByText(/@example.com/).textContent)).toEqual([
+        'priya@example.com',
+        'meera@example.com',
+        'rohan@example.com',
+      ])
+      expect(rows()[2]).toHaveTextContent('Active · Admin · 2 failed')
+      click('Onboarding')
+      await waitFor(() => expect(rows()).toHaveLength(1))
+      expect(api.state.calls.at(-1)).toContain('status=onboarding')
+      click('Admins')
+      await waitFor(() => expect(api.state.calls.at(-1)).toContain('admin=true'))
+      click('Free')
+      await waitFor(() => expect(api.state.calls.at(-1)).toContain('plan=free'))
+    })
+
+    it('opens the users with a failed email from Health', async () => {
+      renderAdmin('/admin', {
+        health: apiHealth({
+          attention: [{ kind: 'emails-failed', severity: 'warning', message: '2 email(s) failed in the last 1 days.', entityType: null, entityId: null }],
+        }),
+      })
+      fireEvent.click(await screen.findByRole('button', { name: 'Open users with a failed email' }))
+      await waitFor(() => expect(rows()).toHaveLength(1))
+      expect(rows()[0]).toHaveTextContent('rohan@example.com')
+      expect(screen.getByRole('button', { name: 'Failed email' })).toHaveAttribute('aria-pressed', 'true')
+    })
+
+    it('shows the details, without a phone number', async () => {
+      renderAdmin('/admin/users')
+      fireEvent.click(await screen.findByRole('button', { name: 'Priya Sharma' }))
+      const panel = await screen.findByRole('complementary', { name: 'Priya Sharma' })
+      await waitFor(() => expect(panel).toHaveTextContent('Backend Engineer, Full Stack Engineer'))
+      expect(panel).toHaveTextContent('Signs in with Google')
+      expect(panel).toHaveTextContent('7:30 AM, 6:30 PM')
+      expect(panel).toHaveTextContent('Mailbox unavailable')
+      expect(panel).not.toHaveTextContent(/phone/i)
+    })
+
+    it('changes the plan and admin access, and disables only after asking', async () => {
+      const { onNotify } = renderAdmin('/admin/users')
+      fireEvent.click(await screen.findByRole('button', { name: 'Priya Sharma' }))
+      const panel = await screen.findByRole('complementary', { name: 'Priya Sharma' })
+      await within(panel).findByText('Preferences')
+
+      fireEvent.change(within(panel).getByLabelText(/^Plan/), { target: { value: 'free' } })
+      await waitFor(() => expect(onNotify).toHaveBeenCalledWith('Priya Sharma is on Free now.'))
+      expect(panel).toHaveTextContent('6:30 PM (off)')
+      expect(rows()[0]).toHaveTextContent('Free')
+
+      fireEvent.click(within(panel).getByRole('button', { name: 'Make admin' }))
+      await waitFor(() => expect(onNotify).toHaveBeenCalledWith('Priya Sharma is an admin now.'))
+
+      fireEvent.click(within(panel).getByRole('button', { name: 'Disable user' }))
+      expect(panel).toHaveTextContent('will be signed out at once')
+      expect(api.state.calls.filter((call) => call.startsWith('PUT'))).toHaveLength(2)
+      fireEvent.click(within(panel).getByRole('button', { name: 'Disable for sure' }))
+      await waitFor(() => expect(rows()[0]).toHaveTextContent('Disabled'))
+      expect(within(panel).getByRole('button', { name: 'Enable user' })).toBeInTheDocument()
+    })
+
+    it('shows why the API refused a change', async () => {
+      renderAdmin('/admin/users')
+      fireEvent.click(await screen.findByRole('button', { name: 'Rohan Verma' }))
+      const panel = await screen.findByRole('complementary', { name: 'Rohan Verma' })
+      fireEvent.click(await within(panel).findByRole('button', { name: 'Remove admin' }))
+      expect(await within(panel).findByRole('alert')).toHaveTextContent('Admin__Emails')
+    })
+  })
+
+  describe('activity log', () => {
+    it('names what changed, and shows the fields that changed', async () => {
+      renderAdmin('/admin/activity')
+      expect(await screen.findByText('Changed the plan of Priya Sharma to pro')).toBeInTheDocument()
+      expect(screen.getByText('Edited role QA Engineer')).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: /Edited company Acme Cloud/ }))
+      const table = screen.getByRole('table')
+      expect(table).toHaveTextContent('nameAcmeAcme Cloud')
+      expect(table).not.toHaveTextContent('atsSlug') // unchanged
+
+      fireEvent.click(screen.getByRole('button', { name: /Edited role QA Engineer/ }))
+      expect(screen.getByRole('table')).toHaveTextContent('titleKeywordsqaqa, tester')
+    })
+
+    it('filters by kind and pages through the log', async () => {
+      const activity = Array.from({ length: 25 }, (_, i) =>
+        apiActivity({ id: 25 - i, entityName: `Company ${25 - i}` })
+      )
+      renderAdmin('/admin/activity', { activity })
+      expect(await screen.findByText('Showing 1–20 of 25 changes')).toBeInTheDocument()
+      click('Next page')
+      expect(await screen.findByText('Edited company Company 1')).toBeInTheDocument()
+      const filters = screen.getByRole('group', { name: 'Filter activity' })
+      fireEvent.click(within(filters).getByRole('button', { name: 'Users' }))
+      expect(await screen.findByText('No changes yet.')).toBeInTheDocument()
+      expect(api.state.calls.at(-1)).toBe('GET /api/admin/activity?entityType=user&page=1&pageSize=20')
+    })
+  })
+
+  it('opens Insights on sample data in development, labelled as such', async () => {
+    renderAdmin('/admin/insights')
+    expect(await screen.findByText(/Sample data · local development only/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Insights' })).toHaveAttribute('aria-current', 'page')
     act(() => navigate('/admin'))
     await screen.findByRole('region', { name: 'Total users' })
     expect(screen.queryByText(/Sample data/)).not.toBeInTheDocument()
