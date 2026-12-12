@@ -2,7 +2,7 @@
 
 How data moves through the system, from a user signing in to an email arriving. Diagrams are Mermaid (rendered by GitHub and the VS Code Markdown preview). Behaviour details and SQL are in [workers.md](workers.md); tables are in [schema.md](schema.md).
 
-Legend: **planned** means designed but not coded yet. The schema, migrations, `/health`, recovery statements A to C and F, job fetching (W1), email sending (W3), sign-in, onboarding and the dashboard exist today.
+Legend: **planned** means designed but not coded yet. The schema, migrations, `/health`, recovery statements A to F, job fetching (W1), email sending (W3), sign-in, onboarding and the dashboard exist today.
 
 ## 1. System overview
 
@@ -45,7 +45,7 @@ sequenceDiagram
     W0->>DB: B stuck schedule rows (attempts used) to failed
     W0->>DB: C stale pending rows to idle
     W0->>DB: F orphan fetch runs to failed
-    W0->>DB: D, E stuck and stale emails (planned)
+    W0->>DB: D, E stuck and stale emails
     W0->>DB: COMMIT
     W0-->>Host: log one summary line
     Host->>W: start workers in registration order
@@ -220,7 +220,7 @@ stateDiagram-v2
 | W3 after provider accepted, before marking `sent` | delivery `sending`, email already delivered | Retry may send a duplicate. Accepted; the idempotency key reduces it |
 | Two app instances start together | none | Recovery statements are idempotent; W1 uses the advisory lock; W2 checks the status again when it claims; W3 uses `SKIP LOCKED` |
 
-Recovery A to C and F are implemented. D and E are planned.
+Recovery A to F are implemented.
 
 ## 9. Plan limits
 
@@ -358,7 +358,7 @@ sequenceDiagram
 | Flow | Code location | State |
 |------|---------------|-------|
 | Startup, recovery A to C | `JobAlert.Workers/Recovery/StartupRecoveryService.cs` | done |
-| Recovery D and E | same file, documented in its comments | planned |
+| Recovery D and E | same file | done |
 | Recovery F (orphan fetch runs) | same file | done |
 | Fetch (W1) | `JobAlert.Workers/Fetch/FetchWorker.cs` (timer), `FetchProcessor.cs` (the run), `SlotScheduler.cs` (due check) | done; checked once against the real Greenhouse API |
 | Prepare (W2) | `JobAlert.Workers/Prepare/PrepareWorker.cs` and `PrepareProcessor.cs` | done |

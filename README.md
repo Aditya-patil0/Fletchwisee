@@ -2,7 +2,7 @@
 
 Users sign in with Google or a password, save their job preferences, and receive emails of fresh job openings at the times they choose. Jobs come from the public Greenhouse Job Board API for a company list that admins maintain from a UI.
 
-Work in progress. In place: the database schema (18 tables, 7 migrations), startup recovery statements A to C and F, job fetching (W1), email sending (W3), sign-in with Google or a password, all six onboarding steps (Free plan only), and the user dashboard, which loads with a single API call. The admin dashboard exists on sample data, in local development only. Not implemented yet: the prepare worker (W2), the admin API, and billing. See [docs/frontend.md](docs/frontend.md) for what is built and what is mocked. The full design is in the High-Level Design document (`Job-Alert-App-HLD.pdf`, draft v1).
+Work in progress. In place: the database schema (18 tables, 7 migrations), startup recovery statements A to F, job fetching (W1), email sending (W3), sign-in with Google or a password, all six onboarding steps (Free plan only), and the user dashboard, which loads with a single API call. The admin dashboard exists on sample data, in local development only. Not implemented yet: the prepare worker (W2), the admin API, and billing. See [docs/frontend.md](docs/frontend.md) for what is built and what is mocked. The full design is in the High-Level Design document (`Job-Alert-App-HLD.pdf`, draft v1).
 
 ## Tech stack
 
@@ -77,7 +77,7 @@ W0 startup recovery runs once, first: migrations, then repairs stuck rows in bot
 
 | # | Worker | Runs | Job | Status |
 |---|--------|------|-----|--------|
-| W0 | `StartupRecoveryService` | once at start | migrate, repair stuck rows | migrations, A to C and F done, D and E planned |
+| W0 | `StartupRecoveryService` | once at start | migrate, repair stuck rows | migrations and statements A to F done |
 | W1 | `FetchWorker` | checks every minute, fetches at 3 slot times | jobs in, role matches stored, slots planned | done |
 | W2 | `PrepareWorker` | every 1 minute | match jobs to each due user, create the email record | stub |
 | W3 | `SendWorker` | every 150 seconds | send via Brevo SMTP, retry, record the result | done, smoke test pending |
@@ -95,7 +95,7 @@ When `Workers__Enabled=true`, the backend runs a recovery step at startup, befor
 2. `processing` rows locked longer than `StuckAfterMinutes` with `MaxAttempts` or more attempts become `failed`.
 3. `pending` rows overdue by more than `StaleAfterHours` become `idle` (skipped, not sent late).
 
-Planned next (not implemented yet): D) stuck `sending` emails go back to `ready` or become `failed`, E) stale `ready` emails become `failed`, F) orphan `running` fetch runs become `failed`. For D and E the jobs are released by deleting that delivery's `user_job_deliveries` rows.
+Also done: D) stuck `sending` emails go back to `ready` or become `failed`, E) stale `ready` emails become `failed`, F) orphan `running` fetch runs become `failed`. For D and E the jobs are released by deleting that delivery's `user_job_deliveries` rows.
 
 It logs one line, for example `Startup recovery done: 0 reset, 0 failed, 0 skipped`. If the database is unreachable the backend fails to start. Thresholds are in the `Recovery` section of `backend/src/JobAlert.Api/appsettings.json` (defaults 15 minutes, 3 hours, 3 attempts). With workers disabled (for example API-only), neither migrations nor recovery run.
 
