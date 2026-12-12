@@ -15,9 +15,9 @@ import { getAdminStyles, type Theme } from '../lib/theme';
 import { AdminBillingTab } from './AdminBillingTab';
 import { AdminCatalogTab } from './AdminCatalogTab';
 import type { CompanyFilter } from './AdminCompanies';
+import { AdminActivityTab } from './AdminActivityTab';
 import { AdminHealthTab } from './AdminHealthTab';
-import type { SampleTab } from './AdminSampleTabs';
-import type { UserFilter } from './AdminUsersTab';
+import { AdminUsersTab, type UserFilter } from './AdminUsersTab';
 import { LeftPanelRings, RightCanvasRings } from './BackgroundRings';
 import { FletchwiseLogoIcon } from './Icons';
 
@@ -28,31 +28,28 @@ interface AdminDashboardViewProps {
   onNotify: (message: string) => void;
 }
 
-// The tabs that have no API yet, on sample data. Vite replaces `import.meta.env.DEV` with false in a
-// production build, which leaves them out, with the made-up people in them.
-const AdminSampleTabs = import.meta.env.DEV ? lazy(() => import('./AdminSampleTabs')) : null;
+// Insights has no API yet and shows sample data. Vite replaces `import.meta.env.DEV` with false in a
+// production build, which leaves it out.
+const AdminSampleInsights = import.meta.env.DEV ? lazy(() => import('./AdminSampleTabs')) : null;
 
 // The open tab, with the filter it starts on.
 type OpenTab =
-  | { tab: 'health' | 'billing' }
+  | { tab: 'health' | 'billing' | 'activity' | 'insights' }
   | { tab: 'catalog'; filter: CompanyFilter }
-  | { tab: SampleTab; filter: UserFilter };
+  | { tab: 'users'; filter: UserFilter };
 
 const HEALTH: OpenTab = { tab: 'health' };
 
-const SAMPLE_PAGES: Record<string, OpenTab> = {
-  '/admin/users': { tab: 'users', filter: 'All' },
-  '/admin/insights': { tab: 'insights', filter: 'All' },
-  '/admin/activity': { tab: 'activity', filter: 'All' },
-};
-
-// Every address of the admin dashboard. '?filter=failing' opens the catalog on the failing companies.
+// Every address of the admin dashboard. The ones with '?filter=' open a list on a filter already chosen.
 const PAGES: Record<string, OpenTab> = {
   '/admin': HEALTH,
   '/admin/catalog': { tab: 'catalog', filter: 'All' },
   '/admin/catalog?filter=failing': { tab: 'catalog', filter: 'Failing' },
+  '/admin/users': { tab: 'users', filter: 'All' },
+  '/admin/users?filter=failed-email': { tab: 'users', filter: 'Failed email' },
   '/admin/billing': { tab: 'billing' },
-  ...(AdminSampleTabs ? SAMPLE_PAGES : {}),
+  '/admin/activity': { tab: 'activity' },
+  ...(AdminSampleInsights ? { '/admin/insights': { tab: 'insights' } as OpenTab } : {}),
 };
 
 const NAV: { label: string; icon: typeof Activity; path: string }[] = [
@@ -66,8 +63,8 @@ const NAV: { label: string; icon: typeof Activity; path: string }[] = [
 
 /**
  * The admin dashboard. App.tsx opens it only for a user with the admin role, and every admin call of the
- * API checks that role again. Health, catalog and billing use the API; the other tabs are sample data
- * in local development, and do not exist in a production build.
+ * API checks that role again. Every tab uses the API except Insights, which is sample data in local
+ * development and does not exist in a production build.
  */
 export default function AdminDashboardView({
   theme,
@@ -150,7 +147,8 @@ export default function AdminDashboardView({
             <AdminHealthTab
               theme={theme}
               onOpenFailingCompanies={() => navigate('/admin/catalog?filter=failing')}
-              onOpenActivity={AdminSampleTabs ? () => navigate('/admin/activity') : undefined}
+              onOpenFailedEmails={() => navigate('/admin/users?filter=failed-email')}
+              onOpenActivity={() => navigate('/admin/activity')}
             />
           )}
           {open.tab === 'catalog' && (
@@ -163,17 +161,20 @@ export default function AdminDashboardView({
             />
           )}
           {open.tab === 'billing' && <AdminBillingTab theme={theme} />}
-          {AdminSampleTabs &&
-            (open.tab === 'users' || open.tab === 'insights' || open.tab === 'activity') && (
-              <Suspense fallback={null}>
-                <AdminSampleTabs
-                  theme={theme}
-                  tab={open.tab}
-                  userFilter={open.filter}
-                  onNotify={onNotify}
-                />
-              </Suspense>
-            )}
+          {open.tab === 'users' && (
+            <AdminUsersTab
+              key={open.filter}
+              theme={theme}
+              initialFilter={open.filter}
+              onNotify={onNotify}
+            />
+          )}
+          {open.tab === 'activity' && <AdminActivityTab theme={theme} onNotify={onNotify} />}
+          {AdminSampleInsights && open.tab === 'insights' && (
+            <Suspense fallback={null}>
+              <AdminSampleInsights theme={theme} onNotify={onNotify} />
+            </Suspense>
+          )}
         </div>
       </main>
     </div>

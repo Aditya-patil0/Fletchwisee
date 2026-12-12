@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Info, Loader2, XCircle } from 'lucide-react';
-import { getHealth, type ActivityEntry, type FetchRun, type Health } from '../api/admin';
+import { getHealth, type FetchRun, type Health } from '../api/admin';
 import { errorMessage } from '../api/client';
+import { describeActivity } from '../lib/adminActivity';
 import { getAdminStyles, type Theme } from '../lib/theme';
 import { formatTimeAgo } from '../lib/timeAgo';
 import { Dialog } from './Dialog';
@@ -9,8 +10,8 @@ import { Dialog } from './Dialog';
 interface AdminHealthTabProps {
   theme: Theme;
   onOpenFailingCompanies: () => void;
-  /** Opens the whole activity log. Left out while that tab does not exist. */
-  onOpenActivity?: () => void;
+  onOpenFailedEmails: () => void;
+  onOpenActivity: () => void;
 }
 
 // Days covered by each period, as the API counts them.
@@ -38,20 +39,6 @@ const RUN_STATUS: Record<FetchRun['status'], string> = {
   partial: 'Partial',
   failed: 'Failed',
   running: 'Running',
-};
-
-// What each audited action means, for the activity list. See AdminAudit in the API.
-const ACTIONS: Record<string, string> = {
-  'company.create': 'Added a company',
-  'company.update': 'Edited a company',
-  'company.activate': 'Activated a company',
-  'company.deactivate': 'Deactivated a company',
-  'company.reset-failures': 'Reset the failures of a company',
-  'company.delete': 'Deleted a company',
-  'role.create': 'Added a role',
-  'role.update': 'Edited a role',
-  'role.backfill': 'Matched recent jobs to a role again',
-  'role.delete': 'Deleted a role',
 };
 
 function getTimeGreeting(): string {
@@ -87,15 +74,11 @@ function formatTime(date: string): string {
   });
 }
 
-function describeActivity(entry: ActivityEntry): string {
-  const action = ACTIONS[entry.action] ?? entry.action;
-  return `${action} (${entry.entityType} ${entry.entityId})`;
-}
-
 /** How the app is doing: users, emails, fetch runs and what needs an admin. */
 export function AdminHealthTab({
   theme,
   onOpenFailingCompanies,
+  onOpenFailedEmails,
   onOpenActivity,
 }: AdminHealthTabProps) {
   const { panel, mutedText, button, divide } = getAdminStyles(theme);
@@ -320,6 +303,16 @@ export function AdminHealthTab({
                       Open
                     </button>
                   )}
+                  {item.kind === 'emails-failed' && (
+                    <button
+                      type="button"
+                      aria-label="Open users with a failed email"
+                      onClick={onOpenFailedEmails}
+                      className={smallButton}
+                    >
+                      Open
+                    </button>
+                  )}
                   {run && (
                     <button
                       type="button"
@@ -381,16 +374,14 @@ export function AdminHealthTab({
           <h2 id="activity-heading" className="text-[15.5px] font-bold">
             Recent activity
           </h2>
-          {onOpenActivity && (
-            <button
-              type="button"
-              aria-label="View all activity"
-              onClick={onOpenActivity}
-              className={smallButton}
-            >
-              View all
-            </button>
-          )}
+          <button
+            type="button"
+            aria-label="View all activity"
+            onClick={onOpenActivity}
+            className={smallButton}
+          >
+            View all
+          </button>
         </div>
         <p className={`mt-0.5 text-[12px] ${mutedText}`}>Changes made by admins</p>
         {health.recentActivity.length === 0 && (

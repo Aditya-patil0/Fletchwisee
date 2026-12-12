@@ -370,4 +370,5 @@ sequenceDiagram
 | Password sign-up, sign-in and change | `JobAlert.Api/Auth/Password*.cs`, `Controllers/PasswordController.cs`; `frontend/src/components/SetPasswordCard.tsx`, `NewPasswordForm.tsx` | done; a test with real Brevo settings is pending |
 | Onboarding, dashboard, saved jobs, account deletion | `JobAlert.Api/Profile/`, `Controllers/DashboardController.cs`; `frontend/src/api/dashboard.ts`, `src/App.tsx` | done |
 | Admin companies, roles, health | `JobAlert.Api/Admin/CompanyAdmin.cs`, `RoleAdmin.cs`, `HealthAdmin.cs`, `Controllers/Admin*Controller.cs`; `frontend/src/api/admin.ts`, `components/Admin*.tsx` | done |
-| Admin users, insights, activity, webhooks | `JobAlert.Api` | planned |
+| Admin users, activity log | `JobAlert.Api/Admin/UserAdmin.cs`, `ActivityAdmin.cs`; `frontend/src/components/AdminUsersTab.tsx`, `AdminActivityTab.tsx` | done |
+| Admin insights, webhooks | `JobAlert.Api` | planned |

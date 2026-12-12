@@ -68,11 +68,11 @@ describe('App: admin dashboard', () => {
 
   it('in a production build, has only the tabs that use the API', async () => {
     vi.stubEnv('DEV', false)
-    await renderAppAt('/admin/users', ADMIN)
+    await renderAppAt('/admin/insights', ADMIN)
     const nav = await screen.findByRole('navigation', { name: 'Admin' }, { timeout: 15000 })
     expect(screen.getByRole('button', { name: 'Health' })).toHaveAttribute('aria-current', 'page')
-    expect(nav).toHaveTextContent('HealthCatalogPlans & billing')
-    expect(nav).not.toHaveTextContent('Users')
+    expect(nav).toHaveTextContent('HealthCatalogUsersPlans & billingActivity log')
+    expect(nav).not.toHaveTextContent('Insights')
     expect(screen.queryByRole('button', { name: /sample user/ })).not.toBeInTheDocument()
   }, 20000)
 })
