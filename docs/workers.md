@@ -116,7 +116,8 @@ WHERE u.id = ns.user_id
 - **Greenhouse.** `GET {BaseUrl}/{slug}/jobs?content=true`, one call per company (a big board is several MB). `posted_at` is `first_published`, else `updated_at`. The description is decoded and stripped to plain text, cut to `DescriptionMaxChars`. `work_mode` is guessed from the location and title (hybrid, remote, onsite, or unknown with no location). Jobs without an id, title or http(s) link are skipped. 429, 5xx, timeouts and connection errors are retried `Retries` times with backoff (and `Retry-After`); 404 and other 4xx are not. NUL characters (which Postgres cannot store) are removed from text fields, and the HTML-to-text regexes have a 1 s timeout so odd markup cannot hang a run.
 - **Admin alert.** There is no alert channel yet. At `FailureFlagThreshold` failures in a row a warning is logged, and an all-failed run logs an error; the admin screens read `consecutive_failures` and the failed run.
 - **Configuration binding.** `FetchOptions.SlotTimes` has no default items on purpose, because .NET configuration binding adds config items to an existing array and would double the list.
-- **Not covered.** Rebuilding `job_roles` after an admin edits role keywords is not built; only jobs new in a run are matched.
+- **Role keyword edits.** The matching SQL is `JobAlert.Infrastructure/Jobs/JobRoleMatcher`: `MatchJobsAsync` for the jobs of a run, `RebuildRoleAsync` for one role and the jobs first seen since a date. The admin roles API calls the second one when an admin changes a role's keywords or active switch, so the matches of the last 48 hours follow the edit at once (see [backend-architecture.md](backend-architecture.md#endpoints)).
+- **Companies.** Admins now add companies through `POST /api/admin/companies`; the next fetch run picks up an active one. No SQL needed.
 
 ### How W1 runs, in short
 
@@ -302,6 +303,6 @@ Do not use the EF in-memory provider: it ignores `SKIP LOCKED`, partial indexes 
 |------|------------|
 | Duplicate email after a crash between send and mark-sent | Provider idempotency key, the unique delivery key, and accepting a rare duplicate over a lost email |
 | Jobs marked delivered but never sent | Release `user_job_deliveries` rows when an email fails or is dropped |
-| Role keyword edits leave `job_roles` stale | Backfill matches for jobs from the last 48 h when an admin saves a role |
+| Role keyword edits leave `job_roles` stale | Done: the admin roles API rebuilds the matches of the last 48 h when a role is saved |
 | Email deliverability (spam folder) | SPF, DKIM, DMARC, leave the SES sandbox, and test early |
 | Slow startup because of migrations | Fine for v1. Later, run migrations as a separate deploy step |

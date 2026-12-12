@@ -1,6 +1,7 @@
 using System.Threading.Channels;
 using JobAlert.Core.Entities;
 using JobAlert.Core.Jobs;
+using JobAlert.Infrastructure.Jobs;
 using JobAlert.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -196,17 +197,7 @@ public sealed class FetchProcessor
         // long ago is stored with its old first_seen_at (see UpsertAsync) and still needs its matches.
         var created = newJobIds.Count;
         var matchIds = newJobIds.ToArray();
-        await _db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO job_roles (job_id, role_id)
-            SELECT j.id, r.id
-            FROM jobs j
-            CROSS JOIN roles r
-            CROSS JOIN LATERAL unnest(r.title_keywords) kw
-            WHERE j.id = ANY({matchIds})
-              AND r.is_active
-              AND j.title_tsv @@ phraseto_tsquery('english', kw)
-            ON CONFLICT DO NOTHING
-            """, ct);
+        await JobRoleMatcher.MatchJobsAsync(_db, matchIds, ct);
 
         // Step 8: close the run.
         var status = companies.Count > 0 && failed == companies.Count ? "failed" : failed > 0 ? "partial" : "success";
