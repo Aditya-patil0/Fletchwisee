@@ -1,6 +1,6 @@
 # Fletchwise (job alert app)
 
-Users sign in with Google or a password, save job preferences, and get emails of fresh job openings at the times they choose. Jobs come from the public Greenhouse Job Board API for a company list that admins maintain.
+Users sign in with Google, save job preferences, and get emails of fresh job openings at the times they choose. Jobs come from the public Greenhouse Job Board API for a company list that admins maintain.
 
 Stack: React + TypeScript (Vite, nginx) frontend; ASP.NET Core (.NET 8) modular monolith backend; PostgreSQL 16 via EF Core + Npgsql; docker-compose with `frontend`, `backend`, `db`.
 
@@ -43,10 +43,10 @@ docs/                               design docs
 
 ## Current status
 
-- Done: schema (18 tables, 7 migrations: InitCore, JobsAndCompanies, Notifications, BillingAndAudit, WorkerOutbox, PasswordSignIn, ProfileAndDashboard); recovery migrations plus statements A to C; `/health`.
+- Done: schema (18 tables, 8 migrations: InitCore, JobsAndCompanies, Notifications, BillingAndAudit, WorkerOutbox, PasswordSignIn, ProfileAndDashboard, RemovePasswordSignIn); recovery migrations plus statements A to C; `/health`.
 - Done: `SendWorker` and `SendProcessor` (W3), `IEmailSender` with the Brevo SMTP sender (MailKit), the three HTML email templates and renderer, `GET /api/admin/settings` (read-only, admins only, secrets masked).
 - Done: Google sign-in in the API (`JobAlert.Api/Auth/`): `POST /api/auth/google`, `POST /api/auth/logout`, `GET /api/me`. Session is a JWT in an httpOnly cookie. Every new endpoint needs a session unless marked `[AllowAnonymous]`; admin ones add `[Authorize(Roles = "admin")]`.
-- Done: password sign-in, API and screens (`PasswordService`, `PasswordController`, `SetPasswordCard`). Accounts are created only through the emailed link, never with an unverified email. The password rules are in `PasswordRules.cs` and `lib/password.ts`; change both together.
+- Google is the only sign-in. Password sign-in was built and then removed on purpose (`RemovePasswordSignIn`); do not add it back without asking. Accounts made with a password have no `google_sub` and get one at their first Google sign-in, by email.
 - Done: `FetchWorker` and `FetchProcessor` (W1), `IJobSource` with the Greenhouse client, and recovery statement F.
 - Done: `PrepareWorker` and `PrepareProcessor` (W2). EF Core LINQ only, no raw SQL, not even for the claim. It loads the data of a whole batch at once and matches in memory; do not query per user.
 - Done: recovery D and E (stuck `sending` emails, stale `ready` emails), in `StartupRecoveryService`.
@@ -57,7 +57,7 @@ docs/                               design docs
 - Switched off: the resume features, with `VITE_RESUME_ENABLED` (`src/lib/features.ts`). Put new on/off settings there too.
 - Done: admin companies, roles and health APIs (`JobAlert.Api/Admin/`, `Admin*Controller`): companies list, add, edit, delete, reset failures, check slug; roles with keyword editing that rebuilds the matches of the last 48 h; a health report with an attention list. Every change is audited in `audit_log`. `JobRoleMatcher` (`Infrastructure/Jobs`) holds the role-match SQL.
 - Done: admin users and activity APIs (`UserAdmin`, `ActivityAdmin`). An admin cannot lock themselves out; the phone number never leaves the API.
-- Not started: admin insights API, rate limits outside sign-in, admin and webhook endpoints, billing.
+- Not started: admin insights API, rate limits (`GetClientAddress()` gives the real address behind nginx), admin and webhook endpoints, billing.
 
 ## Commands
 

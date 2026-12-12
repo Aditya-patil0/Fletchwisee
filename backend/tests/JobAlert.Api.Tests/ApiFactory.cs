@@ -6,7 +6,6 @@ using JobAlert.Core.Entities;
 using JobAlert.Core.Jobs;
 using JobAlert.Infrastructure.Persistence;
 using JobAlert.Workers.Tests;
-using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -17,10 +16,6 @@ namespace JobAlert.Api.Tests;
 /// <summary>The API on a real database, with Google replaced. The token text is the key in <see cref="Accounts"/>.</summary>
 public class ApiFactory(string connectionString, string environment = "Development") : WebApplicationFactory<Program>
 {
-    /// <summary>A test request can name the address it comes from. Without it, the request comes from nginx.</summary>
-    public const string PeerHeader = "X-Test-Peer";
-    private const string NginxAddress = "172.18.0.4";
-
     public const string JwtKey = "a-test-signing-key-of-more-than-32-characters";
 
     public Dictionary<string, GoogleIdentity> Accounts { get; } = new()
@@ -45,28 +40,10 @@ public class ApiFactory(string connectionString, string environment = "Developme
         builder.UseSetting("Email:Smtp:Password", "smtp-secret");
         builder.UseSetting("Email:FromAddress", "alerts@example.com");
         builder.UseSetting("Email:MessageIdDomain", "example.com");
-        builder.UseSetting("Proxy:TrustedNetworks", "172.16.0.0/12, 192.168.0.0/16");
-        builder.UseSetting("App:PublicUrl", "https://fletchwise.example/");
         builder.ConfigureTestServices(services => services
             .AddSingleton<IGoogleTokenVerifier>(new FakeGoogle(Accounts))
             .AddSingleton<IEmailSender>(Emails)
-            .AddSingleton<IJobSource>(new FakeBoards(Boards))
-            .AddSingleton<IStartupFilter, PeerAddress>());
-    }
-
-    /// <summary>The test server has no network, so this sets the address a request comes from.</summary>
-    private sealed class PeerAddress : IStartupFilter
-    {
-        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
-        {
-            app.Use((context, following) =>
-            {
-                context.Connection.RemoteIpAddress =
-                    IPAddress.Parse(context.Request.Headers[PeerHeader].FirstOrDefault() ?? NginxAddress);
-                return following(context);
-            });
-            next(app);
-        };
+            .AddSingleton<IJobSource>(new FakeBoards(Boards)));
     }
 
     public AppDbContext NewContext() => PostgresFixture.NewContext(connectionString);

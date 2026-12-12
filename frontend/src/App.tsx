@@ -42,7 +42,6 @@ import {
   type ResumeFileData,
   type SkillsCompaniesData,
 } from './components/SkillsCompaniesStep';
-import { FirstPasswordCard, SetPasswordCard } from './components/SetPasswordCard';
 import { SignInCard } from './components/SignInCard';
 import { Toast } from './components/Toast';
 import { SAMPLE_JOBS, type DashboardJob } from './data/dashboardJobs';
@@ -52,7 +51,6 @@ import {
   isAdminPath,
   LAST_STEP,
   navigate,
-  SET_PASSWORD_PATH,
   stepFromPath,
   stepPath,
   usePath,
@@ -64,7 +62,6 @@ import {
   saveSampleAnswers,
   type OnboardingRecord,
 } from './lib/onboarding';
-import { hasSkippedPassword, skipPassword } from './lib/password';
 import { loadTheme, saveTheme, type Theme } from './lib/theme';
 
 // Only admins open it, so it is loaded only when one does.
@@ -166,8 +163,6 @@ export default function App() {
   // The user as the API knows them. Null when signed out, and for the sample user.
   const [account, setAccount] = useState<CurrentUser | null>(null);
   const [lists, setLists] = useState<DashboardLists>(NO_LISTS);
-  // Just signed in with Google and still without a password, so offer to set one.
-  const [passwordOffer, setPasswordOffer] = useState<Dashboard | null>(null);
   const [theme, setTheme] = useState<Theme>(loadTheme);
   const [profile, setProfile] = useState<UserProfileData>(EMPTY_PROFILE);
   const [jobPreferences, setJobPreferences] = useState<JobPreferencesData>(DEFAULT_PREFERENCES);
@@ -195,9 +190,7 @@ export default function App() {
   const isAdmin = account?.role === 'admin';
   const showAdmin = isAdmin && isAdminPath(path);
   const isSignedIn = profile.email !== '';
-  // An emailed link opens for everyone, also while someone is signed in.
-  const showSetPassword = path === SET_PASSWORD_PATH;
-  const showAuth = !isSignedIn || showSetPassword;
+  const showAuth = !isSignedIn;
   const pagePath = !showAuth && !showAdmin ? allowedPath(path, maxCompletedStep) : path;
   const onboardingStep = showAuth ? -1 : stepFromPath(pagePath); // -1: not in onboarding
   const showDashboard = !showAuth && !showAdmin && onboardingStep === -1;
@@ -248,7 +241,6 @@ export default function App() {
   ) => {
     sessionRef.current += 1;
     storedMarksRef.current.clear();
-    setPasswordOffer(null);
     setLists(newLists);
     setProfile({
       ...EMPTY_PROFILE,
@@ -270,12 +262,6 @@ export default function App() {
   const openAccount = ({ user, saved, ...newLists }: Dashboard) => {
     setAccount(user);
     openUser(user, saved, newLists);
-  };
-
-  const handleSignInCard = (dashboard: Dashboard) => {
-    const { user } = dashboard;
-    if (!user.hasPassword && !hasSkippedPassword(user.id)) setPasswordOffer(dashboard);
-    else openAccount(dashboard);
   };
 
   const finishSessionCheck = useEffectEvent((dashboard: Dashboard | null) => {
@@ -489,7 +475,6 @@ export default function App() {
           theme={theme}
           onToggleTheme={handleThemeChange}
           account={account}
-          onAccountChange={setAccount}
           roles={lists.roles}
           jobs={lists.jobs}
           hasMoreJobs={lists.hasMoreJobs}
@@ -648,26 +633,9 @@ export default function App() {
                     aria-label="Loading"
                     className="h-7 w-7 animate-spin text-[#8B6BFF]"
                   />
-                ) : showSetPassword ? (
-                  <SetPasswordCard
-                    onSignedIn={(dashboard) => {
-                      openAccount(dashboard);
-                      navigate('/', { replace: true });
-                    }}
-                    onGiveUp={() => navigate('/', { replace: true })}
-                  />
-                ) : passwordOffer ? (
-                  <FirstPasswordCard
-                    user={passwordOffer.user}
-                    onDone={(user) => openAccount({ ...passwordOffer, user })}
-                    onSkip={() => {
-                      skipPassword(passwordOffer.user.id);
-                      openAccount(passwordOffer);
-                    }}
-                  />
                 ) : (
                   <SignInCard
-                    onSignedIn={handleSignInCard}
+                    onSignedIn={openAccount}
                     onUseSampleUser={() => openUser(SAMPLE_USER, loadSampleAnswers(), SAMPLE_LISTS)}
                   />
                 )}

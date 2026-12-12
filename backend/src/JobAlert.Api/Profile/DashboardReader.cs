@@ -31,8 +31,7 @@ public class DashboardReader(AppDbContext db, PhoneProtector phones)
             select new
             {
                 User = new CurrentUser(
-                    u.Id, u.Email, u.FullName, u.AvatarUrl, plan.Code, u.Role, u.OnboardingCompleted,
-                    u.Username, u.PasswordHash != null),
+                    u.Id, u.Email, u.FullName, u.AvatarUrl, plan.Code, u.Role, u.OnboardingCompleted),
                 u.PhoneEncrypted, u.PhoneCountry, u.PhoneOnWhatsApp, u.City, u.LinkedinUrl, u.Photo, u.AlertsEnabled,
                 Preferences = p,
                 Roles = (from ur in db.UserRoles

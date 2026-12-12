@@ -5,6 +5,8 @@ using System.Text.Json;
 using JobAlert.Api.Auth;
 using JobAlert.Workers.Tests;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 
@@ -115,6 +117,41 @@ public class AuthEndpointTests(PostgresFixture pg)
 
         Assert.Equal(expected, response.StatusCode);
         Assert.False(response.Headers.Contains("Set-Cookie"));
+    }
+
+    [Fact]
+    public async Task An_account_from_the_time_of_passwords_is_opened_with_google_by_its_email()
+    {
+        await using var api = await NewApiAsync();
+        await using (var db = api.NewContext())
+        {
+            db.Users.Add(new Core.Entities.User { Email = "asha@example.com", FullName = "Asha R", OnboardingCompleted = true });
+            await db.SaveChangesAsync();
+        }
+
+        var response = await SignInAsync(api.CreateClient(), "asha");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        await using var check = api.NewContext();
+        var user = await check.Users.SingleAsync();
+        Assert.Equal(("sub-asha", "Asha R", true), (user.GoogleSub, user.FullName, user.OnboardingCompleted));
+    }
+
+    [Fact]
+    public async Task Removing_password_sign_in_can_be_undone_and_redone()
+    {
+        await using var api = await NewApiAsync();
+        await SignInAsync(api.CreateClient(), "owner");
+        await using var db = api.NewContext();
+        db.Users.Add(new Core.Entities.User { Email = "old@example.com" }); // made when passwords existed
+        await db.SaveChangesAsync();
+        var migrator = db.GetService<IMigrator>();
+
+        await migrator.MigrateAsync("ProfileAndDashboard");
+        await migrator.MigrateAsync();
+
+        Assert.Equal(2, await db.Users.CountAsync());
+        Assert.Equal(HttpStatusCode.OK, (await SignInAsync(api.CreateClient(), "owner")).StatusCode);
     }
 
     [Fact]

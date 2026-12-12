@@ -19,10 +19,7 @@ if (builder.Configuration.GetValue<bool>("Workers:Enabled"))
 }
 
 var app = builder.Build();
-app.Services.GetRequiredService<DummyPassword>(); // takes a moment to make, so not during a request
-
-app.UseForwardedHeaders(); // first, so the rate limits see the client's address
-app.UseRateLimiter();
+app.UseForwardedHeaders(); // first, so everything after it sees the client's own address
 app.UseAuthentication();
 app.UseAuthorization();
 
