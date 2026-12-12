@@ -144,6 +144,40 @@ describe('App', () => {
     expect(calledUrls()).toEqual(['/api/dashboard'])
   })
 
+  it('loads new jobs on request, and again when the user comes back after a while', async () => {
+    answers['/api/dashboard'] = () => Response.json(FINISHED)
+    render(<App />)
+    await screen.findByRole('button', { name: 'Load new jobs' })
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Asha – 2 jobs matched')
+
+    const newer = { ...FINISHED, jobs: [apiJob({ id: 3, title: 'Platform Engineer' }), ...FINISHED.jobs] }
+    answers['/api/dashboard'] = () => Response.json(newer)
+    fireEvent.click(screen.getByRole('button', { name: 'Load new jobs' }))
+    expect(await screen.findByText('1 new job.')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Asha – 3 jobs matched')
+
+    // Back on the tab soon after: no call. After more than two minutes: one call.
+    const visible = () => document.dispatchEvent(new Event('visibilitychange'))
+    visible()
+    expect(calledUrls().filter((url) => url === '/api/dashboard')).toHaveLength(2)
+    const now = Date.now()
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 3 * 60_000)
+    answers['/api/dashboard'] = () => Response.json({ ...newer, jobs: [apiJob({ id: 4, title: 'SRE' }), ...newer.jobs] })
+    visible()
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Asha – 4 jobs matched'))
+    clock.mockRestore()
+  })
+
+  it('says so when new jobs cannot be loaded, and keeps the ones it has', async () => {
+    answers['/api/dashboard'] = () => Response.json(FINISHED)
+    render(<App />)
+    await screen.findByRole('button', { name: 'Load new jobs' })
+    delete answers['/api/dashboard']
+    fireEvent.click(screen.getByRole('button', { name: 'Load new jobs' }))
+    expect(await screen.findByText(/Could not load new jobs/)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Asha – 2 jobs matched')
+  })
+
   it('opens the page in the address after sign-in, and follows the Back button', async () => {
     window.history.replaceState(null, '', '/dashboard/jobs')
     answers['/api/auth/google'] = () => Response.json(FINISHED)

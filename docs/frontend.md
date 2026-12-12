@@ -141,6 +141,7 @@ frontend/
 | Switching tabs, searching, filtering, opening a job | 0 |
 | Completing an onboarding step, or saving a form in the profile tab | 1: `PUT /api/me/details` with only that part. The answer is the new dashboard |
 | Saving a job, marking it as applied, pausing alerts | 1 each, with an empty answer |
+| "Load new jobs" button, or coming back to the tab after more than 2 minutes | 1: `GET /api/dashboard` again. The jobs, recent alerts, alert switch, plan and billing are replaced, so a plan paid for meanwhile shows; open forms are left alone |
 | Admin pages | Their own calls, see [Admin dashboard](#admin-dashboard) |
 
 - **Where it lives.** `App.tsx` holds the data and makes the calls; the screens get it as props. `api/dashboard.ts` is the only place that knows the form of the API's answers.
@@ -259,6 +260,7 @@ Shows the chosen role, work mode, locations and plan, and the time of the first 
 | Plan | The three plans, with the current one marked. "Upgrade" opens our payment page for a plan that can be bought, the renewal date, and cancelling. Others are "Coming soon" |
 | Profile | A card for each saved answer, "Download my data" and "Delete account" |
 
+- **New jobs.** The fetch worker adds jobs three times a day. They show up when the user clicks the refresh button next to the search box (it says how many are new), or comes back to the browser tab after more than 2 minutes. There is no polling while the tab stays open. A refresh waits for saved and applied marks that are still being sent, and is dropped if a mark changes while it loads, so it never undoes a click.
 - **Jobs.** The newest 100 that match the preferences. If there are more, the count shows "100+". The API decides which jobs match; see [backend-architecture.md](backend-architecture.md#dashboard-and-profile).
 - **Saved and applied jobs** stay in their lists when they no longer match, for example after a change of role.
 - **Parts a job may not have.** Match score, salary, skills and experience are known for the sample jobs only, so cards and filters leave them out. A filter offers only values that at least one job has.
@@ -331,7 +333,7 @@ Run `npm test` in `frontend/`. CI runs lint, tests and the build on every pull r
 
 | File | Covers |
 |---|---|
-| `src/App.test.tsx` | Signing in with Google, sign-in errors, opening everything with one call, page addresses and the Back button, signing out, the sample user, the onboarding steps and what each one sends, a step that cannot be saved, dashboard changes with one call each, taking back a refused change, deleting the account, the theme, the Terms dialog, unsubscribing from an email link and a link that is not valid |
+| `src/App.test.tsx` | Signing in with Google, sign-in errors, opening everything with one call, page addresses and the Back button, signing out, the sample user, the onboarding steps and what each one sends, a step that cannot be saved, dashboard changes with one call each, loading new jobs on request and on coming back, a refresh that fails, taking back a refused change, deleting the account, the theme, the Terms dialog, unsubscribing from an email link and a link that is not valid |
 | `src/api/dashboard.test.ts` | Turning the API's answers into what the screens use and back, jobs with missing parts, links that are not web pages, a session that has ended |
 | `src/components/SignInCard.test.tsx` | The switched-off Google button and the message when no client id is set |
 | `src/auth/google.test.ts` | Client id checks, loading Google's script once, trying again after a failure |
