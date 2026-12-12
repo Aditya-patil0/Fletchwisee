@@ -157,7 +157,7 @@ Google is the only way to sign in. The first sign-in also creates the account.
 3. The token goes to `POST /api/auth/google`. The API sets the session cookie, which scripts cannot read, so the frontend stores no token.
 4. "Log out" and "Switch account" call `POST /api/auth/logout`. If that fails, the user stays on the page and sees a message, because the session is still open.
 
-- **Client id.** `VITE_GOOGLE_CLIENT_ID`, the same id as the API's `Google__ClientId`. It is public. Vite builds it into the page, so a new id needs a new build. Docker takes it from the root `.env`; for `npm run dev`, copy `frontend/.env.example` to `frontend/.env.local`. Without it the screen says that sign-in is not set up. How to get one: [backend-architecture.md](backend-architecture.md#sign-in).
+- **Client id.** `VITE_GOOGLE_CLIENT_ID`, the same id as the API's `Google__ClientId`. It is public. Vite builds it into the page, so a new id needs a new build. Docker takes it from the root `.env`; for `npm run dev`, copy `frontend/.env.example` to `frontend/.env.local`. Without it Google draws no button, so the card shows a greyed-out "Sign in with Google" button and says that sign-in is not set up. How to get one: [backend-architecture.md](backend-architecture.md#sign-in).
 - **The button is Google's.** Google does not give an ID token to a custom button, so its look can only be changed a little.
 - **Sample user.** "Continue as sample user" opens the app without Google or the API, with made-up jobs. It exists only in local development. The answers are kept in this browser, under `fletchwise_sample_v1`.
 - **API errors.** The messages for 400, 401, 403, 404, 409, 429 and 503 come from the API. Anything else shows a general message.
@@ -333,6 +333,7 @@ Run `npm test` in `frontend/`. CI runs lint, tests and the build on every pull r
 |---|---|
 | `src/App.test.tsx` | Signing in with Google, sign-in errors, opening everything with one call, page addresses and the Back button, signing out, the sample user, the onboarding steps and what each one sends, a step that cannot be saved, dashboard changes with one call each, taking back a refused change, deleting the account, the theme, the Terms dialog, unsubscribing from an email link and a link that is not valid |
 | `src/api/dashboard.test.ts` | Turning the API's answers into what the screens use and back, jobs with missing parts, links that are not web pages, a session that has ended |
+| `src/components/SignInCard.test.tsx` | The switched-off Google button and the message when no client id is set |
 | `src/auth/google.test.ts` | Client id checks, loading Google's script once, trying again after a failure |
 | `src/components/PersonalDetailsCard.test.tsx` | Required fields, LinkedIn validation, clearing errors, city search while offline |
 | `src/components/JobPreferencesStep.test.tsx` | Required fields, when a city is needed, clearing cities for Remote, choosing two different roles, the two-city limit |
