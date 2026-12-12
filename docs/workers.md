@@ -2,7 +2,7 @@
 
 ASP.NET Core (.NET 8) `BackgroundService`s in `backend/src/JobAlert.Workers/`, using EF Core with Npgsql for all database work. They are registered only when `Workers:Enabled` is true.
 
-**Implementation status:** W0 has migrations and statements A, B, C and F. D and E are planned. W1, W2 and W3 are done.
+**Implementation status:** W0 has migrations and statements A to F. W1, W2 and W3 are done.
 
 ## Architecture
 
@@ -40,9 +40,7 @@ Registration order (in `ServiceCollectionExtensions.AddJobAlertWorkers`): recove
 | `Prepare` | `IntervalSec` 60, `BatchSize` 50, `CutoffHours` 48, `MaxAttempts` 3, `BackoffMinutes` [1, 5, 15] |
 | `Send` | `IntervalSec` 150, `BatchSize` 20, `RatePerSec` 10, `MaxAttempts` 5, `BackoffMinutes` [1, 5, 15, 30, 60] (last value repeats), `DailyLimit` 300, `MaxAgeHours` 3 |
 | `Email` | `Provider` (Brevo), `FromAddress`, `FromName`, `MessageIdDomain`, `Smtp`: `Host` smtp-relay.brevo.com, `Port` 587, `SecureSocketOptions` StartTls, `Username`, `Password` (SMTP key), `TimeoutSec` 30. Secrets come from `Email__Smtp__Username` and `Email__Smtp__Password` |
-| `Recovery` | `StuckAfterMinutes` 15, `StaleAfterHours` 3, `OrphanRunAfterHours` 1, `MaxAttempts` 3 |
-
-**Known mismatch:** recovery statement D (not written yet) judges stuck emails with `Recovery:MaxAttempts` (3), but `Send:MaxAttempts` is now 5. Align them when D is implemented.
+| `Recovery` | `StuckAfterMinutes` 15, `StaleAfterHours` 3, `OrphanRunAfterHours` 1, `MaxAttempts` 3 (schedule rows), `EmailMaxAttempts` 5 (stuck emails, keep equal to `Send:MaxAttempts`) |
 
 Options classes: `FetchOptions`, `PrepareOptions`, `SendOptions`, `RecoveryOptions`. The original plan names the recovery keys `StuckMinutes` and `StaleHours`; the repo keeps `StuckAfterMinutes` and `StaleAfterHours`.
 
@@ -54,8 +52,8 @@ Options classes: `FetchOptions`, `PrepareOptions`, `SendOptions`, `RecoveryOptio
 | A | Stuck schedule rows, attempts left | `processing`, `locked_at` older than 15 min, attempts < 3 goes to `pending` (keep `next_run_at`) | done |
 | B | Stuck schedule rows, attempts used | same, attempts >= 3 goes to `failed` | done |
 | C | Stale schedule rows | `pending` with `next_run_at` older than 3 h goes to `idle`, `next_run_at` NULL | done |
-| D | Stuck emails | `sending`, `locked_at` older than 15 min: attempts < 3 goes to `ready`; attempts >= 3 goes to `failed` and that delivery's `user_job_deliveries` rows are deleted | planned |
-| E | Stale emails | `ready` with `queued_at` older than 3 h goes to `failed`, jobs released (a late "morning" email is worse than none) | planned |
+| D | Stuck emails | `sending`, `locked_at` older than 15 min: attempts < `EmailMaxAttempts` (5) goes to `ready`, due now; attempts >= 5 goes to `failed` and that delivery's `user_job_deliveries` rows are deleted | done |
+| E | Stale emails | `ready` with `queued_at` older than 3 h goes to `failed`, jobs released (a late "morning" email is worse than none). Runs after D, so a stuck email that is also stale fails | done |
 | F | Orphan fetch runs | `fetch_runs` `running` older than 1 h goes to `failed` (`finished_at` stays empty, so W1 retries that slot at once) | done |
 
 Run A to F in one transaction, in that order. Log one summary line with all counts. All statements are idempotent, so two instances starting together are safe. Use set-based `ExecuteUpdateAsync` and `ExecuteDeleteAsync`; `DateTimeOffset.UtcNow` translates to the database's `now()`.
@@ -295,7 +293,7 @@ Do not use the EF in-memory provider: it ignores `SKIP LOCKED`, partial indexes 
 | 3 | W1 step 9 plus the slot-time logic | Schedule rows go `pending` | done |
 | 4 | W2 (match, limits, transaction) | `email_deliveries` created | done |
 | 5 | W3 with `IEmailSender`, `SmtpEmailSender` (Brevo) and `SendProcessor` | Emails sent | done in code; needs a real Brevo smoke test |
-| 6 | W0 recovery D to F | Crash-safe | F done, D and E todo (A to C done) |
+| 6 | W0 recovery D to F | Crash-safe | done (A to F) |
 | 7 | Webhooks (bounce, unsubscribe), `/health`, an end-to-end test, a docker-compose run | v1 complete | todo |
 
 ## Main risks

@@ -49,7 +49,7 @@ docs/                               design docs
 - Done: password sign-in, API and screens (`PasswordService`, `PasswordController`, `SetPasswordCard`). Accounts are created only through the emailed link, never with an unverified email. The password rules are in `PasswordRules.cs` and `lib/password.ts`; change both together.
 - Done: `FetchWorker` and `FetchProcessor` (W1), `IJobSource` with the Greenhouse client, and recovery statement F.
 - Done: `PrepareWorker` and `PrepareProcessor` (W2). EF Core LINQ only, no raw SQL, not even for the claim. It loads the data of a whole batch at once and matches in memory; do not query per user.
-- Documented, not written: recovery D and E.
+- Done: recovery D and E (stuck `sending` emails, stale `ready` emails), in `StartupRecoveryService`.
 - Done: Google sign-in in the frontend (`src/auth/google.ts`, `src/api/auth.ts`, `SignInCard`). The client id is `VITE_GOOGLE_CLIENT_ID`, read at build time.
 - Done: onboarding and the user dashboard, API and screens (`JobAlert.Api/Profile/`, `DashboardController`, `src/api/dashboard.ts`, `App.tsx`). One call, `GET /api/dashboard`, loads everything, and signing in returns the same. Keep it that way: add new data to `DashboardReader` and its query-count test, not to a new call. Phone numbers are encrypted with `Encryption__Key`.
 - Frontend, still on sample data: the admin dashboard (`src/data/adminData.ts`, `src/data/adminInsights.ts`) and the development-only sample user (`src/data/dashboardJobs.ts`). Page addresses are in `src/lib/navigation.ts` (no router library). Admin opens at `/admin`, in local development only: it shows sample data and does not check the admin role yet, so keep it out of production builds.
