@@ -29,7 +29,7 @@ backend/
   tests/
     JobAlert.Core.Tests            xUnit (placeholder)
     JobAlert.Api.Tests             xUnit, endpoints through WebApplicationFactory<Program>, with Postgres
-    JobAlert.Workers.Tests         xUnit, prepare and send workers with Postgres, email templates
+    JobAlert.Workers.Tests         xUnit, the workers with Postgres, email templates, and an end-to-end run of fetch, prepare and send
 ```
 
 Project references: `Api -> Core, Infrastructure, Workers`; `Infrastructure -> Core`; `Workers -> Core, Infrastructure`. Core references nothing.
