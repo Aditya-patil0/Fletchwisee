@@ -285,7 +285,7 @@ Do not use the EF in-memory provider: it ignores `SKIP LOCKED`, partial indexes 
 | W1 | Upsert does not duplicate; vanished jobs set inactive; one failing company does not stop the run; `job_roles` created; slot plan converts timezones; `GREATEST(now())` when late; inactive users not planned; catch-up after a restart; advisory lock blocks a second instance |
 | W2 | Matching (role, company type, filters, excluded words); never repeats a job; sends jobs that were stored late or fit after a preference change; one job list per run; unknown timezone; free limit of 4 with correct `total_matches`; no jobs means no email; unique-key violation handled; a bad row does not stop the others; retry and giving up; two slots of one user; timezones; shutdown gives rows back; two workers never claim the same row (`PrepareProcessorTests`, needs Docker) |
 | W3 | Free vs pro template; automated-mail line present; retry and backoff; 5th failure releases the jobs; permanent error fails at once; pre-send unsubscribe and inactive checks; the unsubscribe link and header; idle without `App:PublicUrl`; stale email dropped; daily cap; two processors never claim the same row; provider faked via `IEmailSender` (`SendProcessorTests`, needs Docker) |
-| End to end | Fake Greenhouse and fake email sender: fetch, prepare, send for 3 users, then assert the final table states |
+| End to end | Done (`EndToEndTests`, needs Docker): a fake Greenhouse with two companies and a fake email sender. Fetch, prepare and send for four users: a pro and a free user get their emails (all six jobs, and four of six with "+2 more"), an unsubscribed user is never planned, a user without a matching job gets nothing. Then the next run of the same slot sends nothing again |
 
 ## Build order
 
@@ -297,7 +297,7 @@ Do not use the EF in-memory provider: it ignores `SKIP LOCKED`, partial indexes 
 | 4 | W2 (match, limits, transaction) | `email_deliveries` created | done |
 | 5 | W3 with `IEmailSender`, `SmtpEmailSender` (Brevo) and `SendProcessor` | Emails sent | done in code; needs a real Brevo smoke test |
 | 6 | W0 recovery D to F | Crash-safe | done (A to F) |
-| 7 | Unsubscribe link and endpoint, bounce and complaint webhook, `/health`, an end-to-end test, a docker-compose run | v1 complete | unsubscribe and webhook done; a real Brevo check and the end-to-end test todo |
+| 7 | Unsubscribe link and endpoint, bounce and complaint webhook, `/health`, an end-to-end test, a docker-compose run | v1 complete | all done in code; a real Brevo check is still to do |
 
 ## Main risks
 
