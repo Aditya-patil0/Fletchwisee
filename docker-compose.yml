@@ -28,6 +28,7 @@ services:
       - Email__Smtp__Password=${Email__Smtp__Password}
       - Email__FromAddress=${Email__FromAddress}
       - Email__MessageIdDomain=${Email__MessageIdDomain}
+      - Email__WebhookKey=${Email__WebhookKey:-}
       - Workers__Enabled=${Workers__Enabled}
     depends_on:
       db:

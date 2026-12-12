@@ -11,6 +11,7 @@ builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddSignIn(builder.Configuration);
 builder.Services.AddProfile(builder.Configuration);
 builder.Services.AddAdmin();
+builder.Services.AddScoped<JobAlert.Api.Email.BrevoEvents>(); // the Brevo webhook
 
 if (builder.Configuration.GetValue<bool>("Workers:Enabled"))
 {

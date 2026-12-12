@@ -157,7 +157,7 @@ flowchart TD
     Tr -->|yes| Ready[status ready,<br/>next_attempt_at = now + 1, 5, 15, 30 or 60 min,<br/>error saved]
     Tr -->|no| FailRel2[status failed, release jobs, alert admin]
     R -->|permanent: invalid address| FailRel2
-    Sent -.->|webhook later| BC[bounced or complained]
+    Sent -.->|Brevo webhook| BC[bounced or complained]
 ```
 
 "Release jobs" means deleting that delivery's `user_job_deliveries` rows, so the same jobs can be picked up by the next slot.
@@ -295,7 +295,7 @@ sequenceDiagram
 
 - A new `local_time` for a slot updates its `notification_schedule` row; if a slot is already due today the API may set it `pending` with the new `next_run_at`.
 - `users.alerts_enabled = false` is a global pause (built: the switch on the Alerts tab, `PUT /api/me/alerts`): W1 does not plan the user and W2 returns the row to `idle`.
-- Unsubscribe (built: the link in every email and its `List-Unsubscribe` header, `POST /api/unsubscribe`; later also the complaint webhook) sets `users.unsubscribed_at`: W1 does not plan, W2 and W3 drop the work. Switching alerts back on in the dashboard clears it.
+- Unsubscribe (built: the link in every email and its `List-Unsubscribe` header, `POST /api/unsubscribe`; and the spam complaint or unsubscribe events of the Brevo webhook) sets `users.unsubscribed_at`: W1 does not plan, W2 and W3 drop the work. Switching alerts back on in the dashboard clears it.
 
 ### Admin: companies and roles
 
@@ -313,6 +313,8 @@ flowchart LR
 Editing a role's keywords must rebuild `job_roles` for jobs first seen in the last 48 hours, otherwise matches go stale. Every admin change writes `audit_log`. A company with `consecutive_failures >= 5` is flagged for admin review.
 
 ### Bounce, complaint and unsubscribe webhook
+
+Built: `POST /api/webhooks/brevo?key=…`, see [workers.md](workers.md#w3-send-worker).
 
 ```mermaid
 sequenceDiagram
@@ -344,4 +346,5 @@ sequenceDiagram
 | Admin companies, roles, health | `JobAlert.Api/Admin/CompanyAdmin.cs`, `RoleAdmin.cs`, `HealthAdmin.cs`, `Controllers/Admin*Controller.cs`; `frontend/src/api/admin.ts`, `components/Admin*.tsx` | done |
 | Admin users, activity log | `JobAlert.Api/Admin/UserAdmin.cs`, `ActivityAdmin.cs`; `frontend/src/components/AdminUsersTab.tsx`, `AdminActivityTab.tsx` | done |
 | Unsubscribe | `JobAlert.Infrastructure/Email/UnsubscribeLinks.cs`, `Controllers/UnsubscribeController.cs`, the email templates; `frontend/src/components/UnsubscribeCard.tsx` | done |
-| Admin insights, bounce and complaint webhooks | `JobAlert.Api` | planned |
+| Bounce and complaint webhook | `JobAlert.Api/Email/BrevoEvents.cs`, `Controllers/BrevoWebhookController.cs` | done; a real Brevo call is pending |
+| Admin insights | `JobAlert.Api` | planned |

@@ -225,11 +225,13 @@ RETURNING id;
 | 5b | Transient error (connection, timeout, login, 4xx, other 5xx) and attempts left: `ready`, `next_attempt_at = now() + BackoffMinutes[attempts - 1]`, error saved. A retry can never run before the next 150 s run |
 | 5c | Permanent error (recipient rejected with a 5xx) or `MaxAttempts` (5) used: `failed`, delete this delivery's `user_job_deliveries` rows so the jobs go out at the next slot, alert the admin |
 
-The bounce and complaint webhook is an API endpoint, not a worker. It sets `email_deliveries.status` to `bounced` or `complained` by `provider_message_id`, and sets `users.unsubscribed_at` on a complaint.
+The bounce and complaint webhook is an API endpoint, not a worker (`POST /api/webhooks/brevo`, `BrevoEvents`). A hard bounce, `invalid_email` or `blocked` sets the `sent` email to `bounced`; a spam complaint sets it to `complained` and sets `users.unsubscribed_at`; Brevo's own `unsubscribed` event unsubscribes too. The email is found by `provider_message_id`; a complaint or unsubscribe whose Message-ID is unknown still unsubscribes the user by address. Soft bounces, deliveries, opens and clicks are ignored.
 
 **Duplicate safety.** If the app crashes after the provider accepted the email but before step 5a, the retry could send twice. A duplicate is the lesser evil. The Message-ID is the same on the retry. Host shutdown mid-send puts the row back to `ready` and gives the attempt back.
 
-**Brevo notes.** SMTP login is the account email or an `ID@smtp-brevo.com` address, never the relay host name. The sending domain must be authenticated (SPF, DKIM, DMARC). It is not confirmed that the relay keeps our Message-ID; check this before building the bounce webhook, which looks deliveries up by it.
+**Brevo notes.** SMTP login is the account email or an `ID@smtp-brevo.com` address, never the relay host name. The sending domain must be authenticated (SPF, DKIM, DMARC). It is not confirmed yet that the relay keeps our Message-ID, which the webhook uses to find the email: check it in the first real webhook call. If Brevo sends its own id instead, bounces are only logged, while complaints still unsubscribe by address.
+
+**Setting up the webhook in Brevo.** Set `Email__WebhookKey` to a random secret (`openssl rand -hex 24`). In Brevo, under Transactional, Settings, Webhooks, add `{App:PublicUrl}/api/webhooks/brevo?key=<the secret>` for the events hard bounce, invalid email, blocked, spam and unsubscribed. Brevo does not sign its calls, so the key in the address is the only proof; keep it secret, and change it in both places if it leaks. Without a key the endpoint answers 404.
 
 **Code.** `Send/SendWorker` (timer only), `Send/SendProcessor` (one run, testable), `Send/MessageIdFactory`, `JobAlert.Infrastructure/Email/SmtpEmailSender` and `SmtpErrorMapper`, `JobAlert.Core/Email/IEmailSender`.
 
@@ -295,7 +297,7 @@ Do not use the EF in-memory provider: it ignores `SKIP LOCKED`, partial indexes 
 | 4 | W2 (match, limits, transaction) | `email_deliveries` created | done |
 | 5 | W3 with `IEmailSender`, `SmtpEmailSender` (Brevo) and `SendProcessor` | Emails sent | done in code; needs a real Brevo smoke test |
 | 6 | W0 recovery D to F | Crash-safe | done (A to F) |
-| 7 | Unsubscribe link and endpoint (done), bounce and complaint webhooks, `/health`, an end-to-end test, a docker-compose run | v1 complete | unsubscribe done, the rest todo |
+| 7 | Unsubscribe link and endpoint, bounce and complaint webhook, `/health`, an end-to-end test, a docker-compose run | v1 complete | unsubscribe and webhook done; a real Brevo check and the end-to-end test todo |
 
 ## Main risks
 
