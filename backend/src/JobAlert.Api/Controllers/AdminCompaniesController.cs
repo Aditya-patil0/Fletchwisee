@@ -2,6 +2,7 @@ using JobAlert.Api.Admin;
 using JobAlert.Api.Auth;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace JobAlert.Api.Controllers;
 
@@ -44,6 +45,7 @@ public class AdminCompaniesController(CompanyAdmin companies) : ControllerBase
 
     /// <summary>Asks Greenhouse whether a board exists, without saving anything.</summary>
     [HttpPost("companies/check-slug")]
+    [EnableRateLimiting(RateLimits.SlugCheck)]
     public async Task<ActionResult<SlugCheck>> CheckSlug(SlugRequest request, CancellationToken ct) =>
         this.ToResult(await companies.CheckSlugAsync(request.Slug, ct));
 }

@@ -2,6 +2,8 @@ using JobAlert.Infrastructure.Email;
 using JobAlert.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using JobAlert.Api.Auth;
 using Microsoft.EntityFrameworkCore;
 
 namespace JobAlert.Api.Controllers;
@@ -21,6 +23,7 @@ public class UnsubscribeController(UnsubscribeLinks links, AppDbContext db) : Co
     /// "List-Unsubscribe=One-Click" as a form, the page sends nothing. 204, or 400 for a token that is not ours.
     /// </summary>
     [HttpPost]
+    [EnableRateLimiting(RateLimits.SignIn)]
     [IgnoreAntiforgeryToken]
     [Consumes("application/x-www-form-urlencoded", "application/json", "text/plain", IsOptional = true)]
     public async Task<IActionResult> Unsubscribe([FromQuery] string? token, CancellationToken ct)
