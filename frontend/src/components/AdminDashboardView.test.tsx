@@ -62,8 +62,9 @@ describe('AdminDashboardView', () => {
 
     it('shows the errors of a fetch run', async () => {
       renderAdmin()
-      fireEvent.click(await screen.findByRole('button', { name: 'View the run of today, morning' }))
-      expect(screen.getByRole('dialog', { name: 'Today, morning run' })).toHaveTextContent(
+      // "Today" or the date: the run started an hour ago, which is yesterday just after midnight.
+      fireEvent.click(await screen.findByRole('button', { name: /^View the run of .+, morning$/ }))
+      expect(screen.getByRole('dialog', { name: /, morning run$/ })).toHaveTextContent(
         'Nexus: Greenhouse returned 404'
       )
     })
