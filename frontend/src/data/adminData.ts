@@ -232,7 +232,7 @@ export const PLANS: {
   {
     code: 'pro',
     name: 'Pro',
-    priceInr: 200,
+    priceInr: 399,
     maxAlertTimes: 3,
     maxJobsPerEmail: null,
     allowsOnDemand: false,
@@ -240,7 +240,7 @@ export const PLANS: {
   {
     code: 'premium',
     name: 'Premium',
-    priceInr: 1000,
+    priceInr: 799,
     maxAlertTimes: 3,
     maxJobsPerEmail: null,
     allowsOnDemand: true,

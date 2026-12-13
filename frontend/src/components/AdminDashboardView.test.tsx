@@ -297,7 +297,7 @@ describe('AdminDashboardView', () => {
   it('shows the plans with the number of users from the API', async () => {
     renderAdmin('/admin/billing')
     expect(screen.getByText(/Billing is coming soon/)).toBeInTheDocument()
-    expect(screen.getByRole('region', { name: 'Premium' })).toHaveTextContent('₹1,000')
+    expect(screen.getByRole('region', { name: 'Premium' })).toHaveTextContent('₹799')
     await waitFor(() => expect(screen.getByRole('region', { name: 'Free' })).toHaveTextContent('Users7'))
   })
 

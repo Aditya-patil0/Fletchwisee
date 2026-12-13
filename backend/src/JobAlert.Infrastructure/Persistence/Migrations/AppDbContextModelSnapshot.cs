@@ -973,7 +973,7 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
                             IsActive = true,
                             MaxSlotsPerDay = (short)3,
                             Name = "Pro",
-                            PriceInr = 200
+                            PriceInr = 399
                         },
                         new
                         {
@@ -983,7 +983,7 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
                             IsActive = true,
                             MaxSlotsPerDay = (short)3,
                             Name = "Premium",
-                            PriceInr = 1000
+                            PriceInr = 799
                         });
                 });
 

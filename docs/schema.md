@@ -1,6 +1,6 @@
 # Database schema
 
-PostgreSQL 16, accessed only through EF Core (Npgsql). 19 tables, created by 9 migrations. This is the v2 schema for the 3-worker flow.
+PostgreSQL 16, accessed only through EF Core (Npgsql). 19 tables, created by 10 migrations. This is the v2 schema for the 3-worker flow.
 
 Flow diagrams are in [flows.md](flows.md).
 
@@ -53,6 +53,7 @@ Source of truth in code: entities in `backend/src/JobAlert.Core/Entities/`, mapp
 | `PasswordSignIn` | `users`: adds `username`, `password_hash` and `password_changed_at`, and makes `google_sub` nullable. `Down` gives password-only users a placeholder `google_sub` |
 | `ProfileAndDashboard` | Creates `user_jobs` and adds the company type `gcc`. Adds the profile columns to `users`, `is_primary` to `user_roles`, and `experience`, `dream_companies` and `qualification` to `user_preferences`. `Down` turns GCC companies into product companies and removes GCC from the users' choices |
 | `RemovePasswordSignIn` | `users`: drops `username`, `password_hash` and `password_changed_at` with their index and checks. `google_sub` stays nullable for accounts made with a password, which get their Google id at the next Google sign-in. `Down` adds the columns back empty and gives accounts without a Google id a placeholder, so they cannot sign in |
+| `UpdatePlanPrices` | `plans`: Pro from 200 to 399 and Premium from 1000 to 799 (data only, no schema change). `Down` puts the old prices back |
 | `BillingWebhook` | `payments`: `user_id` becomes nullable (a payment nobody was matched to), adds `email` and `provider_subscription_id`. Creates `webhook_events`. `Down` deletes payments without a user |
 
 Rules: migrations are generated with `dotnet ef migrations add <Name> --project src/JobAlert.Infrastructure --startup-project src/JobAlert.Api` from `backend/`, committed, and applied by the startup recovery service (`Database.MigrateAsync()`). Never edit a migration that has already been committed; add a new one. No hand-run SQL against a shared database.
@@ -70,7 +71,7 @@ Rules: migrations are generated with `dotnet ef migrations add <Name> --project 
 | allows_on_demand | boolean | N | false | |
 | is_active | boolean | N | true | |
 
-Seed: (1, free, Free, 0, 1, 4, false), (2, pro, Pro, 200, 3, NULL, false), (3, premium, Premium, 1000, 3, NULL, true).
+Seed: (1, free, Free, 0, 1, 4, false), (2, pro, Pro, 399, 3, NULL, false), (3, premium, Premium, 799, 3, NULL, true). Launch prices were 200 and 1000; `UpdatePlanPrices` changed them.
 
 ## 2. company_types
 

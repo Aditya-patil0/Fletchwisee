@@ -226,8 +226,8 @@ A new user starts with sample answers from the design already filled in for ever
 | Plan | Price | Can be chosen |
 |---|---|---|
 | Free | ₹0 | Yes |
-| Pro | ₹200 a month | No, marked "Coming soon" |
-| Premium | ₹1,000 a month | No, marked "Coming soon" |
+| Pro | ₹399 a month | No, marked "Coming soon" |
+| Premium | ₹799 a month | No, marked "Coming soon" |
 
 **There is no checkout.** Billing is out of scope for now, so the paid plans cannot be bought and no screen asks for payment details. The original design has a demo checkout that asks for card details without taking a payment; it was left out on purpose.
 

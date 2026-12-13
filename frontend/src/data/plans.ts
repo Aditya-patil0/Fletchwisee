@@ -41,7 +41,7 @@ export const PLANS: Record<PlanId, Plan> = {
   pro: {
     id: 'pro',
     name: 'Pro',
-    price: '₹200',
+    price: '₹399',
     period: '/ month',
     tagline: 'Best for active job hunters',
     features: [
@@ -49,12 +49,12 @@ export const PLANS: Record<PlanId, Plan> = {
       { label: 'All matching jobs' },
       { label: 'Email alerts' },
     ],
-    limits: { priceInr: 200, alertsPerDay: 3, jobsPerEmail: null, onDemand: false },
+    limits: { priceInr: 399, alertsPerDay: 3, jobsPerEmail: null, onDemand: false },
   },
   premium: {
     id: 'premium',
     name: 'Premium',
-    price: '₹1,000',
+    price: '₹799',
     period: '/ month',
     tagline: 'For maximum speed & insights',
     features: [
@@ -62,7 +62,7 @@ export const PLANS: Record<PlanId, Plan> = {
       { label: 'On-demand alerts' },
       { label: 'Resume fit insights', needsResume: true, comingSoon: true },
     ],
-    limits: { priceInr: 1000, alertsPerDay: 3, jobsPerEmail: null, onDemand: true },
+    limits: { priceInr: 799, alertsPerDay: 3, jobsPerEmail: null, onDemand: true },
   },
 };
 
