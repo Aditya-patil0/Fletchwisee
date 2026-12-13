@@ -15,6 +15,8 @@ export interface JobPreferencesData {
 interface JobPreferencesStepProps {
   /** True when editing saved answers in the dashboard: shows Cancel and Save, not Back and Next. */
   editing?: boolean;
+  /** Names of the roles to choose from. */
+  roles: string[];
   data: JobPreferencesData;
   onChange: (updater: (prev: JobPreferencesData) => JobPreferencesData) => void;
   onBack: () => void;
@@ -29,6 +31,7 @@ const WORK_MODES: WorkMode[] = ['Remote', 'Hybrid', 'Onsite'];
  */
 export function JobPreferencesStep({
   editing = false,
+  roles,
   data,
   onChange,
   onBack,
@@ -115,6 +118,7 @@ export function JobPreferencesStep({
             </label>
             <RoleSelect
               id="primary-role"
+              roles={roles}
               value={data.primaryRole}
               onChange={(role) => {
                 onChange((prev) => ({
@@ -141,6 +145,7 @@ export function JobPreferencesStep({
             </label>
             <RoleSelect
               id="secondary-role"
+              roles={roles}
               value={data.secondaryRole}
               onChange={(role) => onChange((prev) => ({ ...prev, secondaryRole: role }))}
               placeholder="Optional second role"

@@ -1,6 +1,9 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Bookmark, Search } from 'lucide-react';
-import { DASHBOARD_JOBS, type DashboardJob } from '../data/dashboardJobs';
+import type { CurrentUser } from '../api/auth';
+import type { Billing, Dashboard, RecentAlert } from '../api/dashboard';
+import type { DashboardJob } from '../data/dashboardJobs';
+import { isResumeEnabled } from '../lib/features';
 import { filterJobs, hasActiveFilters, NO_FILTERS, type JobFilters } from '../lib/jobFilters';
 import { dashboardPath, dashboardTabFromPath, navigate, usePath } from '../lib/navigation';
 import { getProfileCompleteness } from '../lib/profileCompleteness';
@@ -20,18 +23,35 @@ import type { JobPreferencesData } from './JobPreferencesStep';
 import type { UserProfileData } from './PersonalDetailsCard';
 import type { ResumeFileData, SkillsCompaniesData } from './SkillsCompaniesStep';
 
+/** What the user noted about a job. */
+export type JobMarks = Pick<DashboardJob, 'isSaved' | 'isApplied'>;
+
 interface DashboardViewProps {
   theme: Theme;
   onToggleTheme: (next: Theme) => void;
+  /** The user as the API knows them, or null for the sample user. */
+  account: CurrentUser | null;
+  onAccountChange: (account: CurrentUser) => void;
+  /** Names of the roles the user can choose from. */
+  roles: string[];
+  /** Matching, saved and applied jobs, newest first. */
+  jobs: DashboardJob[];
+  /** True if more jobs match than `jobs` holds. */
+  hasMoreJobs: boolean;
+  recentAlerts: RecentAlert[];
+  billing: Billing;
+  /** Called with the new dashboard after a plan was bought or cancelled. */
+  onBillingChange: (dashboard: Dashboard) => void;
   profile: UserProfileData;
   jobPreferences: JobPreferencesData;
   skillsCompanies: SkillsCompaniesData;
   plan: PlanId;
   alertsEnabled: boolean;
+  onJobMarksChange: (job: DashboardJob, marks: JobMarks) => void;
   onResumeChange: (resume: ResumeFileData | null) => void;
   onAlertsEnabledChange: (enabled: boolean) => void;
-  onDetailsChange: (changes: DetailsChanges) => void;
-  onDeleteData: () => void;
+  onDetailsChange: (changes: DetailsChanges) => Promise<boolean>;
+  onDeleteAccount: () => Promise<void>;
   onLogout: () => void;
   onNotify: (message: string) => void;
 }
@@ -51,26 +71,31 @@ function getTimeGreeting(): string {
   return 'Good evening';
 }
 
-function toggleId(ids: string[], id: string): string[] {
-  return ids.includes(id) ? ids.filter((other) => other !== id) : [...ids, id];
-}
-
 /**
  * User dashboard: home, all jobs, saved or applied jobs, resume, alerts, plan and profile.
- * The jobs are SAMPLE data. Saved and applied marks are kept in memory and lost on logout.
+ * The parent owns the data. The sample user gets made-up jobs, which are labelled.
  */
 export function DashboardView({
   theme,
   onToggleTheme,
+  account,
+  onAccountChange,
+  roles,
+  jobs,
+  hasMoreJobs,
+  recentAlerts,
+  billing,
+  onBillingChange,
   profile,
   jobPreferences,
   skillsCompanies,
   plan,
   alertsEnabled,
+  onJobMarksChange,
   onResumeChange,
   onAlertsEnabledChange,
   onDetailsChange,
-  onDeleteData,
+  onDeleteAccount,
   onLogout,
   onNotify,
 }: DashboardViewProps) {
@@ -78,14 +103,18 @@ export function DashboardView({
   const activeTab = dashboardTabFromPath(usePath());
   const setActiveTab = (tab: DashboardTab) => navigate(dashboardPath(tab));
   const [filters, setFilters] = useState<JobFilters>(NO_FILTERS);
-  const [savedIds, setSavedIds] = useState<string[]>([]);
-  const [appliedIds, setAppliedIds] = useState<string[]>([]);
   const [savedView, setSavedView] = useState<'saved' | 'applied'>('saved');
-  const [openJob, setOpenJob] = useState<DashboardJob | null>(null);
+  const [openJobId, setOpenJobId] = useState<string | null>(null);
+  const openJob = jobs.find((job) => job.id === openJobId);
 
-  const filteredJobs = useMemo(() => filterJobs(DASHBOARD_JOBS, filters), [filters]);
-  const trackedIds = savedView === 'saved' ? savedIds : appliedIds;
-  const trackedJobs = DASHBOARD_JOBS.filter((job) => trackedIds.includes(job.id));
+  const matchedJobs = useMemo(() => jobs.filter((job) => job.isMatch), [jobs]);
+  const filteredJobs = useMemo(() => filterJobs(matchedJobs, filters), [matchedJobs, filters]);
+  const savedJobs = jobs.filter((job) => job.isSaved);
+  const appliedJobs = jobs.filter((job) => job.isApplied);
+  const trackedJobs = savedView === 'saved' ? savedJobs : appliedJobs;
+  // The API sends the newest matches only.
+  const matchCount = `${matchedJobs.length}${hasMoreJobs ? '+' : ''}`;
+  const hasNoJobs = matchedJobs.length === 0;
 
   const firstName = profile.fullName.trim().split(/\s+/)[0] || 'there';
   const completeness = getProfileCompleteness(profile, jobPreferences, skillsCompanies);
@@ -95,29 +124,27 @@ export function DashboardView({
 
   const changeFilters = (changes: Partial<JobFilters>) =>
     setFilters((prev) => ({ ...prev, ...changes }));
-  const closeJob = useCallback(() => setOpenJob(null), []);
+  const closeJob = useCallback(() => setOpenJobId(null), []);
 
-  const toggleSaved = (job: DashboardJob) => setSavedIds((prev) => toggleId(prev, job.id));
+  const toggleSaved = (job: DashboardJob) =>
+    onJobMarksChange(job, { isSaved: !job.isSaved, isApplied: job.isApplied });
   const toggleApplied = (job: DashboardJob) => {
-    const wasApplied = appliedIds.includes(job.id);
-    setAppliedIds((prev) => toggleId(prev, job.id));
+    onJobMarksChange(job, { isSaved: job.isSaved, isApplied: !job.isApplied });
     onNotify(
-      wasApplied
+      job.isApplied
         ? `${job.title} is no longer marked as applied.`
         : `${job.title} marked as applied.`
     );
   };
 
-  const renderJobs = (jobs: DashboardJob[]) => (
+  const renderJobs = (shown: DashboardJob[]) => (
     <div className="grid grid-cols-1 content-start gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
-      {jobs.map((job) => (
+      {shown.map((job) => (
         <JobCard
           key={job.id}
           job={job}
           theme={theme}
-          isSaved={savedIds.includes(job.id)}
-          isApplied={appliedIds.includes(job.id)}
-          onOpen={() => setOpenJob(job)}
+          onOpen={() => setOpenJobId(job.id)}
           onToggleSaved={() => toggleSaved(job)}
           onToggleApplied={() => toggleApplied(job)}
         />
@@ -125,30 +152,42 @@ export function DashboardView({
     </div>
   );
 
+  const filterBar = !hasNoJobs && (
+    <JobFilterBar theme={theme} jobs={matchedJobs} filters={filters} onChange={changeFilters} />
+  );
+
   const noMatches = (
     <div
       className={`flex flex-col items-center justify-center rounded-[14px] border p-10 text-center ${panel}`}
     >
-      <p className="text-[15px] font-bold">No jobs match these filters</p>
+      <p className="text-[15px] font-bold">
+        {hasNoJobs ? 'No matching jobs yet' : 'No jobs match these filters'}
+      </p>
+      {hasNoJobs && (
+        <p className={`mt-1.5 max-w-[360px] text-[12.5px] leading-relaxed ${mutedText}`}>
+          New jobs show here when they match your roles, company types, work mode and locations.
+        </p>
+      )}
       <button
         type="button"
-        onClick={() => setFilters(NO_FILTERS)}
+        onClick={() => (hasNoJobs ? setActiveTab('profile') : setFilters(NO_FILTERS))}
         className="mt-3.5 h-9 cursor-pointer rounded-lg bg-[#2563EB] px-4 text-[12.5px] font-semibold text-white hover:bg-[#1D4ED8]"
       >
-        Reset filters
+        {hasNoJobs ? 'Review preferences' : 'Reset filters'}
       </button>
     </div>
   );
 
   const activity = [
-    { label: 'Jobs matched', value: DASHBOARD_JOBS.length },
-    { label: 'Applied', value: appliedIds.length },
-    { label: 'Saved', value: savedIds.length },
+    { label: 'Jobs matched', value: matchCount },
+    { label: 'Applied', value: appliedJobs.length },
+    { label: 'Saved', value: savedJobs.length },
   ];
 
+  const isResumeMissing = isResumeEnabled() && !skillsCompanies.resume;
   let completenessHint = 'Some profile details are missing';
   if (completeness === 100) completenessHint = 'Your profile is complete';
-  else if (!skillsCompanies.resume) completenessHint = 'Your resume is missing';
+  else if (isResumeMissing) completenessHint = 'Your resume is missing';
 
   return (
     <div
@@ -165,8 +204,9 @@ export function DashboardView({
         fullName={profile.fullName}
         email={profile.email}
         photoDataUrl={profile.photoDataUrl}
-        savedCount={savedIds.length}
+        savedCount={savedJobs.length}
         onLogout={onLogout}
+        onOpenAdmin={account?.role === 'admin' ? () => navigate('/admin') : undefined}
       />
 
       <main
@@ -204,7 +244,7 @@ export function DashboardView({
               }`}
             />
           </div>
-          {showsJobs && (
+          {showsJobs && !account && (
             <span
               className={`shrink-0 rounded-full border px-3 py-1 text-[11.5px] font-semibold ${
                 isLight
@@ -222,14 +262,15 @@ export function DashboardView({
             <div className="mx-auto flex w-full max-w-[1160px] flex-col gap-3.5">
               <section className="rounded-[16px] bg-gradient-to-r from-[#5833D1] via-[#9C3CC0] to-[#C2410C] px-5 py-4 text-white shadow-[0_14px_34px_-12px_rgba(124,58,237,0.55)]">
                 <h1 className="text-[19px] font-extrabold leading-tight tracking-[-0.02em] sm:text-[22px]">
-                  {getTimeGreeting()}, {firstName} – {DASHBOARD_JOBS.length} jobs matched
+                  {getTimeGreeting()}, {firstName} – {matchCount}{' '}
+                  {matchCount === '1' ? 'job' : 'jobs'} matched
                 </h1>
                 <p className="mt-1 text-[12.5px] text-white/90 sm:text-[13.5px]">
                   Based on your {jobPreferences.primaryRole} profile and preferences
                 </p>
               </section>
 
-              <JobFilterBar theme={theme} filters={filters} onChange={changeFilters} />
+              {filterBar}
 
               <div className="grid grid-cols-1 gap-3.5 xl:grid-cols-[1fr_256px]">
                 {filteredJobs.length > 0
@@ -240,11 +281,23 @@ export function DashboardView({
                   <section
                     className={`flex flex-col items-center rounded-[14px] border p-4 text-center backdrop-blur-sm ${panel}`}
                   >
-                    <h2 className="w-full text-left text-[13.5px] font-bold">Profile completeness</h2>
+                    <h2 className="w-full text-left text-[13.5px] font-bold">
+                      Profile completeness
+                    </h2>
                     <div className="relative my-2.5 flex h-[106px] w-[106px] items-center justify-center">
-                      <svg aria-hidden="true" className="h-full w-full -rotate-90" viewBox="0 0 96 96">
+                      <svg
+                        aria-hidden="true"
+                        className="h-full w-full -rotate-90"
+                        viewBox="0 0 96 96"
+                      >
                         <defs>
-                          <linearGradient id="completeness-ring" x1="0%" y1="0%" x2="100%" y2="100%">
+                          <linearGradient
+                            id="completeness-ring"
+                            x1="0%"
+                            y1="0%"
+                            x2="100%"
+                            y2="100%"
+                          >
                             <stop offset="0%" stopColor="#3B82F6" />
                             <stop offset="100%" stopColor="#8B5CF6" />
                           </linearGradient>
@@ -277,12 +330,12 @@ export function DashboardView({
                     {completeness < 100 && (
                       <button
                         type="button"
-                        onClick={() => setActiveTab(skillsCompanies.resume ? 'profile' : 'resume')}
+                        onClick={() => setActiveTab(isResumeMissing ? 'resume' : 'profile')}
                         className={`mt-2 cursor-pointer text-[12px] font-semibold hover:underline ${
                           isLight ? 'text-[#4F46E5]' : 'text-[#A594FF]'
                         }`}
                       >
-                        {skillsCompanies.resume ? 'Complete profile' : 'Add resume'}
+                        {isResumeMissing ? 'Add resume' : 'Complete profile'}
                       </button>
                     )}
                   </section>
@@ -309,7 +362,7 @@ export function DashboardView({
                 <div>
                   <h1 className="text-[20px] font-extrabold tracking-[-0.02em]">Matched jobs</h1>
                   <p aria-live="polite" className={`text-[12.5px] ${mutedText}`}>
-                    Showing {filteredJobs.length} of {DASHBOARD_JOBS.length} jobs
+                    Showing {filteredJobs.length} of {matchCount} jobs
                   </p>
                 </div>
                 {hasActiveFilters(filters) && (
@@ -324,7 +377,7 @@ export function DashboardView({
                   </button>
                 )}
               </div>
-              <JobFilterBar theme={theme} filters={filters} onChange={changeFilters} />
+              {filterBar}
               {filteredJobs.length > 0 ? renderJobs(filteredJobs) : noMatches}
             </div>
           )}
@@ -351,8 +404,8 @@ export function DashboardView({
                       }`}
                     >
                       {view === 'saved'
-                        ? `Saved (${savedIds.length})`
-                        : `Applied (${appliedIds.length})`}
+                        ? `Saved (${savedJobs.length})`
+                        : `Applied (${appliedJobs.length})`}
                     </button>
                   ))}
                 </div>
@@ -393,23 +446,39 @@ export function DashboardView({
               theme={theme}
               email={profile.email}
               enabled={alertsEnabled}
+              recentAlerts={recentAlerts}
               onEnabledChange={onAlertsEnabledChange}
             />
           )}
 
-          {activeTab === 'plan' && <DashboardPlanTab theme={theme} plan={plan} />}
+          {activeTab === 'plan' && (
+            <DashboardPlanTab
+              theme={theme}
+              plan={plan}
+              email={profile.email}
+              fullName={profile.fullName}
+              billing={billing}
+              onBillingChange={onBillingChange}
+            />
+          )}
 
           {activeTab === 'profile' && (
             <DashboardProfileTab
               theme={theme}
+              account={account}
+              onPasswordChange={(changed) => {
+                onAccountChange(changed);
+                onNotify('Your password is saved. Other devices are signed out.');
+              }}
               profile={profile}
+              roles={roles}
               jobPreferences={jobPreferences}
               skillsCompanies={skillsCompanies}
               plan={plan}
               alertsEnabled={alertsEnabled}
               onDetailsChange={onDetailsChange}
               onSelectTab={setActiveTab}
-              onDeleteData={onDeleteData}
+              onDeleteAccount={onDeleteAccount}
             />
           )}
         </div>
@@ -418,8 +487,6 @@ export function DashboardView({
       {openJob && (
         <JobDetailsModal
           job={openJob}
-          isSaved={savedIds.includes(openJob.id)}
-          isApplied={appliedIds.includes(openJob.id)}
           onToggleSaved={() => toggleSaved(openJob)}
           onToggleApplied={() => toggleApplied(openJob)}
           onClose={closeJob}

@@ -3,9 +3,11 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
-# Vite puts this into the page at build time, so a new client id needs a new build. It is not a secret.
+# Vite puts these into the page at build time, so a change needs a new build. They are not secrets.
 ARG VITE_GOOGLE_CLIENT_ID
 ENV VITE_GOOGLE_CLIENT_ID=$VITE_GOOGLE_CLIENT_ID
+ARG VITE_RESUME_ENABLED
+ENV VITE_RESUME_ENABLED=$VITE_RESUME_ENABLED
 RUN npm run build
 
 FROM nginx:alpine AS runtime

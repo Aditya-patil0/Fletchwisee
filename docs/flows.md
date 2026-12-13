@@ -2,7 +2,7 @@
 
 How data moves through the system, from a user signing in to an email arriving. Diagrams are Mermaid (rendered by GitHub and the VS Code Markdown preview). Behaviour details and SQL are in [workers.md](workers.md); tables are in [schema.md](schema.md).
 
-Legend: **planned** means designed but not coded yet. The schema, migrations, `/health`, recovery statements A to C, email sending (W3) and Google sign-in exist today.
+Legend: **planned** means designed but not coded yet. The schema, migrations, `/health`, recovery statements A to F, job fetching (W1), email sending (W3), sign-in, onboarding and the dashboard exist today.
 
 ## 1. System overview
 
@@ -44,7 +44,8 @@ sequenceDiagram
     W0->>DB: A stuck schedule rows (attempts left) to pending
     W0->>DB: B stuck schedule rows (attempts used) to failed
     W0->>DB: C stale pending rows to idle
-    W0->>DB: D, E, F emails and fetch runs (planned)
+    W0->>DB: F orphan fetch runs to failed
+    W0->>DB: D, E stuck and stale emails
     W0->>DB: COMMIT
     W0-->>Host: log one summary line
     Host->>W: start workers in registration order
@@ -63,7 +64,7 @@ flowchart TD
     W1 -->|log| FR[(fetch_runs)]
     W1 -->|status per company| Co[(companies)]
     W1 -->|step 9: plan the slot| NS[(notification_schedule<br/>QUEUE 1<br/>idle to pending)]
-    NS -->|claim, SKIP LOCKED, every 1 min| W2[W2 Prepare]
+    NS -->|claim, every 1 min| W2[W2 Prepare]
     JR --> W2
     Jobs --> W2
     UP[(user_roles, user_company_types,<br/>user_preferences)] --> W2
@@ -122,24 +123,23 @@ flowchart TD
     T[Every 1 min] --> Claim[claim up to 50 schedule rows<br/>pending and next_run_at due<br/>status to processing, attempts + 1]
     Claim --> Any{Rows claimed?}
     Any -->|no| T
-    Any -->|yes| Each[for each row]
-    Each --> U{User active, subscribed,<br/>alerts on?}
-    U -->|no| Idle1[schedule row idle]
-    U -->|yes| Cut[cutoff = GREATEST of last delivered job time<br/>and now minus 48 h]
-    Cut --> Match[match query:<br/>user_roles to job_roles to jobs to companies,<br/>company types, NOT EXISTS user_job_deliveries,<br/>optional filters]
-    Match --> Has{Any jobs?}
-    Has -->|no| Idle2[schedule row idle<br/>log skipped: no jobs]
-    Has -->|yes| Limit[plan limit: free keeps 4 newest,<br/>others keep all.<br/>save total_matches]
-    Limit --> Tx[BEGIN<br/>insert email_deliveries ready<br/>insert user_job_deliveries with position<br/>schedule row idle<br/>COMMIT]
-    Tx --> Dup{Unique key<br/>user, slot, local_date hit?}
-    Dup -->|yes: already prepared| Idle3[schedule row idle]
-    Dup -->|no| Done[done]
-    Tx -.->|exception, rollback| Err{attempts < 3?}
+    Any -->|yes| Recent[load the active jobs of the last 48 h<br/>that match a role, once per run]
+    Recent --> Users[load the active users with alerts on:<br/>plan, roles, company types, filters,<br/>jobs already delivered]
+    Users --> Match[match in memory: not delivered yet,<br/>filters, plan limit, total count]
+    Match --> Save[one transaction:<br/>insert email_deliveries ready and user_job_deliveries<br/>for users with matches, all schedule rows idle]
+    Save --> Claim
+    Save -.->|error, nothing saved| Single[try each row on its own]
+    Single -->|ok| Claim
+    Single -->|row fails| Err{attempts < 3?}
     Err -->|yes| Back[pending, next_run_at = now + 1, 5 or 15 min]
     Err -->|no| Failed[schedule row failed]
-    Claim --> Full{Batch was full?}
-    Full -->|yes| Claim
+    Back --> Claim
+    Failed --> Claim
 ```
+
+Notes:
+- No matching jobs, an inactive user, or an email that already exists for that slot and day: no email, and the row goes to `idle`.
+- The matching rules are listed in [workers.md](workers.md#w2-prepare-worker).
 
 ## 6. W3 Send worker flow
 
@@ -213,14 +213,14 @@ stateDiagram-v2
 | Crash point | Left behind | Fixed by |
 |-------------|-------------|----------|
 | W1 mid-run | `fetch_runs` stuck `running` | Recovery F, then the next minute's check retries the slot |
-| W2 after claim, before commit | schedule row `processing` | Recovery A (attempts left) or B (attempts used) |
+| W2 after claim, before commit | schedule row `processing` | Recovery A (attempts left) or B (attempts used). A normal shutdown gives the rows back itself |
 | W2 before claim finishes retry | schedule row `pending` for hours | Recovery C: set to `idle`, skipped rather than sent late |
 | W3 after claim, before result | delivery `sending` | Recovery D: back to `ready`, or `failed` with jobs released |
 | Email prepared but never sent for 3 h | delivery `ready` | Recovery E: `failed`, jobs released |
 | W3 after provider accepted, before marking `sent` | delivery `sending`, email already delivered | Retry may send a duplicate. Accepted; the idempotency key reduces it |
-| Two app instances start together | none | Recovery statements are idempotent; W1 uses the advisory lock; W2 and W3 use `SKIP LOCKED` |
+| Two app instances start together | none | Recovery statements are idempotent; W1 uses the advisory lock; W2 checks the status again when it claims; W3 uses `SKIP LOCKED` |
 
-Recovery A to C and F are implemented. D and E are planned.
+Recovery A to F are implemented.
 
 ## 9. Plan limits
 
@@ -237,9 +237,32 @@ Recovery A to C and F are implemented. D and E are planned.
 
 ## 10. User-facing flows (planned)
 
+### Signing up with a password
+
+Built. A forgotten password takes the same path.
+
+```mermaid
+sequenceDiagram
+    actor U as User
+    participant FE as Frontend
+    participant API as JobAlert.Api
+    participant DB as PostgreSQL
+    U->>FE: "Create an account", email
+    FE->>API: POST /api/auth/password/link
+    API-->>U: email with a link, valid for one hour
+    U->>FE: opens /set-password#token=...
+    FE->>API: POST /api/auth/password/link/info
+    API-->>FE: email, new account or not
+    U->>FE: full name, username, password
+    FE->>API: POST /api/auth/password
+    API->>API: check the link and the password rules, hash the password
+    API->>DB: create the user, or update password_hash
+    API-->>FE: session cookie and dashboard
+```
+
 ### Sign-in and onboarding
 
-Sign-in is built; saving the profile is not. The onboarding and user dashboard screens exist, but use browser storage instead of these API calls, and do not collect a date of birth; see [frontend.md](frontend.md#mocked-parts-replace-before-any-deployment).
+Built.
 
 ```mermaid
 sequenceDiagram
@@ -251,26 +274,87 @@ sequenceDiagram
     FE->>API: Google ID token
     API->>API: validate token (Google:ClientId)
     API->>DB: create or update users by google_sub (plan free, timezone Asia/Kolkata)
-    API-->>FE: session cookie (JWT signed with Jwt:Key), user and onboardingCompleted
-    U->>FE: onboarding: phone, date of birth, roles (1 to 5), company types (1 to 3), optional filters, slot times
-    FE->>API: save profile
-    API->>API: encrypt phone and date of birth
-    API->>DB: update users, user_preferences, user_roles, user_company_types
-    API->>DB: upsert notification_schedule rows (status idle, local_time per slot), enabled slots capped by the plan
+    API-->>FE: session cookie (JWT signed with Jwt:Key) and the dashboard
+    opt first time, no password yet (within 10 minutes of signing in)
+        U->>FE: username and password, or "Not now"
+        FE->>API: PUT /api/me/password
+    end
+    loop steps 1 to 3: personal details, preferences, skills
+        U->>FE: fills in a step
+        FE->>API: PUT /api/me/details with that part
+        API->>DB: update users (phone encrypted), user_preferences, user_roles, user_company_types
+    end
+    U->>FE: chooses the plan (Free only, nothing to save) and finishes
+    FE->>API: PUT /api/me/details with the alert slots
+    API->>DB: insert notification_schedule rows (status idle, local_time per slot), capped by the plan
     API->>DB: users.onboarding_completed = true
+    API-->>FE: dashboard with the matching jobs
 ```
 
 Until `onboarding_completed` is true, W1's slot plan skips the user.
 
+### Opening and using the dashboard
+
+Built. One call loads everything. Tabs, search and filters work on what is loaded.
+
+```mermaid
+sequenceDiagram
+    actor U as User
+    participant FE as Frontend
+    participant API as JobAlert.Api
+    participant DB as PostgreSQL
+    U->>FE: opens the app
+    FE->>API: GET /api/dashboard
+    API->>DB: at most 6 queries: session, answers, roles, matching jobs, saved jobs, recent alerts
+    API-->>FE: dashboard, or 401 for the sign-in screen
+    opt saves a job or marks it as applied
+        U->>FE: click, shown at once
+        FE->>API: PUT /api/me/jobs/{id}
+        API->>DB: insert, update or delete the user_jobs row
+    end
+    opt edits the profile
+        FE->>API: PUT /api/me/details
+        API-->>FE: new dashboard, with the jobs for the new preferences
+    end
+```
+
+### Buying a paid plan
+
+Built. The browser never changes the plan: Razorpay's webhook does, and the page waits until the dashboard shows it.
+
+```mermaid
+sequenceDiagram
+    actor U as User
+    participant FE as Frontend (our payment page)
+    participant API as JobAlert.Api
+    participant RZ as Razorpay
+    participant DB as PostgreSQL
+    U->>FE: Upgrade to Pro, then Pay
+    FE->>API: POST /api/billing/subscribe
+    API->>RZ: create subscription (notes: user id, plan code)
+    API-->>FE: key id and subscription id
+    FE->>RZ: open Razorpay checkout, user pays
+    RZ-->>FE: paid (not trusted)
+    RZ->>API: webhook subscription.charged (signed)
+    API->>API: check signature and amount
+    API->>DB: payment, subscription, users.plan_id, audit, in one save
+    loop every 2 s, up to 90 s
+        FE->>API: GET /api/dashboard
+    end
+    API-->>FE: plan is Pro
+```
+
+After the paid period, `BillingExpiryWorker` (or the cancel webhook) returns the user to Free. Cancelling stops renewal at Razorpay and keeps the plan to the end of the period.
+
 ### Changing a slot time or pausing alerts
 
 - A new `local_time` for a slot updates its `notification_schedule` row; if a slot is already due today the API may set it `pending` with the new `next_run_at`.
-- `users.alerts_enabled = false` is a global pause: W1 does not plan the user and W2 returns the row to `idle`.
+- `users.alerts_enabled = false` is a global pause (built: the switch on the Alerts tab, `PUT /api/me/alerts`): W1 does not plan the user and W2 returns the row to `idle`.
 - Unsubscribe (link in the email, or complaint webhook) sets `users.unsubscribed_at`: W1 does not plan, W2 and W3 drop the work.
 
 ### Admin: companies and roles
 
-This is the target flow. Today the admin screens work on sample data, in local development only; see [frontend.md](frontend.md#admin-dashboard).
+Built: the admin pages for companies and roles use `/api/admin/companies` and `/api/admin/roles`, and every change is audited; see [frontend.md](frontend.md#admin-dashboard).
 
 ```mermaid
 flowchart LR
@@ -302,13 +386,17 @@ sequenceDiagram
 | Flow | Code location | State |
 |------|---------------|-------|
 | Startup, recovery A to C | `JobAlert.Workers/Recovery/StartupRecoveryService.cs` | done |
-| Recovery D and E | same file, documented in its comments | planned |
+| Recovery D and E | same file | done |
 | Recovery F (orphan fetch runs) | same file | done |
 | Fetch (W1) | `JobAlert.Workers/Fetch/FetchWorker.cs` (timer), `FetchProcessor.cs` (the run), `SlotScheduler.cs` (due check) | done; checked once against the real Greenhouse API |
-| Prepare (W2) | `JobAlert.Workers/Prepare/PrepareWorker.cs` | stub with documented steps |
+| Prepare (W2) | `JobAlert.Workers/Prepare/PrepareWorker.cs` and `PrepareProcessor.cs` | done |
 | Send (W3) | `JobAlert.Workers/Send/SendWorker.cs` and `SendProcessor.cs` | done; real Brevo smoke test pending |
 | Tables, constraints, indexes | `JobAlert.Infrastructure/Persistence/Configurations/*.cs` and `Migrations/` | done |
 | Greenhouse client, `IJobSource` | `JobAlert.Core/Jobs/IJobSource.cs`, `JobAlert.Infrastructure/Jobs/GreenhouseJobSource.cs` | done |
 | `IEmailSender` and Brevo SMTP sender | `JobAlert.Core/Email/`, `JobAlert.Infrastructure/Email/SmtpEmailSender.cs` | done |
 | Google sign-in, session, admin role | `JobAlert.Api/Auth/`, `Controllers/AuthController.cs`, `MeController.cs`; `frontend/src/auth/`, `src/api/` | done; a test with a real Google client id is pending |
-| Onboarding, admin, webhooks | `JobAlert.Api` | planned |
+| Password sign-up, sign-in and change | `JobAlert.Api/Auth/Password*.cs`, `Controllers/PasswordController.cs`; `frontend/src/components/SetPasswordCard.tsx`, `NewPasswordForm.tsx` | done; a test with real Brevo settings is pending |
+| Onboarding, dashboard, saved jobs, account deletion | `JobAlert.Api/Profile/`, `Controllers/DashboardController.cs`; `frontend/src/api/dashboard.ts`, `src/App.tsx` | done |
+| Admin companies, roles, health | `JobAlert.Api/Admin/CompanyAdmin.cs`, `RoleAdmin.cs`, `HealthAdmin.cs`, `Controllers/Admin*Controller.cs`; `frontend/src/api/admin.ts`, `components/Admin*.tsx` | done |
+| Admin users, activity log | `JobAlert.Api/Admin/UserAdmin.cs`, `ActivityAdmin.cs`; `frontend/src/components/AdminUsersTab.tsx`, `AdminActivityTab.tsx` | done |
+| Admin insights, webhooks | `JobAlert.Api` | planned |

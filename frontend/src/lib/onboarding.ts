@@ -4,11 +4,7 @@ import type { JobPreferencesData } from '../components/JobPreferencesStep';
 import type { UserProfileData } from '../components/PersonalDetailsCard';
 import type { SkillsCompaniesData } from '../components/SkillsCompaniesStep';
 
-/**
- * MOCK onboarding store: keeps each user's answers in this browser's localStorage, keyed by email.
- * Nothing is sent to the API. Replace with API calls when the profile endpoint exists.
- * See docs/frontend.md.
- */
+/** The answers of a user. Each part is there once its onboarding step is complete. */
 export interface OnboardingRecord {
   profile?: UserProfileData;
   preferences?: JobPreferencesData;
@@ -19,57 +15,42 @@ export interface OnboardingRecord {
   alertsEnabled?: boolean;
 }
 
-const ONBOARDING_KEY = 'fletchwise_onboarding_v4';
+/** The highest onboarding step these answers complete, or -1 for none. */
+export function getMaxCompletedStep(saved: OnboardingRecord): number {
+  if (saved.alerts) return 5; // the last step has no answers, so this means everything is done
+  if (saved.selectedPlan) return 3;
+  if (saved.skillsCompanies) return 2;
+  if (saved.preferences) return 1;
+  return saved.profile ? 0 : -1;
+}
 
-function readAll(): Record<string, OnboardingRecord> {
+/*
+ * The sample user exists in local development only and has no account, so this browser keeps their
+ * answers. Everyone else's are saved by the API.
+ */
+const SAMPLE_KEY = 'fletchwise_sample_v1';
+
+export function loadSampleAnswers(): OnboardingRecord {
   try {
-    const raw = window.localStorage.getItem(ONBOARDING_KEY);
-    return raw ? (JSON.parse(raw) as Record<string, OnboardingRecord>) : {};
+    return JSON.parse(window.localStorage.getItem(SAMPLE_KEY) ?? '{}') as OnboardingRecord;
   } catch {
-    // Storage blocked or data unreadable: treat as a new user.
-    return {};
+    return {}; // storage blocked or data unreadable: start again
   }
 }
 
-export function loadOnboarding(email: string): OnboardingRecord | null {
-  return readAll()[email.toLowerCase()] ?? null;
-}
-
-/**
- * The highest onboarding step these saved answers complete, or -1 for none. Step 2 is not counted on
- * its own, because step 1 already saves a first version of its answers.
- */
-export function getMaxCompletedStep(saved: OnboardingRecord | null): number {
-  if (saved?.alerts) return 5; // the last step has no answers, so this means everything is done
-  if (saved?.selectedPlan) return 3;
-  if (saved?.skillsCompanies) return 2;
-  return saved?.profile ? 0 : -1;
-}
-
-/** Deletes everything saved for this user. Returns false if the browser refused. */
-export function deleteOnboarding(email: string): boolean {
+export function saveSampleAnswers(changes: OnboardingRecord): void {
   try {
-    const all = readAll();
-    delete all[email.toLowerCase()];
-    window.localStorage.setItem(ONBOARDING_KEY, JSON.stringify(all));
-    return true;
+    const answers = { ...loadSampleAnswers(), ...changes };
+    window.localStorage.setItem(SAMPLE_KEY, JSON.stringify(answers));
   } catch {
-    return false;
+    // Storage is blocked. The answers still work until the page is reloaded.
   }
 }
 
-/**
- * Merges `changes` into the user's saved record, so each step saves only its own part.
- * Returns false if the browser refused to save, for example when a large photo exceeds the quota.
- */
-export function saveOnboarding(email: string, changes: OnboardingRecord): boolean {
+export function deleteSampleAnswers(): void {
   try {
-    const all = readAll();
-    const key = email.toLowerCase();
-    all[key] = { ...all[key], ...changes };
-    window.localStorage.setItem(ONBOARDING_KEY, JSON.stringify(all));
-    return true;
+    window.localStorage.removeItem(SAMPLE_KEY);
   } catch {
-    return false;
+    // Storage is blocked, so there is nothing to delete.
   }
 }

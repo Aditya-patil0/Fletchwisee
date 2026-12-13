@@ -1,8 +1,8 @@
 # Fletchwise
 
-Users sign in with Google, save their job preferences, and receive emails of fresh job openings at the times they choose. Jobs come from the public Greenhouse Job Board API for a company list that admins maintain from a UI.
+Users sign in with Google or a password, save their job preferences, and receive emails of fresh job openings at the times they choose. Jobs come from the public Greenhouse Job Board API for a company list that admins maintain from a UI.
 
-Work in progress. In place: the database schema (17 tables, 5 migrations), startup recovery statements A to C, email sending (W3), Google sign-in, and the first UI screens: sign-in, all six onboarding steps (Free plan only), the user dashboard (sample jobs), and the admin dashboard (sample data, local development only). Every page has its own address. Only sign-in is connected to the API; onboarding answers are still saved **only in the browser**. Not implemented yet: the fetch and prepare workers, the rest of the API behind the UI, and billing. See [docs/frontend.md](docs/frontend.md) for what is built and what is mocked. The full design is in the High-Level Design document (`Job-Alert-App-HLD.pdf`, draft v1).
+Work in progress. In place: the database schema (18 tables, 7 migrations), startup recovery statements A to F, job fetching (W1), email preparation (W2) and sending (W3), sign-in with Google or a password, all six onboarding steps (Free plan only), the user dashboard, which loads with a single API call, and the admin pages for health, companies, roles, users, plans and the activity log (admins only). Not implemented yet: admin insights (sample data in local development), unsubscribe, and billing. See [docs/frontend.md](docs/frontend.md) for what is built and what is mocked. The full design is in the High-Level Design document (`Job-Alert-App-HLD.pdf`, draft v1).
 
 ## Tech stack
 
@@ -20,13 +20,13 @@ backend/
   JobAlert.sln
   Dockerfile
   src/
-    JobAlert.Api            ASP.NET Core Web API (Program.cs, /health, sign-in)
+    JobAlert.Api            ASP.NET Core Web API (Program.cs, /health, sign-in, dashboard)
     JobAlert.Core           domain types (empty for now)
     JobAlert.Infrastructure EF Core / Npgsql data access (references Core)
     JobAlert.Workers        startup recovery and the three workers (references Core, Infrastructure)
       Recovery/             W0 StartupRecoveryService
       Fetch/                W1 FetchWorker, FetchOptions
-      Prepare/              W2 PrepareWorker, PrepareOptions
+      Prepare/              W2 PrepareWorker, PrepareProcessor, PrepareOptions
       Send/                 W3 SendWorker, SendProcessor, SendOptions, email templates
   tests/
     JobAlert.Core.Tests     xUnit placeholder test
@@ -46,10 +46,11 @@ Project references: `Api -> Core, Infrastructure, Workers`; `Infrastructure -> C
 ```bash
 cp .env.example .env
 # set Jwt__Key in .env to the output of: openssl rand -base64 48
+# set Encryption__Key in .env to the output of: openssl rand -base64 32
 docker compose up --build
 ```
 
-The backend does not start with the dummy `Jwt__Key`, because anyone could use it to forge a session. Sign-in also needs a real `Google__ClientId`; see [docs/backend-architecture.md](docs/backend-architecture.md#sign-in).
+The backend does not start with the dummy keys, because anyone could use them to forge a session or read phone numbers. Keep `Encryption__Key` safe and do not change it: phone numbers saved with another key cannot be read any more. Sign-in also needs a real `Google__ClientId`; see [docs/backend-architecture.md](docs/backend-architecture.md#sign-in).
 
 Podman works too: run `podman machine start` once, then `podman compose up --build`.
 
@@ -67,7 +68,7 @@ Workers never call each other. They only read and write tables, through two queu
 ```
 Greenhouse -> W1 fetch -> jobs, job_roles, fetch_runs, companies
                        -> notification_schedule (pending, at the user's time)   QUEUE 1
-              W2 prepare (claims with SKIP LOCKED, every 1 min)
+              W2 prepare (claims due rows, every 1 min)
                        -> email_deliveries (ready) + user_job_deliveries         QUEUE 2 (outbox)
               W3 send (claims with SKIP LOCKED, every 150 s)
                        -> email provider -> sent / retry / failed
@@ -76,8 +77,8 @@ W0 startup recovery runs once, first: migrations, then repairs stuck rows in bot
 
 | # | Worker | Runs | Job | Status |
 |---|--------|------|-----|--------|
-| W0 | `StartupRecoveryService` | once at start | migrate, repair stuck rows | migrations and A to C done, D to F planned |
-| W1 | `FetchWorker` | checks every minute, fetches at 3 slot times | jobs in, role matches stored, slots planned | stub |
+| W0 | `StartupRecoveryService` | once at start | migrate, repair stuck rows | migrations and statements A to F done |
+| W1 | `FetchWorker` | checks every minute, fetches at 3 slot times | jobs in, role matches stored, slots planned | done |
 | W2 | `PrepareWorker` | every 1 minute | match jobs to each due user, create the email record | stub |
 | W3 | `SendWorker` | every 150 seconds | send via Brevo SMTP, retry, record the result | done, smoke test pending |
 
@@ -94,7 +95,7 @@ When `Workers__Enabled=true`, the backend runs a recovery step at startup, befor
 2. `processing` rows locked longer than `StuckAfterMinutes` with `MaxAttempts` or more attempts become `failed`.
 3. `pending` rows overdue by more than `StaleAfterHours` become `idle` (skipped, not sent late).
 
-Planned next (not implemented yet): D) stuck `sending` emails go back to `ready` or become `failed`, E) stale `ready` emails become `failed`, F) orphan `running` fetch runs become `failed`. For D and E the jobs are released by deleting that delivery's `user_job_deliveries` rows.
+Also done: D) stuck `sending` emails go back to `ready` or become `failed`, E) stale `ready` emails become `failed`, F) orphan `running` fetch runs become `failed`. For D and E the jobs are released by deleting that delivery's `user_job_deliveries` rows.
 
 It logs one line, for example `Startup recovery done: 0 reset, 0 failed, 0 skipped`. If the database is unreachable the backend fails to start. Thresholds are in the `Recovery` section of `backend/src/JobAlert.Api/appsettings.json` (defaults 15 minutes, 3 hours, 3 attempts). With workers disabled (for example API-only), neither migrations nor recovery run.
 

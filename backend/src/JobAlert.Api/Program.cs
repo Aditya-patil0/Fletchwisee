@@ -1,4 +1,7 @@
+using JobAlert.Api.Admin;
 using JobAlert.Api.Auth;
+using JobAlert.Api.Billing;
+using JobAlert.Api.Profile;
 using JobAlert.Infrastructure;
 using JobAlert.Workers;
 
@@ -6,7 +9,10 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddControllers();
 builder.Services.AddInfrastructure(builder.Configuration);
-builder.Services.AddGoogleSignIn(builder.Configuration);
+builder.Services.AddSignIn(builder.Configuration);
+builder.Services.AddProfile(builder.Configuration);
+builder.Services.AddAdmin();
+builder.Services.AddBilling();
 
 if (builder.Configuration.GetValue<bool>("Workers:Enabled"))
 {
@@ -15,7 +21,10 @@ if (builder.Configuration.GetValue<bool>("Workers:Enabled"))
 }
 
 var app = builder.Build();
+app.Services.GetRequiredService<DummyPassword>(); // takes a moment to make, so not during a request
 
+app.UseForwardedHeaders(); // first, so the rate limits see the client's address
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 

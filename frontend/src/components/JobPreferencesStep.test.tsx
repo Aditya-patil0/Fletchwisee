@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
+import { SAMPLE_ROLES } from '../data/roles'
 import { JobPreferencesStep, type JobPreferencesData } from './JobPreferencesStep'
 
 const VALID: JobPreferencesData = {
-  primaryRole: 'Frontend Developer',
+  primaryRole: 'Frontend Engineer',
   secondaryRole: '',
   workModes: ['Hybrid'],
   preferredLocations: ['Pune'],
@@ -13,7 +14,7 @@ const VALID: JobPreferencesData = {
 // The step's data lives in its parent, so the tests need a small stateful one.
 function Harness({ initial, onNext }: { initial: JobPreferencesData; onNext: () => void }) {
   const [data, setData] = useState(initial)
-  return <JobPreferencesStep data={data} onChange={setData} onBack={() => {}} onNext={onNext} />
+  return <JobPreferencesStep roles={SAMPLE_ROLES} data={data} onChange={setData} onBack={() => {}} onNext={onNext} />
 }
 
 function setup(changes: Partial<JobPreferencesData> = {}) {
@@ -57,16 +58,16 @@ describe('JobPreferencesStep', () => {
   it('does not offer the primary role as the second role', () => {
     setup()
     fireEvent.click(screen.getByLabelText('Secondary role'))
-    expect(screen.getByRole('option', { name: /backend developer/i })).toBeInTheDocument()
-    expect(screen.queryByRole('option', { name: /frontend developer/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('option', { name: /backend engineer/i })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: /frontend engineer/i })).not.toBeInTheDocument()
   })
 
   it('clears the second role when it is picked as the primary role', () => {
-    const onNext = setup({ secondaryRole: 'Backend Developer' })
+    const onNext = setup({ secondaryRole: 'Backend Engineer' })
     fireEvent.click(screen.getByLabelText('Primary role'))
-    fireEvent.click(screen.getByRole('option', { name: /backend developer/i }))
+    fireEvent.click(screen.getByRole('option', { name: /backend engineer/i }))
     click('Next')
-    expect(onNext).toHaveBeenCalledWith({ ...VALID, primaryRole: 'Backend Developer', secondaryRole: '' })
+    expect(onNext).toHaveBeenCalledWith({ ...VALID, primaryRole: 'Backend Engineer', secondaryRole: '' })
   })
 
   it('stops at two cities', () => {

@@ -20,6 +20,11 @@
     background-color: #f4f2fc;
     color: #13111c;
   }
+
+  /* Edge adds its own show-password button; ours is in PasswordField. */
+  input::-ms-reveal {
+    display: none;
+  }
 }
 
 .fletchwise-left-bg {
@@ -194,4 +199,14 @@
   .animate-dash-orbit-slow {
     animation: none !important;
   }
+}
+
+/* A form whose answers are being sent: no second click, and no typing that would be lost. */
+.dim-while-busy {
+  transition: opacity 0.15s;
+}
+
+.dim-while-busy[aria-busy='true'] {
+  opacity: 0.6;
+  pointer-events: none;
 }

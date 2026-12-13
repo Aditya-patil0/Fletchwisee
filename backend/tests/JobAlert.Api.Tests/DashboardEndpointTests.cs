@@ -1,0 +1,306 @@
+using System.Data.Common;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using JobAlert.Core.Entities;
+using JobAlert.Infrastructure.Persistence;
+using JobAlert.Workers.Tests;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace JobAlert.Api.Tests;
+
+[Collection(PostgresCollection.Name)]
+public class DashboardEndpointTests(PostgresFixture pg)
+{
+    private const int Backend = 1, Frontend = 2; // seeded roles
+    private const string Photo = "data:image/jpeg;base64,/9j/4AAQ";
+
+    private static readonly object Profile = new
+    {
+        fullName = "Asha Iyer", phone = "+919000000000", phoneCountry = "IN", phoneOnWhatsApp = true,
+        city = "Pune, Maharashtra", linkedinUrl = "asha-iyer", photo = Photo,
+    };
+
+    private static readonly object Skills = new
+    {
+        skills = new[] { "C#", "SQL", "Docker" }, experience = "3–5 yrs", companyTypes = new[] { "product", "gcc" },
+        dreamCompanies = new[] { "Google" }, qualification = "B.Tech / B.E.",
+    };
+
+    private static object Preferences(string[]? workModes = null, string[]? locations = null, string? secondary = "Frontend Engineer") =>
+        new { primaryRole = "Backend Engineer", secondaryRole = secondary, workModes = workModes ?? ["remote", "hybrid"], locations = locations ?? ["Pune, Maharashtra"] };
+
+    private async Task<ApiFactory> NewApiAsync() => new(await pg.CreateDatabaseAsync());
+
+    private static Task<HttpResponseMessage> SaveAsync(HttpClient client, object details) =>
+        client.PutAsJsonAsync("/api/me/details", details);
+
+    private static Task<JsonElement> GetAsync(HttpClient client) => client.GetFromJsonAsync<JsonElement>("/api/dashboard");
+
+    /// <summary>A signed-in user who finished onboarding.</summary>
+    private static async Task<HttpClient> OnboardedClientAsync(ApiFactory api, string account = "asha")
+    {
+        var client = await api.SignedInClientAsync(account);
+        var saved = await SaveAsync(client, new { profile = Profile, preferences = Preferences(), skills = Skills, alertSlots = new[] { "morning" } });
+        Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync());
+        return client;
+    }
+
+    /// <summary>Adds a job and returns its id. By default one that matches <see cref="OnboardedClientAsync"/>.</summary>
+    private static async Task<long> AddJobAsync(
+        AppDbContext db, string title, string workMode = "hybrid", string? location = "Pune, India", short companyType = 2,
+        int role = Backend, double daysOld = 1, bool active = true)
+    {
+        var company = await db.Companies.FirstOrDefaultAsync(c => c.CompanyTypeId == companyType);
+        if (company is null)
+        {
+            db.Companies.Add(company = new Company { Name = $"Company {companyType}", AtsSlug = $"c{companyType}", CompanyTypeId = companyType });
+            await db.SaveChangesAsync();
+        }
+        var job = new Job
+        {
+            CompanyId = company.Id, ExternalId = Guid.NewGuid().ToString("N"), Title = title, Location = location, WorkMode = workMode,
+            Url = "https://jobs.example.com/1", DescriptionText = new string('x', 5000), IsActive = active,
+            FirstSeenAt = DateTimeOffset.UtcNow.AddDays(-daysOld),
+        };
+        db.Jobs.Add(job);
+        await db.SaveChangesAsync();
+        db.JobRoleMatches.Add(new JobRoleMatch { JobId = job.Id, RoleId = role });
+        await db.SaveChangesAsync();
+        return job.Id;
+    }
+
+    private static string[] Titles(JsonElement dashboard) =>
+        dashboard.GetProperty("jobs").EnumerateArray().Select(j => j.GetProperty("title").GetString()!).ToArray();
+
+    [Fact]
+    public async Task Needs_a_session()
+    {
+        await using var api = await NewApiAsync();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await api.CreateClient().GetAsync("/api/dashboard")).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_new_user_gets_the_roles_and_nothing_else()
+    {
+        await using var api = await NewApiAsync();
+        var dashboard = await GetAsync(await api.SignedInClientAsync("asha"));
+
+        Assert.Equal("asha@example.com", dashboard.GetProperty("user").GetProperty("email").GetString());
+        foreach (var part in new[] { "profile", "preferences", "skills" })
+            Assert.Equal(JsonValueKind.Null, dashboard.GetProperty(part).ValueKind);
+        Assert.Equal(8, dashboard.GetProperty("roles").GetArrayLength());
+        Assert.Empty(Titles(dashboard));
+    }
+
+    [Fact]
+    public async Task Saves_each_step_and_completes_onboarding_with_the_last()
+    {
+        await using var api = await NewApiAsync();
+        var client = await api.SignedInClientAsync("asha");
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await SaveAsync(client, new { alertSlots = new[] { "morning" } })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await SaveAsync(client, new { profile = Profile })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await SaveAsync(client, new { preferences = Preferences() })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await SaveAsync(client, new { skills = Skills })).StatusCode);
+        var done = await SaveAsync(client, new { alertSlots = new[] { "morning" } });
+        Assert.Equal(HttpStatusCode.OK, done.StatusCode);
+
+        // The answer to a save and a later load are the same.
+        var dashboard = await GetAsync(client);
+        Assert.Equal(dashboard.GetRawText(), await done.Content.ReadAsStringAsync());
+        Assert.True(dashboard.GetProperty("user").GetProperty("onboardingCompleted").GetBoolean());
+        var profile = dashboard.GetProperty("profile");
+        Assert.Equal("Asha Iyer", profile.GetProperty("fullName").GetString());
+        Assert.Equal("+919000000000", profile.GetProperty("phone").GetString());
+        Assert.Equal(Photo, profile.GetProperty("photo").GetString());
+        Assert.Equal("Backend Engineer", dashboard.GetProperty("preferences").GetProperty("primaryRole").GetString());
+        Assert.Equal("Frontend Engineer", dashboard.GetProperty("preferences").GetProperty("secondaryRole").GetString());
+        Assert.Equal("3–5 yrs", dashboard.GetProperty("skills").GetProperty("experience").GetString());
+        Assert.Equal(["product", "gcc"], dashboard.GetProperty("skills").GetProperty("companyTypes").EnumerateArray().Select(t => t.GetString()!));
+
+        await using var db = api.NewContext();
+        var user = await db.Users.SingleAsync();
+        Assert.DoesNotContain("9000000000", user.PhoneEncrypted);
+        Assert.Equal((short)3, (await db.UserPreferences.SingleAsync()).ExperienceYears);
+        var slot = await db.NotificationSchedules.SingleAsync();
+        Assert.Equal(("morning", new TimeOnly(7, 30), true, "idle"), (slot.SlotType, slot.LocalTime, slot.IsEnabled, slot.Status));
+    }
+
+    [Fact]
+    public async Task Changing_roles_replaces_the_old_ones()
+    {
+        await using var api = await NewApiAsync();
+        var client = await OnboardedClientAsync(api);
+
+        await SaveAsync(client, new { preferences = new { primaryRole = "Frontend Engineer", secondaryRole = "Data Engineer", workModes = new[] { "remote" }, locations = Array.Empty<string>() } });
+
+        var preferences = (await GetAsync(client)).GetProperty("preferences");
+        Assert.Equal("Frontend Engineer", preferences.GetProperty("primaryRole").GetString());
+        Assert.Equal("Data Engineer", preferences.GetProperty("secondaryRole").GetString());
+        Assert.Equal(0, preferences.GetProperty("locations").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task Refuses_values_the_forms_do_not_allow()
+    {
+        await using var api = await NewApiAsync();
+        var client = await OnboardedClientAsync(api);
+        object[] invalid =
+        [
+            new { profile = new { fullName = "A", phone = "12", phoneCountry = "IN", phoneOnWhatsApp = true, city = "Pune" } },
+            new { profile = new { fullName = "A", phone = "+919000000000", phoneCountry = "IN", phoneOnWhatsApp = true, city = "Pune", photo = "https://example.com/a.png" } },
+            new { profile = new { fullName = "A" } },
+            new { preferences = Preferences(workModes: ["moon"]) },
+            new { preferences = Preferences(locations: []) },
+            new { preferences = new { primaryRole = "Astronaut", workModes = new[] { "remote" }, locations = Array.Empty<string>() } },
+            new { skills = new { skills = new[] { "C#" } } },
+            new { alertSlots = new[] { "midnight" } },
+            new { alertSlots = new[] { "morning", "evening" } }, // the free plan has one alert a day
+        ];
+
+        foreach (var details in invalid)
+            Assert.Equal(HttpStatusCode.BadRequest, (await SaveAsync(client, details)).StatusCode);
+
+        Assert.Equal("Asha Iyer", (await GetAsync(client)).GetProperty("profile").GetProperty("fullName").GetString());
+    }
+
+    [Fact]
+    public async Task Lists_only_matching_jobs_newest_first()
+    {
+        await using var api = await NewApiAsync();
+        await using var db = api.NewContext();
+        await AddJobAsync(db, "Older match", daysOld: 5);
+        await AddJobAsync(db, "Remote anywhere", workMode: "remote", location: "Berlin", role: Frontend, daysOld: 2);
+        await AddJobAsync(db, "Other city", location: "Mumbai, India");
+        await AddJobAsync(db, "Other work mode", workMode: "onsite");
+        await AddJobAsync(db, "Other role", role: 5);
+        await AddJobAsync(db, "Other company type", companyType: 1);
+        await AddJobAsync(db, "Closed", active: false);
+        await AddJobAsync(db, "Too old", daysOld: 31);
+
+        var dashboard = await GetAsync(await OnboardedClientAsync(api));
+
+        Assert.Equal(["Remote anywhere", "Older match"], Titles(dashboard));
+        Assert.False(dashboard.GetProperty("hasMoreJobs").GetBoolean());
+        var job = dashboard.GetProperty("jobs")[0];
+        Assert.Equal("Company 2", job.GetProperty("company").GetString());
+        Assert.Equal("product", job.GetProperty("companyType").GetString());
+        Assert.Equal(400, job.GetProperty("summary").GetString()!.Length);
+    }
+
+    [Fact]
+    public async Task Keeps_saved_and_applied_jobs_even_when_they_no_longer_match()
+    {
+        await using var api = await NewApiAsync();
+        await using var db = api.NewContext();
+        var matching = await AddJobAsync(db, "Matching");
+        var other = await AddJobAsync(db, "Closed", active: false);
+        var client = await OnboardedClientAsync(api);
+
+        async Task<HttpStatusCode> MarkAsync(long id, bool saved, bool applied) =>
+            (await client.PutAsJsonAsync($"/api/me/jobs/{id}", new { saved, applied })).StatusCode;
+        Assert.Equal(HttpStatusCode.NoContent, await MarkAsync(matching, true, false));
+        Assert.Equal(HttpStatusCode.NoContent, await MarkAsync(matching, true, true));
+        Assert.Equal(HttpStatusCode.NoContent, await MarkAsync(other, false, true));
+        Assert.Equal(HttpStatusCode.NotFound, await MarkAsync(999_999, true, false));
+
+        var marks = (await GetAsync(client)).GetProperty("jobs").EnumerateArray().Select(j => (
+            j.GetProperty("title").GetString(), j.GetProperty("matches").GetBoolean(),
+            j.GetProperty("saved").GetBoolean(), j.GetProperty("applied").GetBoolean()));
+        Assert.Equal([("Matching", true, true, true), ("Closed", false, false, true)], marks);
+
+        Assert.Equal(HttpStatusCode.NoContent, await MarkAsync(other, false, false));
+        Assert.Equal(["Matching"], Titles(await GetAsync(client)));
+    }
+
+    [Fact]
+    public async Task Pauses_alerts_and_shows_the_recent_ones()
+    {
+        await using var api = await NewApiAsync();
+        var client = await OnboardedClientAsync(api);
+        await using var db = api.NewContext();
+        var userId = await db.Users.Select(u => u.Id).SingleAsync();
+        db.EmailDeliveries.AddRange(
+            new EmailDelivery { UserId = userId, SlotType = "morning", LocalDate = new(2026, 12, 10), PlanCode = "free", JobCount = 4, Status = "sent", SentAt = DateTimeOffset.UtcNow },
+            new EmailDelivery { UserId = userId, SlotType = "morning", LocalDate = new(2026, 12, 11), PlanCode = "free", JobCount = 2 });
+        await db.SaveChangesAsync();
+
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsJsonAsync("/api/me/alerts", new { enabled = false })).StatusCode);
+
+        var dashboard = await GetAsync(client);
+        Assert.False(dashboard.GetProperty("alertsEnabled").GetBoolean());
+        Assert.Equal(4, Assert.Single(dashboard.GetProperty("recentAlerts").EnumerateArray()).GetProperty("jobCount").GetInt32());
+    }
+
+    [Fact]
+    public async Task Users_see_only_their_own_data()
+    {
+        await using var api = await NewApiAsync();
+        await using var db = api.NewContext();
+        var job = await AddJobAsync(db, "Matching");
+        var asha = await OnboardedClientAsync(api);
+        await asha.PutAsJsonAsync($"/api/me/jobs/{job}", new { saved = true, applied = false });
+
+        var owner = await GetAsync(await api.SignedInClientAsync("owner"));
+
+        Assert.Equal(JsonValueKind.Null, owner.GetProperty("profile").ValueKind);
+        Assert.Empty(Titles(owner));
+    }
+
+    [Fact]
+    public async Task Deleting_the_account_removes_everything_of_this_user_only()
+    {
+        await using var api = await NewApiAsync();
+        await using var db = api.NewContext();
+        var job = await AddJobAsync(db, "Matching");
+        var asha = await OnboardedClientAsync(api);
+        await asha.PutAsJsonAsync($"/api/me/jobs/{job}", new { saved = true, applied = false });
+        await OnboardedClientAsync(api, "owner");
+
+        Assert.Equal(HttpStatusCode.NoContent, (await asha.DeleteAsync("/api/me")).StatusCode);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await asha.GetAsync("/api/dashboard")).StatusCode);
+        Assert.Equal("owner@example.com", (await db.Users.SingleAsync()).Email);
+        Assert.Equal((1, 2, 1, 0), (await db.UserPreferences.CountAsync(), await db.UserRoles.CountAsync(),
+            await db.NotificationSchedules.CountAsync(), await db.UserJobs.CountAsync()));
+    }
+
+    [Fact]
+    public async Task Loads_with_a_fixed_number_of_queries()
+    {
+        var connectionString = await pg.CreateDatabaseAsync();
+        await using var api = new ApiFactory(connectionString);
+        var counter = new QueryCounter();
+        await using var counted = api.WithWebHostBuilder(b => b.ConfigureTestServices(s => s.AddScoped(_ =>
+            new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
+                .UseNpgsql(connectionString).UseSnakeCaseNamingConvention().AddInterceptors(counter).Options))));
+        await using var db = api.NewContext();
+        for (var i = 0; i < 105; i++) await AddJobAsync(db, $"Job {i}");
+        var client = counted.CreateClient();
+        await client.PostAsJsonAsync("/api/auth/google", new { credential = "asha" });
+        await SaveAsync(client, new { profile = Profile, preferences = Preferences(), skills = Skills, alertSlots = new[] { "morning" } });
+
+        counter.Count = 0;
+        var dashboard = await GetAsync(client);
+
+        Assert.Equal(100, dashboard.GetProperty("jobs").GetArrayLength());
+        Assert.True(dashboard.GetProperty("hasMoreJobs").GetBoolean());
+        Assert.Equal(6, counter.Count); // one checks the session, five load the dashboard
+    }
+
+    private sealed class QueryCounter : DbCommandInterceptor
+    {
+        public int Count;
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken ct = default)
+        {
+            Interlocked.Increment(ref Count);
+            return ValueTask.FromResult(result);
+        }
+    }
+}

@@ -51,7 +51,8 @@ internal class CompanyTypeConfiguration : IEntityTypeConfiguration<CompanyType>
         b.HasData(
             new CompanyType { Id = 1, Code = "service", Name = "Service-based" },
             new CompanyType { Id = 2, Code = "product", Name = "Product-based" },
-            new CompanyType { Id = 3, Code = "startup", Name = "Startup" });
+            new CompanyType { Id = 3, Code = "startup", Name = "Startup" },
+            new CompanyType { Id = 4, Code = "gcc", Name = "GCC" });
     }
 }
 
@@ -109,15 +110,24 @@ internal class UserConfiguration : IEntityTypeConfiguration<User>
         {
             t.HasCheckConstraint("ck_users_email_lowercase", "email = lower(email)");
             t.HasCheckConstraint("ck_users_role", "role IN ('user','admin')");
+            t.HasCheckConstraint("ck_users_username_lowercase", "username = lower(username)");
+            t.HasCheckConstraint("ck_users_sign_in", "google_sub IS NOT NULL OR password_hash IS NOT NULL");
         });
 
         b.HasKey(x => x.Id);
         b.Property(x => x.Id).HasDefaultValueSql("gen_random_uuid()");
-        b.Property(x => x.GoogleSub).HasMaxLength(64).IsRequired();
+        b.Property(x => x.GoogleSub).HasMaxLength(64);
         b.Property(x => x.Email).HasMaxLength(320).IsRequired();
+        b.Property(x => x.Username).HasMaxLength(30);
+        b.Property(x => x.PasswordHash);
         b.Property(x => x.FullName).HasMaxLength(200);
         b.Property(x => x.AvatarUrl);
         b.Property(x => x.PhoneEncrypted);
+        b.Property(x => x.PhoneCountry).HasMaxLength(2);
+        b.Property(x => x.PhoneOnWhatsApp).HasColumnName("phone_on_whatsapp").HasDefaultValue(false);
+        b.Property(x => x.City).HasMaxLength(120);
+        b.Property(x => x.LinkedinUrl).HasMaxLength(300);
+        b.Property(x => x.Photo);
         b.Property(x => x.DateOfBirthEncrypted);
         b.Property(x => x.Timezone).HasMaxLength(64).HasDefaultValue("Asia/Kolkata");
         b.Property(x => x.Role).HasMaxLength(16).HasDefaultValue("user");
@@ -130,6 +140,7 @@ internal class UserConfiguration : IEntityTypeConfiguration<User>
         b.Property(x => x.UpdatedAt).HasDefaultValueSql("now()");
 
         b.HasIndex(x => x.GoogleSub).IsUnique();
+        b.HasIndex(x => x.Username).IsUnique();
         b.HasIndex(x => x.Email).IsUnique();
         b.HasIndex(x => x.PlanId);
 
@@ -153,6 +164,9 @@ internal class UserPreferencesConfiguration : IEntityTypeConfiguration<UserPrefe
         b.Property(x => x.SalaryMinLpa).HasPrecision(6, 2);
         b.Property(x => x.SalaryMaxLpa).HasPrecision(6, 2);
         b.Property(x => x.Skills).HasDefaultValueSql("'{}'");
+        b.Property(x => x.Experience).HasMaxLength(20);
+        b.Property(x => x.DreamCompanies).HasDefaultValueSql("'{}'");
+        b.Property(x => x.Qualification).HasMaxLength(100);
         b.Property(x => x.ExcludedKeywords).HasDefaultValueSql("'{}'");
         b.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
         b.Property(x => x.UpdatedAt).HasDefaultValueSql("now()");
@@ -168,6 +182,7 @@ internal class UserRoleConfiguration : IEntityTypeConfiguration<UserRole>
         b.ToTable("user_roles");
 
         b.HasKey(x => new { x.UserId, x.RoleId });
+        b.Property(x => x.IsPrimary).HasDefaultValue(false);
         b.HasIndex(x => x.RoleId);
 
         b.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);

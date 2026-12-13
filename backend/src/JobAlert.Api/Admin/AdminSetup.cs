@@ -1,0 +1,15 @@
+namespace JobAlert.Api.Admin;
+
+public static class AdminSetup
+{
+    public static IServiceCollection AddAdmin(this IServiceCollection services)
+    {
+        services.AddScoped<AdminAudit>();
+        services.AddScoped<CompanyAdmin>();
+        services.AddScoped<RoleAdmin>();
+        services.AddScoped<HealthAdmin>();
+        services.AddScoped<UserAdmin>();
+        services.AddScoped<ActivityAdmin>();
+        return services;
+    }
+}

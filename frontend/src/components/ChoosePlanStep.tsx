@@ -1,4 +1,5 @@
 import { ArrowLeft, Check } from 'lucide-react';
+import { getPlanFeatures, PLANS, type Plan } from '../data/plans';
 
 export type PlanId = 'free' | 'pro' | 'premium';
 
@@ -23,10 +24,47 @@ function ComingSoonButton() {
   );
 }
 
-/**
- * Onboarding step 4: plan choice. Only Free can be chosen; Pro and Premium are shown for information.
- * Prices and limits are fixed text that must match the `plans` table. See docs/frontend.md.
- */
+/** Price, tagline and features of one plan. */
+function PlanSummary({ plan, checkClass }: { plan: Plan; checkClass: string }) {
+  return (
+    <>
+      <div className="mt-2 flex items-baseline gap-1.5">
+        <span className="text-[34px] font-extrabold leading-none tracking-[-0.03em] tabular-nums text-[#111318]">
+          {plan.price}
+        </span>
+        <span className="text-[14px] font-normal text-[#7B8294]">{plan.period}</span>
+      </div>
+
+      <p className="mt-2.5 text-[13.5px] text-[#646A7A]">{plan.tagline}</p>
+
+      <div className="my-5 h-px w-full bg-[#ECEEF4]" />
+
+      <ul className="space-y-3 text-[13.5px] text-[#2A303E]">
+        {getPlanFeatures(plan).map(({ label, comingSoon }) => (
+          <li key={label} className="flex items-start gap-2.5">
+            <Check
+              className={`mt-0.5 h-4 w-4 shrink-0 stroke-[2.4] ${checkClass}`}
+              aria-hidden="true"
+            />
+            <span className="leading-snug">
+              {label}
+              {comingSoon && (
+                <>
+                  {' '}
+                  <span className="mt-0.5 inline-flex items-center rounded-full bg-[#EFEAFF] px-2 py-[1px] text-[10.5px] font-semibold text-[#5B45F5] align-middle whitespace-nowrap">
+                    Coming soon
+                  </span>
+                </>
+              )}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+/** Onboarding step 4: plan choice. Only Free can be chosen; Pro and Premium are shown for information. */
 export function ChoosePlanStep({
   firstName,
   selectedPlan,
@@ -66,40 +104,7 @@ export function ChoosePlanStep({
               <h3 className="text-[17px] font-bold text-[#14171F]">Free</h3>
             </div>
 
-            <div className="mt-2 flex items-baseline gap-1.5">
-              <span className="text-[34px] font-extrabold leading-none tracking-[-0.03em] tabular-nums text-[#111318]">
-                ₹0
-              </span>
-              <span className="text-[14px] font-normal text-[#7B8294]">/ forever</span>
-            </div>
-
-            <p className="mt-2.5 text-[13.5px] text-[#646A7A]">For casual job seekers</p>
-
-            <div className="my-5 h-px w-full bg-[#ECEEF4]" />
-
-            <ul className="space-y-3 text-[13.5px] text-[#2A303E]">
-              <li className="flex items-start gap-2.5">
-                <Check
-                  className="mt-0.5 h-4 w-4 shrink-0 text-[#22A055] stroke-[2.4]"
-                  aria-hidden="true"
-                />
-                <span>1 alert / day</span>
-              </li>
-              <li className="flex items-start gap-2.5">
-                <Check
-                  className="mt-0.5 h-4 w-4 shrink-0 text-[#22A055] stroke-[2.4]"
-                  aria-hidden="true"
-                />
-                <span>4 jobs per email</span>
-              </li>
-              <li className="flex items-start gap-2.5">
-                <Check
-                  className="mt-0.5 h-4 w-4 shrink-0 text-[#22A055] stroke-[2.4]"
-                  aria-hidden="true"
-                />
-                <span>Email only</span>
-              </li>
-            </ul>
+            <PlanSummary plan={PLANS.free} checkClass="text-[#22A055]" />
           </div>
 
           <button
@@ -132,40 +137,7 @@ export function ChoosePlanStep({
               </span>
             </div>
 
-            <div className="mt-2 flex items-baseline gap-1.5">
-              <span className="text-[34px] font-extrabold leading-none tracking-[-0.03em] tabular-nums text-[#111318]">
-                ₹200
-              </span>
-              <span className="text-[14px] font-normal text-[#7B8294]">/ month</span>
-            </div>
-
-            <p className="mt-2.5 text-[13.5px] text-[#646A7A]">Best for active job hunters</p>
-
-            <div className="my-5 h-px w-full bg-[#ECEEF4]" />
-
-            <ul className="space-y-3 text-[13.5px] text-[#2A303E]">
-              <li className="flex items-start gap-2.5">
-                <Check
-                  className="mt-0.5 h-4 w-4 shrink-0 text-[#2563EB] stroke-[2.4]"
-                  aria-hidden="true"
-                />
-                <span>3 alerts / day</span>
-              </li>
-              <li className="flex items-start gap-2.5">
-                <Check
-                  className="mt-0.5 h-4 w-4 shrink-0 text-[#2563EB] stroke-[2.4]"
-                  aria-hidden="true"
-                />
-                <span>All matching jobs</span>
-              </li>
-              <li className="flex items-start gap-2.5">
-                <Check
-                  className="mt-0.5 h-4 w-4 shrink-0 text-[#2563EB] stroke-[2.4]"
-                  aria-hidden="true"
-                />
-                <span>Email + WhatsApp + SMS</span>
-              </li>
-            </ul>
+            <PlanSummary plan={PLANS.pro} checkClass="text-[#2563EB]" />
           </div>
 
           <ComingSoonButton />
@@ -178,45 +150,7 @@ export function ChoosePlanStep({
               <h3 className="text-[17px] font-bold text-[#14171F]">Premium</h3>
             </div>
 
-            <div className="mt-2 flex items-baseline gap-1.5">
-              <span className="text-[34px] font-extrabold leading-none tracking-[-0.03em] tabular-nums text-[#111318]">
-                ₹1,000
-              </span>
-              <span className="text-[14px] font-normal text-[#7B8294]">/ month</span>
-            </div>
-
-            <p className="mt-2.5 text-[13.5px] text-[#646A7A]">For maximum speed &amp; insights</p>
-
-            <div className="my-5 h-px w-full bg-[#ECEEF4]" />
-
-            <ul className="space-y-3 text-[13.5px] text-[#2A303E]">
-              <li className="flex items-start gap-2.5">
-                <Check
-                  className="mt-0.5 h-4 w-4 shrink-0 text-[#1F2433] stroke-[2.4]"
-                  aria-hidden="true"
-                />
-                <span>Everything in Pro</span>
-              </li>
-              <li className="flex items-start gap-2.5">
-                <Check
-                  className="mt-0.5 h-4 w-4 shrink-0 text-[#1F2433] stroke-[2.4]"
-                  aria-hidden="true"
-                />
-                <span>On-demand alerts</span>
-              </li>
-              <li className="flex items-start gap-2.5">
-                <Check
-                  className="mt-0.5 h-4 w-4 shrink-0 text-[#1F2433] stroke-[2.4]"
-                  aria-hidden="true"
-                />
-                <span className="leading-snug">
-                  Resume fit insights{' '}
-                  <span className="mt-0.5 inline-flex items-center rounded-full bg-[#EFEAFF] px-2 py-[1px] text-[10.5px] font-semibold text-[#5B45F5] align-middle whitespace-nowrap">
-                    Coming soon
-                  </span>
-                </span>
-              </li>
-            </ul>
+            <PlanSummary plan={PLANS.premium} checkClass="text-[#1F2433]" />
           </div>
 
           <ComingSoonButton />

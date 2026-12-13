@@ -27,6 +27,7 @@ import {
   type CompanyTypeId,
   type ExperienceLevel,
 } from '../data/skillsAndCompanies';
+import { isResumeEnabled } from '../lib/features';
 import { formatFileSize, readResumeFile } from '../lib/resume';
 
 /** Details of the chosen resume. MOCK: the file itself is not kept or uploaded anywhere yet. */
@@ -601,7 +602,7 @@ export function SkillsCompaniesStep({
         </div>
 
         {/* 5. Highest qualification & Resume upload (compact 2-column row) */}
-        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+        <div className={`grid grid-cols-1 gap-3.5 ${isResumeEnabled() ? 'sm:grid-cols-2' : ''}`}>
           <div ref={qualRef} className="relative">
             <label
               htmlFor="highest-qualification-btn"
@@ -674,91 +675,93 @@ export function SkillsCompaniesStep({
           </div>
 
           {/* Resume upload */}
-          <div>
-            <div className="mb-1.5 flex items-center justify-between gap-2">
-              <label
-                htmlFor="onboarding-resume-upload"
-                className="text-[13px] font-semibold text-[#1B1F2A]"
-              >
-                Resume
-              </label>
-              <span className="text-[11.5px] text-[#7D8496]">PDF, DOCX · max 5MB</span>
-            </div>
+          {isResumeEnabled() && (
+            <div>
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <label
+                  htmlFor="onboarding-resume-upload"
+                  className="text-[13px] font-semibold text-[#1B1F2A]"
+                >
+                  Resume
+                </label>
+                <span className="text-[11.5px] text-[#7D8496]">PDF, DOCX · max 5MB</span>
+              </div>
 
-            <input
-              ref={resumeInputRef}
-              id="onboarding-resume-upload"
-              type="file"
-              accept=".pdf,.doc,.docx"
-              onChange={(e) => {
-                handleResumeFile(e.target.files?.[0]);
-                e.target.value = '';
-              }}
-              className="hidden"
-            />
+              <input
+                ref={resumeInputRef}
+                id="onboarding-resume-upload"
+                type="file"
+                accept=".pdf,.doc,.docx"
+                onChange={(e) => {
+                  handleResumeFile(e.target.files?.[0]);
+                  e.target.value = '';
+                }}
+                className="hidden"
+              />
 
-            {data.resume ? (
-              <div className="flex h-[44px] items-center justify-between gap-2 rounded-[9px] border border-[#C7D2FE] bg-[#F5F7FF] px-3">
-                <div className="flex min-w-0 items-center gap-2">
-                  <FileText className="h-4 w-4 shrink-0 text-[#4F46E5]" aria-hidden="true" />
-                  <div className="min-w-0">
-                    <p className="truncate text-[12.5px] font-semibold text-[#14171F]">
-                      {data.resume.name}
-                    </p>
-                    <p className="text-[11px] leading-none text-[#646A7A] tabular-nums">
-                      {formatFileSize(data.resume.sizeBytes)}
-                    </p>
+              {data.resume ? (
+                <div className="flex h-[44px] items-center justify-between gap-2 rounded-[9px] border border-[#C7D2FE] bg-[#F5F7FF] px-3">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <FileText className="h-4 w-4 shrink-0 text-[#4F46E5]" aria-hidden="true" />
+                    <div className="min-w-0">
+                      <p className="truncate text-[12.5px] font-semibold text-[#14171F]">
+                        {data.resume.name}
+                      </p>
+                      <p className="text-[11px] leading-none text-[#646A7A] tabular-nums">
+                        {formatFileSize(data.resume.sizeBytes)}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => resumeInputRef.current?.click()}
+                      className="cursor-pointer rounded-md px-2 py-1 text-[11.5px] font-semibold text-[#2563EB] transition-colors hover:bg-[#E0E7FF]"
+                    >
+                      Replace
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onChange((prev) => ({ ...prev, resume: null }))}
+                      aria-label="Remove resume"
+                      className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-[#6E7588] transition-colors hover:bg-[#FEE2E2] hover:text-[#DC2626]"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
                   </div>
                 </div>
-                <div className="flex shrink-0 items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => resumeInputRef.current?.click()}
-                    className="cursor-pointer rounded-md px-2 py-1 text-[11.5px] font-semibold text-[#2563EB] transition-colors hover:bg-[#E0E7FF]"
-                  >
-                    Replace
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onChange((prev) => ({ ...prev, resume: null }))}
-                    aria-label="Remove resume"
-                    className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-[#6E7588] transition-colors hover:bg-[#FEE2E2] hover:text-[#DC2626]"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => resumeInputRef.current?.click()}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setResumeDragOver(true);
-                }}
-                onDragLeave={() => setResumeDragOver(false)}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  setResumeDragOver(false);
-                  handleResumeFile(e.dataTransfer.files?.[0]);
-                }}
-                className={`flex h-[44px] w-full cursor-pointer items-center justify-center gap-2 rounded-[9px] border border-dashed px-3 text-[13px] font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5B45F5] ${
-                  resumeDragOver
-                    ? 'border-[#5B45F5] bg-[#F4F2FF] text-[#4B35E5]'
-                    : errors.resume
-                      ? 'border-[#DC2626] bg-[#FEF2F2] text-[#DC2626]'
-                      : 'border-[#CBD2E1] bg-[#FAFBFD] text-[#4B5263] hover:border-[#5B45F5] hover:bg-[#F6F5FF] hover:text-[#4B35E5]'
-                }`}
-              >
-                <Upload className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span className="truncate">Upload resume</span>
-              </button>
-            )}
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => resumeInputRef.current?.click()}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setResumeDragOver(true);
+                  }}
+                  onDragLeave={() => setResumeDragOver(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setResumeDragOver(false);
+                    handleResumeFile(e.dataTransfer.files?.[0]);
+                  }}
+                  className={`flex h-[44px] w-full cursor-pointer items-center justify-center gap-2 rounded-[9px] border border-dashed px-3 text-[13px] font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5B45F5] ${
+                    resumeDragOver
+                      ? 'border-[#5B45F5] bg-[#F4F2FF] text-[#4B35E5]'
+                      : errors.resume
+                        ? 'border-[#DC2626] bg-[#FEF2F2] text-[#DC2626]'
+                        : 'border-[#CBD2E1] bg-[#FAFBFD] text-[#4B5263] hover:border-[#5B45F5] hover:bg-[#F6F5FF] hover:text-[#4B35E5]'
+                  }`}
+                >
+                  <Upload className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span className="truncate">Upload resume</span>
+                </button>
+              )}
 
-            {errors.resume && (
-              <p className="mt-1 text-[12px] font-medium text-[#DC2626]">{errors.resume}</p>
-            )}
-          </div>
+              {errors.resume && (
+                <p className="mt-1 text-[12px] font-medium text-[#DC2626]">{errors.resume}</p>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Footer Actions */}

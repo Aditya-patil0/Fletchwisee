@@ -1,0 +1,50 @@
+using JobAlert.Api.Controllers;
+
+namespace JobAlert.Api.Profile;
+
+/// <summary>Everything the app shows after sign-in, in one answer, so it needs no further calls.</summary>
+/// <param name="Profile">Null until onboarding step 1 is saved. The same goes for the next two.</param>
+/// <param name="Roles">Names of the roles the user can choose from.</param>
+/// <param name="Jobs">Empty until onboarding is complete.</param>
+/// <param name="HasMoreJobs">True if more jobs match than are included.</param>
+public record Dashboard(
+    CurrentUser User,
+    ProfileDetails? Profile,
+    PreferenceDetails? Preferences,
+    SkillDetails? Skills,
+    bool AlertsEnabled,
+    IReadOnlyList<string> Roles,
+    IReadOnlyList<DashboardJob> Jobs,
+    bool HasMoreJobs,
+    IReadOnlyList<RecentAlert> RecentAlerts,
+    BillingDetails Billing);
+
+/// <param name="AvailablePlans">Plan codes that can be bought now. Empty while payments are not set up.</param>
+/// <param name="Subscription">The paid plan that is running, or null.</param>
+public record BillingDetails(IReadOnlyList<string> AvailablePlans, SubscriptionDetails? Subscription);
+
+/// <param name="Plan">Plan code: pro or premium.</param>
+/// <param name="Status">active, past_due or cancelled. A cancelled plan runs to the end of the paid period.</param>
+public record SubscriptionDetails(string Plan, string Status, DateTimeOffset PeriodEnd, bool CancelAtPeriodEnd);
+
+/// <param name="Phone">With country code, for example +919000000000. Null if it cannot be read any more.</param>
+/// <param name="PhoneCountry">Two letters. Needed because some countries share a code.</param>
+/// <param name="Photo">A small picture as a data URL.</param>
+public record ProfileDetails(
+    string FullName, string? Phone, string PhoneCountry, bool PhoneOnWhatsApp, string City, string? LinkedinUrl, string? Photo);
+
+/// <param name="WorkModes">remote, hybrid, onsite.</param>
+public record PreferenceDetails(string PrimaryRole, string? SecondaryRole, string[] WorkModes, string[] Locations);
+
+/// <param name="CompanyTypes">Codes from company_types.</param>
+public record SkillDetails(string[] Skills, string Experience, string[] CompanyTypes, string[] DreamCompanies, string Qualification);
+
+/// <param name="CompanyType">Code from company_types.</param>
+/// <param name="Summary">The start of the description.</param>
+/// <param name="Matches">False for a saved or applied job that does not match the preferences (any more).</param>
+public record DashboardJob(
+    long Id, string Title, string Company, string CompanyType, string? Location, string WorkMode, string Url,
+    string? Summary, DateTimeOffset PostedAt, bool Matches, bool Saved, bool Applied);
+
+/// <param name="Slot">morning, afternoon or evening.</param>
+public record RecentAlert(long Id, string Slot, DateTimeOffset SentAt, int JobCount);

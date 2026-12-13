@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense } from 'react';
 import {
   Activity,
   ArrowUpRight,
@@ -10,24 +10,14 @@ import {
   Sun,
   Users,
 } from 'lucide-react';
-import {
-  SAMPLE_ACTIVITY,
-  SAMPLE_COMPANIES,
-  SAMPLE_FETCH_RUNS,
-  SAMPLE_ROLES,
-  SAMPLE_USERS,
-  type AdminActivity,
-} from '../data/adminData';
 import { navigate, usePath } from '../lib/navigation';
 import { getAdminStyles, type Theme } from '../lib/theme';
-import { AdminActivityTab } from './AdminActivityTab';
 import { AdminBillingTab } from './AdminBillingTab';
 import { AdminCatalogTab } from './AdminCatalogTab';
-import type { CompanyDraft, CompanyFilter } from './AdminCompanies';
+import type { CompanyFilter } from './AdminCompanies';
+import { AdminActivityTab } from './AdminActivityTab';
 import { AdminHealthTab } from './AdminHealthTab';
-import { AdminInsightsTab } from './AdminInsightsTab';
-import type { RoleDraft } from './AdminRoles';
-import { AdminUsersTab, type UserChanges, type UserFilter } from './AdminUsersTab';
+import { AdminUsersTab, type UserFilter } from './AdminUsersTab';
 import { LeftPanelRings, RightCanvasRings } from './BackgroundRings';
 import { FletchwiseLogoIcon } from './Icons';
 
@@ -38,24 +28,28 @@ interface AdminDashboardViewProps {
   onNotify: (message: string) => void;
 }
 
+// Insights has no API yet and shows sample data. Vite replaces `import.meta.env.DEV` with false in a
+// production build, which leaves it out.
+const AdminSampleInsights = import.meta.env.DEV ? lazy(() => import('./AdminSampleTabs')) : null;
+
 // The open tab, with the filter it starts on.
 type OpenTab =
-  | { tab: 'health' | 'insights' | 'billing' | 'activity' }
+  | { tab: 'health' | 'billing' | 'activity' | 'insights' }
   | { tab: 'catalog'; filter: CompanyFilter }
   | { tab: 'users'; filter: UserFilter };
 
 const HEALTH: OpenTab = { tab: 'health' };
 
-// Every address of the admin dashboard. The last two open a tab with a filter already chosen.
+// Every address of the admin dashboard. The ones with '?filter=' open a list on a filter already chosen.
 const PAGES: Record<string, OpenTab> = {
   '/admin': HEALTH,
   '/admin/catalog': { tab: 'catalog', filter: 'All' },
+  '/admin/catalog?filter=failing': { tab: 'catalog', filter: 'Failing' },
   '/admin/users': { tab: 'users', filter: 'All' },
-  '/admin/insights': { tab: 'insights' },
+  '/admin/users?filter=failed-email': { tab: 'users', filter: 'Failed email' },
   '/admin/billing': { tab: 'billing' },
   '/admin/activity': { tab: 'activity' },
-  '/admin/catalog?filter=failing': { tab: 'catalog', filter: 'Failing' },
-  '/admin/users?filter=failed-email': { tab: 'users', filter: 'Failed email' },
+  ...(AdminSampleInsights ? { '/admin/insights': { tab: 'insights' } as OpenTab } : {}),
 };
 
 const NAV: { label: string; icon: typeof Activity; path: string }[] = [
@@ -65,16 +59,12 @@ const NAV: { label: string; icon: typeof Activity; path: string }[] = [
   { label: 'Insights', icon: LineChart, path: '/admin/insights' },
   { label: 'Plans & billing', icon: CreditCard, path: '/admin/billing' },
   { label: 'Activity log', icon: History, path: '/admin/activity' },
-];
-
-/** Id for a new row. The database will assign these. */
-function nextId(rows: { id: number }[]): number {
-  return Math.max(0, ...rows.map((row) => row.id)) + 1;
-}
+].filter(({ path }) => path in PAGES);
 
 /**
- * Admin dashboard on sample data. Changes stay in memory until the page is left.
- * It does not check the admin role yet, so App.tsx opens this in local development only.
+ * The admin dashboard. App.tsx opens it only for a user with the admin role, and every admin call of the
+ * API checks that role again. Every tab uses the API except Insights, which is sample data in local
+ * development and does not exist in a production build.
  */
 export default function AdminDashboardView({
   theme,
@@ -85,66 +75,6 @@ export default function AdminDashboardView({
   const { button, divider } = getAdminStyles(theme);
   const isLight = theme === 'light';
   const open = PAGES[usePath()] ?? HEALTH;
-  const [companies, setCompanies] = useState(SAMPLE_COMPANIES);
-  const [roles, setRoles] = useState(SAMPLE_ROLES);
-  const [users, setUsers] = useState(SAMPLE_USERS);
-  const [activity, setActivity] = useState(SAMPLE_ACTIVITY);
-
-  // Every admin change is logged, as the API will do in audit_log.
-  const recordChange = (category: AdminActivity['category'], message: string) => {
-    setActivity((prev) => [{ id: nextId(prev), category, message, time: 'Just now' }, ...prev]);
-    onNotify(`${message}.`);
-  };
-
-  const handleSaveCompany = (id: number | null, draft: CompanyDraft) => {
-    const existing = companies.find((company) => company.id === id);
-    if (!existing) {
-      const added = {
-        ...draft,
-        id: nextId(companies),
-        openJobs: 0,
-        lastFetch: null,
-        consecutiveFailures: 0,
-      };
-      setCompanies([added, ...companies]);
-      recordChange('Catalog', `Added company ${draft.name}`);
-      return;
-    }
-    setCompanies(
-      companies.map((company) => (company.id === id ? { ...company, ...draft } : company))
-    );
-    recordChange(
-      'Catalog',
-      existing.active === draft.active
-        ? `Updated company ${draft.name}`
-        : `Set ${draft.name} to ${draft.active ? 'active' : 'inactive'}`
-    );
-  };
-
-  const handleSaveRole = (id: number | null, draft: RoleDraft) => {
-    if (id === null) {
-      setRoles([...roles, { ...draft, id: nextId(roles), matchedToday: 0 }]);
-      recordChange('Catalog', `Added role ${draft.name}`);
-      return;
-    }
-    setRoles(roles.map((role) => (role.id === id ? { ...role, ...draft } : role)));
-    recordChange('Catalog', `Updated role ${draft.name}`);
-  };
-
-  const handleChangeUser = (id: number, changes: UserChanges) => {
-    const user = users.find((candidate) => candidate.id === id);
-    if (!user) return;
-    setUsers(users.map((candidate) => (candidate.id === id ? { ...candidate, ...changes } : candidate)));
-    if (changes.plan) recordChange('Users', `Changed the plan of ${user.name} to ${changes.plan}`);
-    if (changes.isAdmin !== undefined)
-      recordChange(
-        'Users',
-        changes.isAdmin ? `Made ${user.name} an admin` : `Removed admin access from ${user.name}`
-      );
-    if (changes.isActive !== undefined)
-      recordChange('Users', `${changes.isActive ? 'Enabled' : 'Disabled'} user ${user.name}`);
-  };
-
   return (
     <div
       className={`flex min-h-screen w-full flex-col lg:h-screen lg:flex-row lg:overflow-hidden ${
@@ -213,23 +143,9 @@ export default function AdminDashboardView({
       >
         <RightCanvasRings theme={theme} />
         <div className="relative z-10 mx-auto flex w-full max-w-[1180px] flex-col gap-3.5 px-4 py-4 sm:px-7">
-          <p
-            className={`self-start rounded-full border px-3 py-1 text-[11.5px] font-semibold ${
-              isLight
-                ? 'border-[#F3D08A] bg-[#FEF3C7] text-[#92400E]'
-                : 'border-[#FBBF24]/30 bg-[#422E14] text-[#FBBF24]'
-            }`}
-          >
-            Sample data · changes are not saved
-          </p>
-
           {open.tab === 'health' && (
             <AdminHealthTab
               theme={theme}
-              companies={companies}
-              users={users}
-              fetchRuns={SAMPLE_FETCH_RUNS}
-              activity={activity}
               onOpenFailingCompanies={() => navigate('/admin/catalog?filter=failing')}
               onOpenFailedEmails={() => navigate('/admin/users?filter=failed-email')}
               onOpenActivity={() => navigate('/admin/activity')}
@@ -240,33 +156,24 @@ export default function AdminDashboardView({
               // The key resets the tab when it is opened again with another filter.
               key={open.filter}
               theme={theme}
-              companies={companies}
-              roles={roles}
               initialFilter={open.filter}
-              onSaveCompany={handleSaveCompany}
-              onSaveRole={handleSaveRole}
+              onNotify={onNotify}
             />
           )}
+          {open.tab === 'billing' && <AdminBillingTab theme={theme} />}
           {open.tab === 'users' && (
             <AdminUsersTab
               key={open.filter}
               theme={theme}
-              users={users}
               initialFilter={open.filter}
-              onChange={handleChangeUser}
-            />
-          )}
-          {open.tab === 'insights' && (
-            <AdminInsightsTab
-              theme={theme}
-              companies={companies}
-              roles={roles}
               onNotify={onNotify}
             />
           )}
-          {open.tab === 'billing' && <AdminBillingTab theme={theme} users={users} />}
-          {open.tab === 'activity' && (
-            <AdminActivityTab theme={theme} activity={activity} onNotify={onNotify} />
+          {open.tab === 'activity' && <AdminActivityTab theme={theme} onNotify={onNotify} />}
+          {AdminSampleInsights && open.tab === 'insights' && (
+            <Suspense fallback={null}>
+              <AdminSampleInsights theme={theme} onNotify={onNotify} />
+            </Suspense>
           )}
         </div>
       </main>

@@ -1,0 +1,329 @@
+import { send } from './client';
+
+/*
+ * The admin API. Every call needs a session with the admin role; the API checks it again each time.
+ * The shapes follow the C# records in `JobAlert.Api/Admin/`.
+ */
+
+export interface FetchRun {
+  id: number;
+  slot: 'morning' | 'afternoon' | 'evening';
+  startedAt: string;
+  finishedAt: string | null;
+  status: 'running' | 'success' | 'partial' | 'failed';
+  companiesTotal: number;
+  companiesFailed: number;
+  jobsSeen: number;
+  jobsNew: number;
+  errorSummary: string | null;
+}
+
+/** Something an admin should look at. `entityType` is for example "company" or "fetch_run". */
+export interface AttentionItem {
+  kind: string;
+  severity: 'error' | 'warning' | 'info';
+  message: string;
+  entityType: string | null;
+  entityId: string | null;
+}
+
+/** One row of `audit_log`. `actor` is the admin's name or email; null if the account was deleted. */
+export interface ActivityEntry {
+  id: number;
+  at: string;
+  actorUserId: string | null;
+  actor: string | null;
+  action: string;
+  entityType: string;
+  entityId: string;
+  /** The name of what changed, at the time of the change. Null for very old entries. */
+  entityName: string | null;
+}
+
+export interface Health {
+  generatedAt: string;
+  days: number;
+  workersEnabled: boolean;
+  emailConfigured: boolean;
+  users: {
+    total: number;
+    active: number;
+    onboarding: number;
+    unsubscribed: number;
+    disabled: number;
+    admins: number;
+  };
+  /** By plan code: free, pro, premium. */
+  usersByPlan: Record<string, number>;
+  companies: { total: number; active: number; inactive: number; failing: number };
+  lastRun: FetchRun | null;
+  /** Newest first. */
+  recentRuns: FetchRun[];
+  /** Alert slots by status, for example `{ idle: 40, pending: 2 }`. */
+  schedule: Record<string, number>;
+  emails: {
+    /** Emails of the chosen period by status. */
+    byStatus: Record<string, number>;
+    sentLast24h: number;
+    dailyLimit: number;
+    /** How long the oldest email has been waiting to be sent, or null if none waits. */
+    oldestReadyMinutes: number | null;
+  };
+  attention: AttentionItem[];
+  /** The newest admin changes. */
+  recentActivity: ActivityEntry[];
+}
+
+/** Counts and what needs attention. `days` (1 to 90) is the period of the email counts. */
+export async function getHealth(days: number): Promise<Health> {
+  return (await send(`/api/admin/health?days=${days}`, { method: 'GET' })).json();
+}
+
+export interface CompanyType {
+  id: number;
+  code: string;
+  name: string;
+}
+
+export interface Company {
+  id: number;
+  name: string;
+  companyTypeId: number;
+  /** The type's name, for example "Product-based". */
+  companyType: string;
+  /** Greenhouse board token. */
+  slug: string;
+  website: string | null;
+  isActive: boolean;
+  openJobs: number;
+  lastFetchedAt: string | null;
+  lastFetchStatus: 'ok' | 'failed' | null;
+  lastError: string | null;
+  consecutiveFailures: number;
+  /** Active and failed too many times in a row. */
+  isFailing: boolean;
+  createdAt: string;
+}
+
+/** What the form edits. The rest comes from the fetch worker. */
+export interface CompanyDraft {
+  name: string;
+  slug: string;
+  companyTypeId: number;
+  website: string | null;
+  isActive: boolean;
+}
+
+export interface CompanyQuery {
+  search?: string;
+  typeId?: number;
+  active?: boolean;
+  failing?: boolean;
+  page: number;
+  pageSize: number;
+}
+
+export interface Page<T> {
+  items: T[];
+  total: number;
+}
+
+export async function getCompanyTypes(): Promise<CompanyType[]> {
+  return (await send('/api/admin/company-types', { method: 'GET' })).json();
+}
+
+/** One page of companies, by name. */
+export async function getCompanies(query: CompanyQuery): Promise<Page<Company>> {
+  return (await send(`/api/admin/companies?${toParams(query)}`, { method: 'GET' })).json();
+}
+
+/** Adds a company when `id` is null, otherwise saves the changes. */
+export async function saveCompany(id: number | null, draft: CompanyDraft): Promise<Company> {
+  const url = id === null ? '/api/admin/companies' : `/api/admin/companies/${id}`;
+  return (await send(url, { method: id === null ? 'POST' : 'PUT', body: draft })).json();
+}
+
+/** Sets the failure count back to 0, after the cause was fixed. */
+export async function resetCompanyFailures(id: number): Promise<Company> {
+  return (await send(`/api/admin/companies/${id}/reset-failures`)).json();
+}
+
+/** Deletes the company and all its stored jobs. */
+export async function deleteCompany(id: number): Promise<void> {
+  await send(`/api/admin/companies/${id}?confirm=true`, { method: 'DELETE' });
+}
+
+export interface SlugCheck {
+  found: boolean;
+  jobCount: number;
+  error: string | null;
+}
+
+/** Asks Greenhouse whether the board exists, without saving anything. */
+export async function checkSlug(slug: string): Promise<SlugCheck> {
+  // Greenhouse can be slow, and the API retries it.
+  return (
+    await send('/api/admin/companies/check-slug', { body: { slug }, timeout: 60_000 })
+  ).json();
+}
+
+export interface Role {
+  id: number;
+  name: string;
+  slug: string;
+  titleKeywords: string[];
+  isActive: boolean;
+  sortOrder: number;
+  /** Users who follow the role. */
+  followers: number;
+  /** Jobs first seen in the last 24 hours that match it. */
+  matchedLast24h: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RoleDraft {
+  name: string;
+  titleKeywords: string[];
+  isActive: boolean;
+}
+
+/** What rebuilding the matches of recent jobs did. */
+export interface Backfill {
+  removed: number;
+  added: number;
+  since: string;
+}
+
+/** `backfill` is null when the change did not need the matches rebuilt. */
+export interface RoleSaved {
+  role: Role;
+  backfill: Backfill | null;
+}
+
+export async function getRoles(): Promise<Role[]> {
+  return (await send('/api/admin/roles', { method: 'GET' })).json();
+}
+
+/** Adds a role when `id` is null, otherwise saves the changes. New keywords are matched with recent jobs at once. */
+export async function saveRole(id: number | null, draft: RoleDraft): Promise<RoleSaved> {
+  const url = id === null ? '/api/admin/roles' : `/api/admin/roles/${id}`;
+  return (await send(url, { method: id === null ? 'POST' : 'PUT', body: draft })).json();
+}
+
+/** Matches the recent jobs with the role's keywords again. */
+export async function rebuildRoleMatches(id: number): Promise<RoleSaved> {
+  return (await send(`/api/admin/roles/${id}/backfill`)).json();
+}
+
+/** Refused with a message while users follow the role. */
+export async function deleteRole(id: number): Promise<void> {
+  await send(`/api/admin/roles/${id}`, { method: 'DELETE' });
+}
+
+export type UserStatus = 'active' | 'onboarding' | 'unsubscribed' | 'disabled';
+export type PlanCode = 'free' | 'pro' | 'premium';
+
+/** A user in the admin list. `failedEmails` counts the last 7 days. */
+export interface AdminUser {
+  id: string;
+  fullName: string | null;
+  email: string;
+  username: string | null;
+  plan: PlanCode;
+  isAdmin: boolean;
+  /** The one that matters most; only active users get emails. */
+  status: UserStatus;
+  alertsEnabled: boolean;
+  usesGoogle: boolean;
+  hasPassword: boolean;
+  primaryRole: string | null;
+  failedEmails: number;
+  createdAt: string;
+  lastLoginAt: string | null;
+}
+
+export interface AdminUserEmail {
+  id: number;
+  slot: string;
+  localDate: string;
+  status: 'ready' | 'sending' | 'sent' | 'failed' | 'bounced' | 'complained';
+  jobCount: number;
+  totalMatches: number;
+  queuedAt: string;
+  sentAt: string | null;
+  error: string | null;
+}
+
+/** One user, for the side panel. The phone number is never sent. */
+export interface AdminUserDetails {
+  user: AdminUser;
+  city: string | null;
+  timezone: string;
+  /** The primary role first. */
+  roles: string[];
+  companyTypes: string[];
+  workModes: string[];
+  locations: string[];
+  skills: string[];
+  experience: string | null;
+  /** In the order of the day. "08:30:00" is the user's own time. */
+  slots: { slot: string; localTime: string; isEnabled: boolean; status: string }[];
+  /** The last 10, newest first. */
+  recentEmails: AdminUserEmail[];
+  savedJobs: number;
+}
+
+export interface UserQuery {
+  search?: string;
+  plan?: PlanCode;
+  status?: UserStatus;
+  failedEmail?: boolean;
+  admin?: boolean;
+  page: number;
+  pageSize: number;
+}
+
+/** What an admin can change. Left out means unchanged. */
+export interface UserChange {
+  plan?: PlanCode;
+  isAdmin?: boolean;
+  isActive?: boolean;
+}
+
+function toParams(query: object): URLSearchParams {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (value !== undefined && value !== '') params.set(key, String(value));
+  }
+  return params;
+}
+
+/** One page of users, newest first. */
+export async function getUsers(query: UserQuery): Promise<Page<AdminUser>> {
+  return (await send(`/api/admin/users?${toParams(query)}`, { method: 'GET' })).json();
+}
+
+export async function getUser(id: string): Promise<AdminUserDetails> {
+  return (await send(`/api/admin/users/${id}`, { method: 'GET' })).json();
+}
+
+/** A smaller plan switches off the later alert times; disabling signs the user out at once. */
+export async function updateUser(id: string, change: UserChange): Promise<AdminUserDetails> {
+  return (await send(`/api/admin/users/${id}`, { method: 'PUT', body: change })).json();
+}
+
+/** An activity entry with what the thing looked like before and after the change. */
+export interface ActivityChange extends ActivityEntry {
+  before: Record<string, unknown> | null;
+  after: Record<string, unknown> | null;
+}
+
+/** One page of the audit log, newest first. `entityType` is company, role or user; left out means all. */
+export async function getActivity(query: {
+  entityType?: string;
+  page: number;
+  pageSize: number;
+}): Promise<Page<ActivityChange>> {
+  return (await send(`/api/admin/activity?${toParams(query)}`, { method: 'GET' })).json();
+}

@@ -1,20 +1,71 @@
+import type React from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
+import type { CurrentUser } from '../api/auth';
+import { NO_BILLING } from '../api/dashboard';
+import { SAMPLE_JOBS, type DashboardJob } from '../data/dashboardJobs';
 import { DashboardView } from './DashboardView';
 
-function renderDashboard() {
+const JOB: DashboardJob = {
+  id: '1',
+  monogram: 'AC',
+  title: 'Backend Engineer',
+  company: 'Acme Cloud',
+  city: 'Pune',
+  postedAgo: '2h ago',
+  category: 'Product-based',
+  summary: 'Build APIs.',
+  applyUrl: 'https://example.com/jobs/1',
+  isMatch: true,
+  isSaved: false,
+  isApplied: false,
+};
+
+const ACCOUNT: CurrentUser = {
+  id: '1', email: 'asha@example.com', fullName: 'Asha Rao', avatarUrl: null, plan: 'free',
+  role: 'user', onboardingCompleted: true, username: 'asha', hasPassword: true,
+};
+
+type Props = React.ComponentProps<typeof DashboardView>;
+
+// The jobs and their marks live in the parent, so the tests need a small stateful one.
+function Harness(props: Props) {
+  const [jobs, setJobs] = useState(props.jobs);
+  return (
+    <DashboardView
+      {...props}
+      jobs={jobs}
+      onJobMarksChange={({ id }, marks) =>
+        setJobs((prev) => prev.map((job) => (job.id === id ? { ...job, ...marks } : job)))
+      }
+    />
+  );
+}
+
+/** Without changes: the sample user. */
+function renderDashboard(changes: Partial<Props> = {}) {
   const handlers = {
     onToggleTheme: vi.fn(),
     onResumeChange: vi.fn(),
     onAlertsEnabledChange: vi.fn(),
     onDetailsChange: vi.fn(),
-    onDeleteData: vi.fn(),
+    onDeleteAccount: vi.fn(),
+    onJobMarksChange: vi.fn(),
     onLogout: vi.fn(),
     onNotify: vi.fn(),
   };
   render(
-    <DashboardView
+    <Harness
       theme="dark"
+      account={null}
+      onAccountChange={vi.fn()}
+      roles={['Backend Engineer']}
+      jobs={SAMPLE_JOBS}
+      hasMoreJobs={false}
+      recentAlerts={[]}
+      billing={NO_BILLING}
+      onBillingChange={vi.fn()}
       profile={{
         fullName: 'Asha Rao',
         email: 'asha@example.com',
@@ -42,6 +93,7 @@ function renderDashboard() {
       plan="free"
       alertsEnabled
       {...handlers}
+      {...changes}
     />
   );
   return handlers;
@@ -65,11 +117,27 @@ describe('DashboardView', () => {
   });
 
   it('scores the profile from the onboarding answers', () => {
+    vi.stubEnv('VITE_RESUME_ENABLED', 'true');
     renderDashboard();
 
     // 45 base + name 8 + phone 7 + city 5 + role 5 + three skills 5
     expect(screen.getByText('75%')).toBeInTheDocument();
     expect(screen.getByText('Your resume is missing')).toBeInTheDocument();
+  });
+
+  it('leaves the resume out when it is switched off', () => {
+    window.history.replaceState(null, '', '/dashboard/resume');
+    renderDashboard();
+
+    // The address opens Home. The same answers as above, out of 85 instead of 100.
+    expect(screen.getByText('88%')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Complete profile' })).toBeInTheDocument();
+    expect(screen.queryByText(/resume/i)).not.toBeInTheDocument();
+
+    for (const tab of [/^Plan/, /^Profile/]) {
+      openTab(tab);
+      expect(screen.queryByText(/resume/i)).not.toBeInTheDocument();
+    }
   });
 
   it('combines filters, and clears them', () => {
@@ -146,6 +214,7 @@ describe('DashboardView', () => {
   });
 
   it('opens the resume, alerts and plan tabs, without the sample jobs label', () => {
+    vi.stubEnv('VITE_RESUME_ENABLED', 'true');
     renderDashboard();
     fireEvent.click(screen.getByRole('button', { name: 'Add resume' }));
     expect(screen.getByRole('heading', { level: 1, name: 'Resume' })).toBeInTheDocument();
@@ -163,6 +232,43 @@ describe('DashboardView', () => {
     // Searching from any of these tabs shows the results in the jobs tab.
     fireEvent.change(screen.getByLabelText('Search jobs'), { target: { value: 'netflix' } });
     expect(screen.getByText('Showing 1 of 12 jobs')).toBeInTheDocument();
+  });
+
+  it('shows jobs from the API, without the parts it does not have', () => {
+    window.history.replaceState(null, '', '/dashboard/jobs');
+    renderDashboard({
+      account: ACCOUNT,
+      hasMoreJobs: true,
+      jobs: [JOB, { ...JOB, id: '2', company: 'Old Saved', isMatch: false, isSaved: true }],
+    });
+    // A saved job that does not match any more shows in the saved list only.
+    expect(screen.getByText('Showing 1 of 1+ jobs')).toBeInTheDocument();
+    expect(screen.queryByText('Sample jobs')).not.toBeInTheDocument();
+    expect(screen.queryByText(/% match/)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Filter by experience')).not.toBeInTheDocument();
+    expect(
+      within(screen.getByRole('group', { name: 'Filter by category' }))
+        .getAllByRole('button')
+        .map((button) => button.textContent)
+    ).toEqual(['All', 'Product-based']);
+
+    fireEvent.click(within(card(/Acme/)).getByRole('button', { name: 'Backend Engineer' }));
+    const link = screen.getByRole('link', { name: 'View and apply at Acme Cloud' });
+    expect(link).toHaveAttribute('href', 'https://example.com/jobs/1');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    fireEvent.keyDown(document, { key: 'Escape' });
+
+    openTab(/^Saved/);
+    expect(card(/Old Saved/)).toBeInTheDocument();
+  });
+
+  it('explains an empty list', () => {
+    renderDashboard({ account: ACCOUNT, jobs: [] });
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('0 jobs matched');
+    expect(screen.getByText('No matching jobs yet')).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Filter by category' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Review preferences' }));
+    expect(window.location.pathname).toBe('/dashboard/profile');
   });
 
   it('switches theme and logs out', () => {

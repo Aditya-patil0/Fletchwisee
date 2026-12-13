@@ -1,62 +1,106 @@
+import { useState } from 'react';
 import { Check } from 'lucide-react';
+import { cancelSubscription } from '../api/billing';
+import { errorMessage } from '../api/client';
+import type { Billing, Dashboard } from '../api/dashboard';
+import { getPlanFeatures, PLANS } from '../data/plans';
 import { getDashboardStyles, type Theme } from '../lib/theme';
+import { CheckoutPage } from './CheckoutPage';
 import type { PlanId } from './ChoosePlanStep';
 
 interface DashboardPlanTabProps {
   theme: Theme;
   plan: PlanId;
+  email: string;
+  fullName: string;
+  billing: Billing;
+  /** Called with the new dashboard when a plan was bought or cancelled. */
+  onBillingChange: (dashboard: Dashboard) => void;
 }
 
-// Must match the `plans` table and the onboarding plan step. See docs/frontend.md.
-const PLANS: Array<{
-  id: PlanId;
-  name: string;
-  price: string;
-  period: string;
-  tagline: string;
-  features: string[];
-}> = [
-  {
-    id: 'free',
-    name: 'Free',
-    price: '₹0',
-    period: '/ forever',
-    tagline: 'For casual job seekers',
-    features: ['1 alert / day', '4 jobs per email', 'Email only'],
-  },
-  {
-    id: 'pro',
-    name: 'Pro',
-    price: '₹200',
-    period: '/ month',
-    tagline: 'Best for active job hunters',
-    features: ['3 alerts / day', 'All matching jobs', 'Email + WhatsApp + SMS'],
-  },
-  {
-    id: 'premium',
-    name: 'Premium',
-    price: '₹1,000',
-    period: '/ month',
-    tagline: 'For maximum speed & insights',
-    features: ['Everything in Pro', 'On-demand alerts', 'Resume fit insights'],
-  },
-];
+const formatDate = (iso: string) =>
+  new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 
-/** Plan tab: the current plan, and the paid plans for information. Nothing can be bought yet. */
-export function DashboardPlanTab({ theme, plan }: DashboardPlanTabProps) {
+/** Plan tab: the current plan, and the paid plans that can be bought, through our own payment page. */
+export function DashboardPlanTab({
+  theme,
+  plan,
+  email,
+  fullName,
+  billing,
+  onBillingChange,
+}: DashboardPlanTabProps) {
   const isLight = theme === 'light';
   const { panel, mutedText } = getDashboardStyles(theme);
+  const [checkoutPlan, setCheckoutPlan] = useState<PlanId | null>(null);
+  const [isCancelling, setIsCancelling] = useState(false);
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const { subscription } = billing;
+  const canBuy = billing.availablePlans.length > 0;
+  // Someone with a paid plan, even a cancelled one, buys again only after it ends.
+  const hasPaidPlan = subscription !== null;
+  const isEnding = subscription?.status === 'cancelled' || subscription?.cancelAtPeriodEnd === true;
+
+  if (checkoutPlan) {
+    return (
+      <CheckoutPage
+        theme={theme}
+        plan={PLANS[checkoutPlan]}
+        email={email}
+        fullName={fullName}
+        onActivated={onBillingChange}
+        onBack={() => setCheckoutPlan(null)}
+      />
+    );
+  }
+
+  const cancel = async () => {
+    setError(null);
+    setIsCancelling(true);
+    try {
+      onBillingChange(await cancelSubscription());
+      setConfirmingCancel(false);
+    } catch (reason) {
+      setError(errorMessage(reason));
+    } finally {
+      setIsCancelling(false);
+    }
+  };
 
   return (
     <div className="mx-auto flex w-full max-w-[1060px] flex-col gap-4">
       <div>
         <h1 className="text-[20px] font-extrabold tracking-[-0.02em]">Plan</h1>
-        <p className={`mt-0.5 text-[12.5px] ${mutedText}`}>Paid plans are coming soon.</p>
+        <p className={`mt-0.5 text-[12.5px] ${mutedText}`}>
+          {canBuy ? 'Prices are in Indian Rupees, billed monthly.' : 'Paid plans are coming soon.'}
+        </p>
       </div>
 
+      {subscription && (
+        <p
+          role="status"
+          className={`rounded-[12px] border px-4 py-3 text-[13px] ${panel}`}
+        >
+          {subscription.status === 'past_due'
+            ? `Your last payment did not go through. Your ${PLANS[subscription.plan as PlanId]?.name ?? ''} plan ends on ${formatDate(subscription.periodEnd)} unless it does.`
+            : isEnding
+              ? `Your ${PLANS[subscription.plan as PlanId]?.name ?? ''} plan will not renew. It stays active until ${formatDate(subscription.periodEnd)}.`
+              : `Your ${PLANS[subscription.plan as PlanId]?.name ?? ''} plan renews on ${formatDate(subscription.periodEnd)}.`}
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="text-[13px] font-medium text-[#DC2626]">
+          {error}
+        </p>
+      )}
+
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-        {PLANS.map(({ id, name, price, period, tagline, features }) => {
+        {Object.values(PLANS).map((item) => {
+          const { id, name, price, period, tagline } = item;
           const isCurrent = plan === id;
+          const isForSale = id !== 'free' && billing.availablePlans.includes(id);
           return (
             <article
               key={id}
@@ -79,25 +123,75 @@ export function DashboardPlanTab({ theme, plan }: DashboardPlanTabProps) {
                   isLight ? 'border-[#EFEBFD]' : 'border-white/[0.08]'
                 }`}
               >
-                {features.map((feature) => (
-                  <li key={feature} className="flex items-center gap-2">
+                {getPlanFeatures(item).map(({ label }) => (
+                  <li key={label} className="flex items-center gap-2">
                     <Check aria-hidden="true" className="h-4 w-4 shrink-0 text-[#3B82F6]" />
-                    {feature}
+                    {label}
                   </li>
                 ))}
               </ul>
 
-              <p
-                className={`rounded-[10px] py-2.5 text-center text-[13px] font-semibold ${
-                  isCurrent
-                    ? 'bg-[#2563EB] text-white'
-                    : isLight
-                      ? 'bg-[#EFEBFD] text-[#5E5878]'
-                      : 'bg-white/10 text-[#B2A9C9]'
-                }`}
-              >
-                {isCurrent ? 'Current plan' : 'Coming soon'}
-              </p>
+              {isForSale && !isCurrent && !hasPaidPlan ? (
+                <button
+                  type="button"
+                  onClick={() => setCheckoutPlan(id)}
+                  className="h-[40px] cursor-pointer rounded-[10px] bg-[#5B45F5] text-[13px] font-bold text-white transition-colors hover:bg-[#4B37E0] focus-visible:ring-2 focus-visible:ring-[#7C5CFF] focus-visible:ring-offset-2 focus-visible:outline-none"
+                >
+                  Upgrade to {name}
+                </button>
+              ) : (
+                <p
+                  className={`rounded-[10px] py-2.5 text-center text-[13px] font-semibold ${
+                    isCurrent
+                      ? 'bg-[#2563EB] text-white'
+                      : isLight
+                        ? 'bg-[#EFEBFD] text-[#5E5878]'
+                        : 'bg-white/10 text-[#B2A9C9]'
+                  }`}
+                >
+                  {isCurrent ? 'Current plan' : isForSale ? 'After your plan ends' : 'Coming soon'}
+                </p>
+              )}
+
+              {isCurrent && subscription && !isEnding && subscription.status === 'active' && (
+                <div className="mt-3">
+                  {confirmingCancel ? (
+                    <div className="flex flex-col gap-2">
+                      <p className={`text-[12px] ${mutedText}`}>
+                        Your plan stays until {formatDate(subscription.periodEnd)}. No refund for this period.
+                      </p>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void cancel()}
+                          disabled={isCancelling}
+                          className="h-[36px] flex-1 cursor-pointer rounded-[9px] bg-[#DC2626] text-[12.5px] font-bold text-white hover:bg-[#B91C1C] focus-visible:ring-2 focus-visible:ring-[#DC2626] focus-visible:ring-offset-2 focus-visible:outline-none disabled:opacity-60"
+                        >
+                          {isCancelling ? 'Cancelling...' : 'Yes, cancel'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmingCancel(false)}
+                          disabled={isCancelling}
+                          className={`h-[36px] flex-1 cursor-pointer rounded-[9px] border text-[12.5px] font-semibold focus-visible:ring-2 focus-visible:ring-[#7C5CFF] focus-visible:outline-none ${
+                            isLight ? 'border-[#D9D3F5]' : 'border-white/[0.14]'
+                          }`}
+                        >
+                          Keep plan
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmingCancel(true)}
+                      className={`w-full cursor-pointer rounded-md py-1 text-[12.5px] font-semibold underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-[#7C5CFF] focus-visible:outline-none ${mutedText}`}
+                    >
+                      Cancel plan
+                    </button>
+                  )}
+                </div>
+              )}
             </article>
           );
         })}

@@ -1,18 +1,27 @@
+import { useMemo } from 'react';
 import { ChevronDown } from 'lucide-react';
-import { DASHBOARD_JOBS, JOB_CATEGORIES } from '../data/dashboardJobs';
+import { CATEGORY_ORDER, type DashboardJob } from '../data/dashboardJobs';
 import type { JobFilters } from '../lib/jobFilters';
 import type { Theme } from '../lib/theme';
 
 interface JobFilterBarProps {
   theme: Theme;
+  /** The jobs to filter. The bar offers only values that at least one of them has. */
+  jobs: DashboardJob[];
   filters: JobFilters;
   onChange: (changes: Partial<JobFilters>) => void;
 }
 
-// Menus offer only values that at least one job has.
-const CITIES = [...new Set(DASHBOARD_JOBS.map((job) => job.city))];
-const WORK_MODES = [...new Set(DASHBOARD_JOBS.map((job) => job.workMode))];
-const EXPERIENCE = [...new Set(DASHBOARD_JOBS.map((job) => job.experience))];
+/** All different values, without the missing ones. */
+const getOptions = (values: (string | undefined)[]): string[] => [
+  ...new Set(values.filter((value) => value !== undefined)),
+];
+
+function getCategories(jobs: DashboardJob[]): string[] {
+  const found = getOptions(jobs.map((job) => job.category));
+  const known = CATEGORY_ORDER.filter((category) => found.includes(category));
+  return ['All', ...known, ...found.filter((category) => !known.includes(category))];
+}
 
 interface FilterSelectProps {
   label: string;
@@ -24,6 +33,7 @@ interface FilterSelectProps {
 }
 
 function FilterSelect({ label, placeholder, value, options, theme, onChange }: FilterSelectProps) {
+  if (options.length === 0) return null;
   return (
     <div className="relative">
       <select
@@ -52,7 +62,16 @@ function FilterSelect({ label, placeholder, value, options, theme, onChange }: F
 }
 
 /** Category buttons, and menus for city, work mode and experience. */
-export function JobFilterBar({ theme, filters, onChange }: JobFilterBarProps) {
+export function JobFilterBar({ theme, jobs, filters, onChange }: JobFilterBarProps) {
+  const options = useMemo(
+    () => ({
+      categories: getCategories(jobs),
+      cities: getOptions(jobs.map((job) => job.city)).sort(),
+      workModes: getOptions(jobs.map((job) => job.workMode)),
+      experience: getOptions(jobs.map((job) => job.experience)),
+    }),
+    [jobs]
+  );
   const idleClass =
     theme === 'light'
       ? 'border-[#DFDAFA] bg-white/85 text-[#4E486B] hover:border-[#B9AFF4] hover:text-[#141122]'
@@ -61,7 +80,7 @@ export function JobFilterBar({ theme, filters, onChange }: JobFilterBarProps) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-2.5">
       <div role="group" aria-label="Filter by category" className="flex flex-wrap items-center gap-1.5">
-        {JOB_CATEGORIES.map((category) => {
+        {options.categories.map((category) => {
           const active = filters.category === category;
           return (
             <button
@@ -86,7 +105,7 @@ export function JobFilterBar({ theme, filters, onChange }: JobFilterBarProps) {
           label="Filter by location"
           placeholder="Location"
           value={filters.city}
-          options={CITIES}
+          options={options.cities}
           theme={theme}
           onChange={(city) => onChange({ city })}
         />
@@ -94,7 +113,7 @@ export function JobFilterBar({ theme, filters, onChange }: JobFilterBarProps) {
           label="Filter by work mode"
           placeholder="Work mode"
           value={filters.workMode}
-          options={WORK_MODES}
+          options={options.workModes}
           theme={theme}
           onChange={(workMode) => onChange({ workMode })}
         />
@@ -102,7 +121,7 @@ export function JobFilterBar({ theme, filters, onChange }: JobFilterBarProps) {
           label="Filter by experience"
           placeholder="Experience"
           value={filters.experience}
-          options={EXPERIENCE}
+          options={options.experience}
           theme={theme}
           onChange={(experience) => onChange({ experience })}
         />

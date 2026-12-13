@@ -1,6 +1,6 @@
 # Fletchwise (job alert app)
 
-Users sign in with Google, save job preferences, and get emails of fresh job openings at the times they choose. Jobs come from the public Greenhouse Job Board API for a company list that admins maintain.
+Users sign in with Google or a password, save job preferences, and get emails of fresh job openings at the times they choose. Jobs come from the public Greenhouse Job Board API for a company list that admins maintain.
 
 Stack: React + TypeScript (Vite, nginx) frontend; ASP.NET Core (.NET 8) modular monolith backend; PostgreSQL 16 via EF Core + Npgsql; docker-compose with `frontend`, `backend`, `db`.
 
@@ -8,7 +8,7 @@ Stack: React + TypeScript (Vite, nginx) frontend; ASP.NET Core (.NET 8) modular 
 
 - @../docs/backend-architecture.md : projects, rules, migrations, configuration
 - @../docs/frontend.md : stack, screens, layout, mocked parts, UI tests
-- @../docs/schema.md : all 17 tables, constraints, indexes, migrations, status flows
+- @../docs/schema.md : all 19 tables, constraints, indexes, migrations, status flows
 - @../docs/workers.md : W0 to W3 behaviour, claim SQL, failure handling, tests, build order
 - @../docs/flows.md : end-to-end flows, Mermaid diagrams, state machines, crash recovery map, planned user flows
 
@@ -17,7 +17,7 @@ Keep these in step with the code. If you change a table, a migration, a worker's
 ## Layout
 
 ```
-backend/src/JobAlert.Api            Web API (Program.cs, /health, Auth/, Controllers/)
+backend/src/JobAlert.Api            Web API (Program.cs, /health, Auth/, Profile/, Controllers/)
 backend/src/JobAlert.Core           Entities only; no EF/Npgsql types
 backend/src/JobAlert.Infrastructure AppDbContext, Configurations/, Migrations/
 backend/src/JobAlert.Workers        Recovery/ Fetch/ Prepare/ Send/
@@ -28,7 +28,7 @@ docs/                               design docs
 
 ## Key rules
 
-- All database access goes through EF Core with Npgsql. Use raw SQL (parameterised) only for `FOR UPDATE SKIP LOCKED`, advisory locks, `unnest`, `phraseto_tsquery` and `ON CONFLICT`.
+- All database access goes through EF Core with Npgsql. Prefer LINQ, `ExecuteUpdateAsync` and `SaveChangesAsync`. Use raw SQL (parameterised) only where they cannot do it: `FOR UPDATE SKIP LOCKED`, advisory locks, `unnest`, `phraseto_tsquery` and `ON CONFLICT`.
 - Mapping lives in `IEntityTypeConfiguration<T>` classes, not data annotations. Names are snake_case through `UseSnakeCaseNamingConvention()`.
 - Enum-like columns are `varchar` plus a CHECK constraint, not Postgres enums.
 - All timestamps are `timestamptz` (UTC) and `DateTimeOffset`. In workers use the database clock.
@@ -43,14 +43,22 @@ docs/                               design docs
 
 ## Current status
 
-- Done: schema (17 tables, 5 migrations: InitCore, JobsAndCompanies, Notifications, BillingAndAudit, WorkerOutbox); recovery migrations plus statements A to C; `/health`.
+- Done: schema (19 tables, 8 migrations: InitCore, JobsAndCompanies, Notifications, BillingAndAudit, WorkerOutbox, PasswordSignIn, ProfileAndDashboard, BillingWebhook); recovery migrations plus statements A to C; `/health`.
 - Done: `SendWorker` and `SendProcessor` (W3), `IEmailSender` with the Brevo SMTP sender (MailKit), the three HTML email templates and renderer, `GET /api/admin/settings` (read-only, admins only, secrets masked).
 - Done: Google sign-in in the API (`JobAlert.Api/Auth/`): `POST /api/auth/google`, `POST /api/auth/logout`, `GET /api/me`. Session is a JWT in an httpOnly cookie. Every new endpoint needs a session unless marked `[AllowAnonymous]`; admin ones add `[Authorize(Roles = "admin")]`.
+- Done: password sign-in, API and screens (`PasswordService`, `PasswordController`, `SetPasswordCard`). Accounts are created only through the emailed link, never with an unverified email. The password rules are in `PasswordRules.cs` and `lib/password.ts`; change both together.
 - Done: `FetchWorker` and `FetchProcessor` (W1), `IJobSource` with the Greenhouse client, and recovery statement F.
-- Stub with documented behaviour only: `PrepareWorker`. Recovery D and E are documented, not written.
+- Done: `PrepareWorker` and `PrepareProcessor` (W2). EF Core LINQ only, no raw SQL, not even for the claim. It loads the data of a whole batch at once and matches in memory; do not query per user.
+- Done: recovery D and E (stuck `sending` emails, stale `ready` emails), in `StartupRecoveryService`.
 - Done: Google sign-in in the frontend (`src/auth/google.ts`, `src/api/auth.ts`, `SignInCard`). The client id is `VITE_GOOGLE_CLIENT_ID`, read at build time.
-- Frontend: all six onboarding steps, the user dashboard, and the admin dashboard, on mock data (`src/lib/onboarding.ts` uses localStorage; `src/data/dashboardJobs.ts`, `src/data/adminData.ts` and `src/data/adminInsights.ts` are sample data). Page addresses are in `src/lib/navigation.ts` (no router library). Admin opens at `/admin`, in local development only: it shows sample data and does not check the admin role yet, so keep it out of production builds. Only sign-in is connected to the API.
-- Not started: rate limiting, profile, admin and webhook endpoints, billing.
+- Done: onboarding and the user dashboard, API and screens (`JobAlert.Api/Profile/`, `DashboardController`, `src/api/dashboard.ts`, `App.tsx`). One call, `GET /api/dashboard`, loads everything, and signing in returns the same. Keep it that way: add new data to `DashboardReader` and its query-count test, not to a new call. Phone numbers are encrypted with `Encryption__Key`.
+- Done: the admin pages on the API (`src/api/admin.ts`): health, catalog (companies, roles), users, plans and the activity log. They open only for `user.role === 'admin'`, and load as a separate file. Page addresses are in `src/lib/navigation.ts` (no router library).
+- Frontend, still on sample data and in local development only: admin Insights (`AdminSampleTabs.tsx`, `src/data/adminData.ts`, `src/data/adminInsights.ts`) and the sample user (`src/data/dashboardJobs.ts`). Keep them behind `import.meta.env.DEV` until their APIs exist.
+- Switched off: the resume features, with `VITE_RESUME_ENABLED` (`src/lib/features.ts`). Put new on/off settings there too.
+- Done: admin companies, roles and health APIs (`JobAlert.Api/Admin/`, `Admin*Controller`): companies list, add, edit, delete, reset failures, check slug; roles with keyword editing that rebuilds the matches of the last 48 h; a health report with an attention list. Every change is audited in `audit_log`. `JobRoleMatcher` (`Infrastructure/Jobs`) holds the role-match SQL.
+- Done: admin users and activity APIs (`UserAdmin`, `ActivityAdmin`). An admin cannot lock themselves out; the phone number never leaves the API.
+- Done: billing with Razorpay Subscriptions (`JobAlert.Api/Billing/`, `BillingController`, `Infrastructure/Billing/`, `BillingExpiryWorker`, our own payment page `CheckoutPage`). The webhook gives and ends plans, never the browser. Plans are bought only when their Razorpay plan id is set (`Razorpay__Plans__pro`, `__premium`), so leave premium empty until on-demand alerts exist. Details in the Billing section of backend-architecture.md.
+- Not started: admin insights API, rate limits outside sign-in, bounce and unsubscribe webhooks, our own receipt email, an admin payments list.
 
 ## Commands
 

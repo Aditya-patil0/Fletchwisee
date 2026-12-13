@@ -11,12 +11,15 @@ import {
   FileText,
   GraduationCap,
   MapPin,
+  KeyRound,
   Smartphone,
   Trash2,
 } from 'lucide-react';
+import { changePassword, sendPasswordLink, type CurrentUser } from '../api/auth';
 import { COUNTRY_DIAL_CODES } from '../data/locations';
 import { COMPANY_TYPES } from '../data/skillsAndCompanies';
 import { downloadJson } from '../lib/download';
+import { isResumeEnabled } from '../lib/features';
 import { getDashboardStyles, type Theme } from '../lib/theme';
 import type { PlanId } from './ChoosePlanStep';
 import type { DashboardTab } from './DashboardSidebar';
@@ -27,20 +30,82 @@ import {
   type EditableSection,
 } from './EditDetailsDialog';
 import type { JobPreferencesData } from './JobPreferencesStep';
+import { NewPasswordForm } from './NewPasswordForm';
 import type { UserProfileData } from './PersonalDetailsCard';
 import type { SkillsCompaniesData } from './SkillsCompaniesStep';
 import { UserAvatar } from './UserAvatar';
 
 interface DashboardProfileTabProps {
   theme: Theme;
+  /** Null for the sample user, who has no account and so no password. */
+  account: CurrentUser | null;
+  onPasswordChange: (account: CurrentUser) => void;
   profile: UserProfileData;
+  /** Names of the roles to choose from. */
+  roles: string[];
   jobPreferences: JobPreferencesData;
   skillsCompanies: SkillsCompaniesData;
   plan: PlanId;
   alertsEnabled: boolean;
-  onDetailsChange: (changes: DetailsChanges) => void;
+  /** Returns false if the changes could not be saved. */
+  onDetailsChange: (changes: DetailsChanges) => Promise<boolean>;
   onSelectTab: (tab: DashboardTab) => void;
-  onDeleteData: () => void;
+  onDeleteAccount: () => Promise<void>;
+}
+
+/**
+ * Emails a link to set a first password. Being signed in is not enough for that: whoever gets hold of an open
+ * session could otherwise add a password and keep it.
+ */
+function FirstPasswordRequest({ email, onClose }: { email: string; onClose: () => void }) {
+  const [state, setState] = useState<'ready' | 'sending' | 'sent'>('ready');
+  const [error, setError] = useState<string | null>(null);
+
+  const handleSend = async () => {
+    setError(null);
+    setState('sending');
+    try {
+      await sendPasswordLink(email);
+      setState('sent');
+    } catch (reason) {
+      setError((reason as Error).message);
+      setState('ready');
+    }
+  };
+
+  return (
+    <>
+      <p role="status" className="text-[13.5px] leading-relaxed break-words text-[#5C6375]">
+        {state === 'sent'
+          ? `A link is on its way to ${email}. It works once, for one hour. Also look in your spam folder.`
+          : `We will email a link to ${email}, where you choose your password. Then you can also sign in without Google.`}
+      </p>
+      {error && (
+        <p role="alert" className="mt-3 text-[13px] font-medium text-[#DC2626]">
+          {error}
+        </p>
+      )}
+      <div className="mt-5 flex justify-end gap-2">
+        <button
+          type="button"
+          onClick={onClose}
+          className="h-9 cursor-pointer rounded-lg px-4 text-[13px] font-semibold text-[#555C6E] hover:bg-[#F3F4F8]"
+        >
+          {state === 'sent' ? 'Close' : 'Cancel'}
+        </button>
+        {state !== 'sent' && (
+          <button
+            type="button"
+            disabled={state === 'sending'}
+            onClick={handleSend}
+            className="h-9 cursor-pointer rounded-lg bg-[#2563EB] px-4 text-[13px] font-semibold text-white hover:bg-[#1D4ED8] disabled:cursor-default disabled:opacity-70"
+          >
+            Email me a link
+          </button>
+        )}
+      </div>
+    </>
+  );
 }
 
 interface ProfileCard {
@@ -55,22 +120,28 @@ const PLAN_NAMES: Record<PlanId, string> = { free: 'Free', pro: 'Pro', premium: 
 /** Cities are saved as "Pune, Maharashtra"; the cards show only the first part. */
 const shortCity = (city: string) => city.split(',')[0].trim();
 
-/** Profile tab: review and edit the onboarding answers, download them, or delete them. */
+/** Profile tab: review and edit the onboarding answers, download them, or delete the account. */
 export function DashboardProfileTab({
   theme,
+  account,
+  onPasswordChange,
   profile,
+  roles,
   jobPreferences,
   skillsCompanies,
   plan,
   alertsEnabled,
   onDetailsChange,
   onSelectTab,
-  onDeleteData,
+  onDeleteAccount,
 }: DashboardProfileTabProps) {
   const isLight = theme === 'light';
   const { panel, mutedText } = getDashboardStyles(theme);
   const [editing, setEditing] = useState<EditableSection | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [changingPassword, setChangingPassword] = useState(false);
+  const closePassword = useCallback(() => setChangingPassword(false), []);
   const closeConfirm = useCallback(() => setConfirmingDelete(false), []);
 
   const dialCode = COUNTRY_DIAL_CODES.find((c) => c.iso === profile.countryIso)?.dial ?? '';
@@ -124,12 +195,16 @@ export function DashboardProfileTab({
       icon: GraduationCap,
       onOpen: () => setEditing('skills'),
     },
-    {
-      title: 'Resume',
-      summary: skillsCompanies.resume?.name ?? 'Not added',
-      icon: FileText,
-      onOpen: () => onSelectTab('resume'),
-    },
+    ...(isResumeEnabled()
+      ? [
+          {
+            title: 'Resume',
+            summary: skillsCompanies.resume?.name ?? 'Not added',
+            icon: FileText,
+            onOpen: () => onSelectTab('resume'),
+          },
+        ]
+      : []),
     {
       title: 'Alerts',
       summary: alertsEnabled ? 'On' : 'Paused',
@@ -142,7 +217,25 @@ export function DashboardProfileTab({
       icon: CreditCard,
       onOpen: () => onSelectTab('plan'),
     },
+    ...(account
+      ? [
+          {
+            title: 'Password',
+            summary: account.hasPassword
+              ? ['Set', account.username].filter(Boolean).join(' · ')
+              : 'Not set. You sign in with Google',
+            icon: KeyRound,
+            onOpen: () => setChangingPassword(true),
+          },
+        ]
+      : []),
   ];
+
+  const handleDelete = async () => {
+    setIsDeleting(true);
+    await onDeleteAccount();
+    setIsDeleting(false); // only matters if it failed, because otherwise this page is gone
+  };
 
   const handleDownload = () =>
     downloadJson('fletchwise-data.json', {
@@ -222,7 +315,7 @@ export function DashboardProfileTab({
           }`}
         >
           <Trash2 aria-hidden="true" className="h-4 w-4" />
-          Delete saved data
+          Delete account
         </button>
       </div>
 
@@ -230,14 +323,42 @@ export function DashboardProfileTab({
         <EditDetailsDialog
           section={editing}
           profile={profile}
+          roles={roles}
           jobPreferences={jobPreferences}
           skillsCompanies={skillsCompanies}
-          onSave={(changes) => {
-            onDetailsChange(changes);
-            setEditing(null);
-          }}
+          onSave={onDetailsChange}
           onClose={() => setEditing(null)}
         />
+      )}
+
+      {account && changingPassword && (
+        <Dialog
+          labelledBy="password-title"
+          onClose={closePassword}
+          dismissible={false}
+          className="max-w-[420px] p-6"
+        >
+          <h2 id="password-title" className="mb-4 text-[17px] font-extrabold text-[#111318]">
+            {account.hasPassword ? 'Change your password' : 'Set a password'}
+          </h2>
+          {account.hasPassword ? (
+            <NewPasswordForm
+              askUsername={!account.username}
+              askCurrentPassword
+              submitLabel="Save password"
+              onSubmit={async ({ password, currentPassword, username }) => {
+                onPasswordChange(
+                  await changePassword({ newPassword: password, currentPassword, username })
+                );
+                closePassword();
+              }}
+              cancelLabel="Cancel"
+              onCancel={closePassword}
+            />
+          ) : (
+            <FirstPasswordRequest email={account.email} onClose={closePassword} />
+          )}
+        </Dialog>
       )}
 
       {confirmingDelete && (
@@ -247,11 +368,11 @@ export function DashboardProfileTab({
           className="max-w-[420px] p-6"
         >
           <h2 id="delete-account-title" className="text-[17px] font-extrabold text-[#111318]">
-            Delete your saved data?
+            Delete your account?
           </h2>
           <p className="mt-2 text-[13.5px] leading-relaxed text-[#5C6375]">
-            Your profile, preferences and alert settings will be deleted from this browser, and you
-            will be signed out. This cannot be undone. Your Fletchwise account itself stays.
+            Your account, profile, preferences, saved jobs and alert history will be deleted, and
+            you will be signed out. This cannot be undone.
           </p>
           <div className="mt-5 flex justify-end gap-2">
             <button
@@ -263,10 +384,11 @@ export function DashboardProfileTab({
             </button>
             <button
               type="button"
-              onClick={onDeleteData}
-              className="h-9 cursor-pointer rounded-lg bg-[#DC2626] px-4 text-[13px] font-semibold text-white hover:bg-[#B91C1C]"
+              onClick={handleDelete}
+              disabled={isDeleting}
+              className="h-9 cursor-pointer rounded-lg bg-[#DC2626] px-4 text-[13px] font-semibold text-white hover:bg-[#B91C1C] disabled:opacity-60"
             >
-              Delete saved data
+              Delete account
             </button>
           </div>
         </Dialog>

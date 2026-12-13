@@ -232,6 +232,12 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
                             Id = (short)3,
                             Code = "startup",
                             Name = "Startup"
+                        },
+                        new
+                        {
+                            Id = (short)4,
+                            Code = "gcc",
+                            Name = "GCC"
                         });
                 });
 
@@ -830,6 +836,11 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
                         .HasDefaultValue("INR")
                         .HasColumnName("currency");
 
+                    b.Property<string>("Email")
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)")
+                        .HasColumnName("email");
+
                     b.Property<DateTimeOffset?>("PaidAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("paid_at");
@@ -839,6 +850,11 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
                         .HasColumnName("provider_payment_id");
+
+                    b.Property<string>("ProviderSubscriptionId")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("provider_subscription_id");
 
                     b.Property<string>("RawPayload")
                         .HasColumnType("jsonb")
@@ -854,7 +870,7 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("subscription_id");
 
-                    b.Property<Guid>("UserId")
+                    b.Property<Guid?>("UserId")
                         .HasColumnType("uuid")
                         .HasColumnName("user_id");
 
@@ -1073,6 +1089,11 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("avatar_url");
 
+                    b.Property<string>("City")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("city");
+
                     b.Property<bool>("ConsentAnalytics")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
@@ -1105,7 +1126,6 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
                         .HasColumnName("full_name");
 
                     b.Property<string>("GoogleSub")
-                        .IsRequired()
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
                         .HasColumnName("google_sub");
@@ -1120,15 +1140,43 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_login_at");
 
+                    b.Property<string>("LinkedinUrl")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("linkedin_url");
+
                     b.Property<bool>("OnboardingCompleted")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
                         .HasDefaultValue(false)
                         .HasColumnName("onboarding_completed");
 
+                    b.Property<DateTimeOffset?>("PasswordChangedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("password_changed_at");
+
+                    b.Property<string>("PasswordHash")
+                        .HasColumnType("text")
+                        .HasColumnName("password_hash");
+
+                    b.Property<string>("PhoneCountry")
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)")
+                        .HasColumnName("phone_country");
+
                     b.Property<string>("PhoneEncrypted")
                         .HasColumnType("text")
                         .HasColumnName("phone_encrypted");
+
+                    b.Property<bool>("PhoneOnWhatsApp")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("phone_on_whatsapp");
+
+                    b.Property<string>("Photo")
+                        .HasColumnType("text")
+                        .HasColumnName("photo");
 
                     b.Property<short>("PlanId")
                         .ValueGeneratedOnAdd()
@@ -1162,6 +1210,11 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
                         .HasColumnName("updated_at")
                         .HasDefaultValueSql("now()");
 
+                    b.Property<string>("Username")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("username");
+
                     b.HasKey("Id")
                         .HasName("pk_users");
 
@@ -1176,11 +1229,19 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
                     b.HasIndex("PlanId")
                         .HasDatabaseName("ix_users_plan_id");
 
+                    b.HasIndex("Username")
+                        .IsUnique()
+                        .HasDatabaseName("ix_users_username");
+
                     b.ToTable("users", null, t =>
                         {
                             t.HasCheckConstraint("ck_users_email_lowercase", "email = lower(email)");
 
                             t.HasCheckConstraint("ck_users_role", "role IN ('user','admin')");
+
+                            t.HasCheckConstraint("ck_users_sign_in", "google_sub IS NOT NULL OR password_hash IS NOT NULL");
+
+                            t.HasCheckConstraint("ck_users_username_lowercase", "username = lower(username)");
                         });
                 });
 
@@ -1201,6 +1262,42 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_user_company_types_company_type_id");
 
                     b.ToTable("user_company_types", (string)null);
+                });
+
+            modelBuilder.Entity("JobAlert.Core.Entities.UserJob", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<long>("JobId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("job_id");
+
+                    b.Property<DateTimeOffset?>("AppliedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("applied_at");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<bool>("IsSaved")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_saved");
+
+                    b.HasKey("UserId", "JobId")
+                        .HasName("pk_user_jobs");
+
+                    b.HasIndex("JobId")
+                        .HasDatabaseName("ix_user_jobs_job_id");
+
+                    b.ToTable("user_jobs", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_user_jobs_marked", "is_saved OR applied_at IS NOT NULL");
+                        });
                 });
 
             modelBuilder.Entity("JobAlert.Core.Entities.UserJobDelivery", b =>
@@ -1245,12 +1342,24 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
                         .HasColumnName("created_at")
                         .HasDefaultValueSql("now()");
 
+                    b.Property<string[]>("DreamCompanies")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text[]")
+                        .HasColumnName("dream_companies")
+                        .HasDefaultValueSql("'{}'");
+
                     b.Property<string[]>("ExcludedKeywords")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
                         .HasColumnType("text[]")
                         .HasColumnName("excluded_keywords")
                         .HasDefaultValueSql("'{}'");
+
+                    b.Property<string>("Experience")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("experience");
 
                     b.Property<short?>("ExperienceYears")
                         .HasColumnType("smallint")
@@ -1262,6 +1371,11 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
                         .HasColumnType("text[]")
                         .HasColumnName("preferred_locations")
                         .HasDefaultValueSql("'{}'");
+
+                    b.Property<string>("Qualification")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("qualification");
 
                     b.Property<decimal?>("SalaryMaxLpa")
                         .HasPrecision(6, 2)
@@ -1314,6 +1428,12 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("role_id");
 
+                    b.Property<bool>("IsPrimary")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_primary");
+
                     b.HasKey("UserId", "RoleId")
                         .HasName("pk_user_roles");
 
@@ -1321,6 +1441,25 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_user_roles_role_id");
 
                     b.ToTable("user_roles", (string)null);
+                });
+
+            modelBuilder.Entity("JobAlert.Core.Entities.WebhookEvent", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("ReceivedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("received_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.HasKey("Id")
+                        .HasName("pk_webhook_events");
+
+                    b.ToTable("webhook_events", (string)null);
                 });
 
             modelBuilder.Entity("JobAlert.Core.Entities.AuditLog", b =>
@@ -1413,7 +1552,6 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired()
                         .HasConstraintName("fk_payments_users_user_id");
                 });
 
@@ -1459,6 +1597,23 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_user_company_types_users_user_id");
+                });
+
+            modelBuilder.Entity("JobAlert.Core.Entities.UserJob", b =>
+                {
+                    b.HasOne("JobAlert.Core.Entities.Job", null)
+                        .WithMany()
+                        .HasForeignKey("JobId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_user_jobs_jobs_job_id");
+
+                    b.HasOne("JobAlert.Core.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_user_jobs_users_user_id");
                 });
 
             modelBuilder.Entity("JobAlert.Core.Entities.UserJobDelivery", b =>

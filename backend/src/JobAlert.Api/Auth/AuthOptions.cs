@@ -1,4 +1,5 @@
 using System.Text;
+using JobAlert.Core.Entities;
 
 namespace JobAlert.Api.Auth;
 
@@ -48,4 +49,12 @@ public class AdminOptions
     public bool Includes(string email) =>
         Emails.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
             .Contains(email, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Makes the user an admin if their email is listed. Call it only once the email is verified.</summary>
+    public void GrantRole(User user, ILogger logger)
+    {
+        if (user.Role == "admin" || !Includes(user.Email)) return;
+        user.Role = "admin";
+        logger.LogWarning("User {UserId} is now an admin, from Admin:Emails", user.Id);
+    }
 }

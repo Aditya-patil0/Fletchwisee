@@ -2,7 +2,7 @@
 
 ASP.NET Core (.NET 8) `BackgroundService`s in `backend/src/JobAlert.Workers/`, using EF Core with Npgsql for all database work. They are registered only when `Workers:Enabled` is true.
 
-**Implementation status:** W0 has migrations and statements A, B, C and F. D and E are planned. W1 and W3 are done. W2 is a documented stub; its full behaviour is also written as XML comments on the class.
+**Implementation status:** W0 has migrations and statements A to F. W1, W2 and W3 are done.
 
 ## Architecture
 
@@ -10,7 +10,7 @@ ASP.NET Core (.NET 8) `BackgroundService`s in `backend/src/JobAlert.Workers/`, u
 Greenhouse --> [W1 FETCH] --> jobs, job_roles, fetch_runs, companies
                   |
                   +--> notification_schedule (pending + user's time)        QUEUE 1
-                            | claim (SKIP LOCKED, every 1 min)
+                            | claim (every 1 min)
                        [W2 PREPARE] --> email_deliveries (ready) + user_job_deliveries   QUEUE 2
                                           | claim (SKIP LOCKED, every 150 s)
                                      [W3 SEND] --> email provider --> sent / retry / failed
@@ -24,7 +24,7 @@ Greenhouse --> [W1 FETCH] --> jobs, job_roles, fetch_runs, companies
 | W1 | Fetch | `Fetch/FetchWorker` | `BackgroundService` | Checks every minute, fetches at 3 slot times | Jobs in, role matches stored, slots planned |
 | W2 | Prepare | `Prepare/PrepareWorker` | `BackgroundService` | Every 1 minute | Match jobs to each due user, create the email record |
 | W3 | Send | `Send/SendWorker` | `BackgroundService` | Every 150 seconds (2.5 min), one batch per run | Send via Brevo SMTP, retry, record the result |
-| W4 | Housekeeping | not created | `BackgroundService` | Daily, later, not v1 | Expire subscriptions, trim logs |
+| W4 | Billing expiry | `Billing/BillingExpiryWorker` | `BackgroundService` | Every hour | Ends paid plans whose period is over (see below). Trimming logs is not built |
 
 Workers never call each other. They only read and write tables.
 
@@ -40,9 +40,7 @@ Registration order (in `ServiceCollectionExtensions.AddJobAlertWorkers`): recove
 | `Prepare` | `IntervalSec` 60, `BatchSize` 50, `CutoffHours` 48, `MaxAttempts` 3, `BackoffMinutes` [1, 5, 15] |
 | `Send` | `IntervalSec` 150, `BatchSize` 20, `RatePerSec` 10, `MaxAttempts` 5, `BackoffMinutes` [1, 5, 15, 30, 60] (last value repeats), `DailyLimit` 300, `MaxAgeHours` 3 |
 | `Email` | `Provider` (Brevo), `FromAddress`, `FromName`, `MessageIdDomain`, `Smtp`: `Host` smtp-relay.brevo.com, `Port` 587, `SecureSocketOptions` StartTls, `Username`, `Password` (SMTP key), `TimeoutSec` 30. Secrets come from `Email__Smtp__Username` and `Email__Smtp__Password` |
-| `Recovery` | `StuckAfterMinutes` 15, `StaleAfterHours` 3, `OrphanRunAfterHours` 1, `MaxAttempts` 3 |
-
-**Known mismatch:** recovery statement D (not written yet) judges stuck emails with `Recovery:MaxAttempts` (3), but `Send:MaxAttempts` is now 5. Align them when D is implemented.
+| `Recovery` | `StuckAfterMinutes` 15, `StaleAfterHours` 3, `OrphanRunAfterHours` 1, `MaxAttempts` 3 (schedule rows), `EmailMaxAttempts` 5 (stuck emails, keep equal to `Send:MaxAttempts`) |
 
 Options classes: `FetchOptions`, `PrepareOptions`, `SendOptions`, `RecoveryOptions`. The original plan names the recovery keys `StuckMinutes` and `StaleHours`; the repo keeps `StuckAfterMinutes` and `StaleAfterHours`.
 
@@ -54,8 +52,8 @@ Options classes: `FetchOptions`, `PrepareOptions`, `SendOptions`, `RecoveryOptio
 | A | Stuck schedule rows, attempts left | `processing`, `locked_at` older than 15 min, attempts < 3 goes to `pending` (keep `next_run_at`) | done |
 | B | Stuck schedule rows, attempts used | same, attempts >= 3 goes to `failed` | done |
 | C | Stale schedule rows | `pending` with `next_run_at` older than 3 h goes to `idle`, `next_run_at` NULL | done |
-| D | Stuck emails | `sending`, `locked_at` older than 15 min: attempts < 3 goes to `ready`; attempts >= 3 goes to `failed` and that delivery's `user_job_deliveries` rows are deleted | planned |
-| E | Stale emails | `ready` with `queued_at` older than 3 h goes to `failed`, jobs released (a late "morning" email is worse than none) | planned |
+| D | Stuck emails | `sending`, `locked_at` older than 15 min: attempts < `EmailMaxAttempts` (5) goes to `ready`, due now; attempts >= 5 goes to `failed` and that delivery's `user_job_deliveries` rows are deleted | done |
+| E | Stale emails | `ready` with `queued_at` older than 3 h goes to `failed`, jobs released (a late "morning" email is worse than none). Runs after D, so a stuck email that is also stale fails | done |
 | F | Orphan fetch runs | `fetch_runs` `running` older than 1 h goes to `failed` (`finished_at` stays empty, so W1 retries that slot at once) | done |
 
 Run A to F in one transaction, in that order. Log one summary line with all counts. All statements are idempotent, so two instances starting together are safe. Use set-based `ExecuteUpdateAsync` and `ExecuteDeleteAsync`; `DateTimeOffset.UtcNow` translates to the database's `now()`.
@@ -118,7 +116,8 @@ WHERE u.id = ns.user_id
 - **Greenhouse.** `GET {BaseUrl}/{slug}/jobs?content=true`, one call per company (a big board is several MB). `posted_at` is `first_published`, else `updated_at`. The description is decoded and stripped to plain text, cut to `DescriptionMaxChars`. `work_mode` is guessed from the location and title (hybrid, remote, onsite, or unknown with no location). Jobs without an id, title or http(s) link are skipped. 429, 5xx, timeouts and connection errors are retried `Retries` times with backoff (and `Retry-After`); 404 and other 4xx are not. NUL characters (which Postgres cannot store) are removed from text fields, and the HTML-to-text regexes have a 1 s timeout so odd markup cannot hang a run.
 - **Admin alert.** There is no alert channel yet. At `FailureFlagThreshold` failures in a row a warning is logged, and an all-failed run logs an error; the admin screens read `consecutive_failures` and the failed run.
 - **Configuration binding.** `FetchOptions.SlotTimes` has no default items on purpose, because .NET configuration binding adds config items to an existing array and would double the list.
-- **Not covered.** Rebuilding `job_roles` after an admin edits role keywords is not built; only jobs new in a run are matched.
+- **Role keyword edits.** The matching SQL is `JobAlert.Infrastructure/Jobs/JobRoleMatcher`: `MatchJobsAsync` for the jobs of a run, `RebuildRoleAsync` for one role and the jobs first seen since a date. The admin roles API calls the second one when an admin changes a role's keywords or active switch, so the matches of the last 48 hours follow the edit at once (see [backend-architecture.md](backend-architecture.md#endpoints)).
+- **Companies.** Admins now add companies through `POST /api/admin/companies`; the next fetch run picks up an active one. No SQL needed.
 
 ### How W1 runs, in short
 
@@ -126,7 +125,7 @@ WHERE u.id = ns.user_id
 2. **Trigger.** W1 wakes at startup and then every `Fetch:CheckIntervalSec` (60 s). Each wake-up only asks `SlotScheduler` "is a slot due?". There is no separate slot worker: the timer, the due check and the run all belong to W1. Most wake-ups find nothing due and do nothing.
 3. **Due.** A slot (morning 06:00, afternoon 12:00, evening 17:00 in `Fetch:TimeZone`) is due from its time until `MaxLatenessHours` later, unless it already succeeded today, is running, or has failed `MaxRunsPerSlot` times.
 4. **Run.** Take the advisory lock, then: create the `fetch_runs` row, load active companies, fetch each from Greenhouse (5 at a time), upsert jobs, deactivate vanished jobs, update each company, store `job_roles` for new jobs, close the run (`success`, `partial` or `failed`), and plan the slot (`notification_schedule` to `pending`). Release the lock.
-5. **Hand-off.** W1 only writes tables. W2 (not built yet) reads the `pending` rows; W3 sends what W2 prepares.
+5. **Hand-off.** W1 only writes tables. W2 reads the `pending` rows; W3 sends what W2 prepares.
 
 ### Changing, adding and testing slots
 
@@ -146,51 +145,59 @@ WHERE u.id = ns.user_id
 
 ## W2: Prepare worker
 
-**Trigger.** Every 1 minute. If a claimed batch was full (50), it loops again immediately.
+**Trigger.** Once at startup, then every `Prepare:IntervalSec` (60 s). It then runs batch after batch until no row is due.
 
-Claim (Queue 1), raw SQL via `Database.SqlQueryRaw<ClaimedRow>`:
+**Data access.** EF Core LINQ only, no raw SQL. Each query loads what the whole batch needs, so the number of queries does not grow with the number of users.
 
-```sql
-UPDATE notification_schedule SET status='processing', locked_at=now(), attempts=attempts+1
-WHERE id IN (SELECT id FROM notification_schedule
-             WHERE status='pending' AND next_run_at <= now()
-             ORDER BY next_run_at LIMIT 50 FOR UPDATE SKIP LOCKED)
-RETURNING id, user_id, slot_type;
-```
+**Claim (Queue 1).** In one transaction:
+
+1. Read the ids of up to `BatchSize` (50) rows that are `pending` and due, oldest first.
+2. `ExecuteUpdateAsync` sets those that are still `pending` to `processing`, with `locked_at = now()` and `attempts + 1`. PostgreSQL locks each row and checks the status again, so with several workers each row goes to only one of them. If another worker took them all, start again at 1.
+3. Read back the rows with `locked_at = now()`. In PostgreSQL `now()` is the start of the transaction, so these are exactly the rows this transaction updated.
+
+This replaces `FOR UPDATE SKIP LOCKED`, which EF Core cannot express. The difference: a second worker waits a moment for the first one's claim instead of skipping its rows.
+
+**Prepare the batch** (`PrepareProcessor`):
 
 | Step | Action |
 |------|--------|
-| 1 | Load user, plan and preferences. If inactive, unsubscribed or alerts off: schedule `idle`, stop |
-| 2 | `@cutoff = GREATEST(last delivered job's first_seen_at, now() - 48h)`. A first-time user gets only the last 24 to 48 h |
-| 3 | Run the match query below (`AsNoTracking`) |
-| 4 | No jobs: schedule `idle`, no email, log "skipped: no jobs" |
-| 5 | Plan limit: free keeps the first 4 (newest first), others keep all. Save `total_matches` |
-| 6 | One explicit transaction: insert `email_deliveries` (`ready`, `next_attempt_at = now()`, `plan_code`, `job_count`, `total_matches`); insert `user_job_deliveries` with `position`; set the schedule row `idle` |
-| 7 | Unique key `(user_id, slot_type, local_date)` hit: the email was already prepared, so set the schedule row `idle` |
+| 1 | Load the active jobs of the last `CutoffHours` (48) that match at least one role, without the description. The batches of a run share this list. It is loaded again only when a claimed row became due after the list was loaded, because W1 may then have stored new jobs |
+| 2 | Load each row's user, plan and filters, then the roles and company types. Users who are inactive, unsubscribed or have paused alerts are left out |
+| 3 | Load which of these jobs each user already got (`user_job_deliveries`) |
+| 4 | Match each user with the recent jobs in memory, newest first. Count all matches, then apply the plan limit (free keeps 4) |
+| 5 | Leave out emails that already exist for the same user, slot and day |
+| 6 | One transaction: insert `email_deliveries` (`ready`, due at once, `plan_code`, `job_count`, `total_matches`), insert `user_job_deliveries` with `position`, set all the schedule rows to `idle` |
 
-Match query (LINQ over `UserRoles`, `JobRoleMatches`, `Jobs`, `Companies`; raw SQL if a filter does not translate):
+**Which jobs match.** All of these must hold:
 
-```sql
-SELECT DISTINCT j.*
-FROM user_roles ur
-JOIN job_roles jr ON jr.role_id = ur.role_id
-JOIN jobs j       ON j.id = jr.job_id
-JOIN companies c  ON c.id = j.company_id
-WHERE ur.user_id = @uid
-  AND j.is_active AND j.first_seen_at > @cutoff
-  AND c.company_type_id IN (SELECT company_type_id FROM user_company_types WHERE user_id = @uid)
-  AND NOT EXISTS (SELECT 1 FROM user_job_deliveries d WHERE d.user_id = @uid AND d.job_id = j.id)
-  -- optional filters, added only when the user set them:
-  AND (@modes IS NULL OR j.work_mode = ANY(@modes))
-  AND (@locs  IS NULL OR j.location ILIKE ANY(@locPatterns))
-  AND NOT (j.title ILIKE ANY(@excludedPatterns))
-ORDER BY j.first_seen_at DESC;
-```
+- The job has one of the user's roles (`job_roles`), and its company one of the user's company types.
+- It is active and was first seen in the last 48 hours.
+- The user did not get it yet. The primary key of `user_job_deliveries` guarantees that no job is sent twice. A job that was stored late, that fits only since the user changed their preferences, or that was over the plan limit is still sent, as long as it is recent.
+- Work mode: one the user chose, if they chose any.
+- Location: contains one of the user's cities, if they chose any. Only the part before the comma counts, because the user's "Pune, Maharashtra" is "Pune, India" on a job board. Remote jobs match every location.
+- The title contains none of the excluded words.
+
+The salary filter is not applied, because `jobs` has no salary. `experience_years` and `skills` are not used either.
+
+**Other rules**
+
+- **No jobs:** no email; the row goes to `idle`.
+- **Already prepared:** the unique key `(user_id, slot_type, local_date)` keeps the first email, and the row goes to `idle`. If another worker adds the email between steps 5 and 6, the insert fails and the retry finds it.
+- **`local_date`** is the day the slot was planned for, in the user's timezone, even if the worker runs after midnight. An unknown `users.timezone` counts as Asia/Kolkata and logs a warning, so the user still gets the email.
+- **Two due slots of one user** are prepared one after the other, so the second does not repeat the jobs of the first.
 
 | Failure | Handling |
 |---------|----------|
-| Exception during matching or insert | The transaction rolls back. Set the row back to `pending` with `next_run_at = now() + backoff` (1, 5, 15 min). After 3 attempts: `failed` |
+| Preparing a batch fails | Nothing is saved. The rows are tried again one by one, so one bad row does not hold up the others. A batch of one row is not tried twice |
+| One row fails | Back to `pending` with `next_run_at = now() + BackoffMinutes[attempts - 1]` (1, 5, 15 min) and `last_error`. After `MaxAttempts` (3): `failed`, until W1 plans it again |
+| Host shutdown, or the recent jobs cannot be loaded | Unfinished rows go back to `pending` and get their attempt back |
 | Crash mid-claim | W0 statements A and B |
+
+**Speed.** A batch of 50 users takes about 0.4 s with 4 jobs per email, so less than 1.5 minutes for 10,000 users due at the same time. Most of the time goes into saving the job links, so it grows with the number of jobs: about 6.5 s when every user gets around 770 jobs, which only happens when nobody on a plan without a limit has had the last 48 hours of jobs yet. Measured on a laptop with 60,000 jobs (2,900 of them recent) and 1.2 million past deliveries.
+
+Do not match users against `jobs` in the database, one user at a time. PostgreSQL then reads every job ever stored for the user's roles, which took about 15 s per batch.
+
+**Code.** `Prepare/PrepareWorker` (timer only), `Prepare/PrepareProcessor` (one batch, testable), `Backoff` (retry delays, shared with W3).
 
 ## W3: Send worker
 
@@ -226,6 +233,10 @@ The bounce and complaint webhook is an API endpoint, not a worker. It sets `emai
 
 **Code.** `Send/SendWorker` (timer only), `Send/SendProcessor` (one run, testable), `Send/MessageIdFactory`, `JobAlert.Infrastructure/Email/SmtpEmailSender` and `SmtpErrorMapper`, `JobAlert.Core/Email/IEmailSender`.
 
+## W4: Billing expiry
+
+Every hour `BillingExpiryWorker` runs `SubscriptionExpiry` (Infrastructure/Billing), in its own scope, catching all exceptions. It sets a subscription to `expired` and the user back to Free (`PlanChanger`, which also switches off alert times the Free plan does not allow) when a cancelled subscription's paid period has ended, or an active or past-due one is 2 days past its end without a renewal. A webhook normally does this first; the worker catches a lost one. It reads and writes tables only, like the other workers.
+
 ## Email templates (W3 step 3)
 
 `IEmailTemplateRenderer` (Core) with `EmailTemplateRenderer` (Workers/Send) fills one of `free.html`, `pro.html`, `premium.html` (embedded resources in `Send/Templates/`). Each job is rendered with `job-row.html` and injected as `{{JobsHtml}}`. Plain `{{Token}}` replacement, single pass, all values HTML-encoded, only http(s) links kept. A plain-text body is produced too. An unknown `plan_code` throws `ArgumentException` (treat as a permanent failure). The free template hides the "+N more" block when `total_matches` equals the jobs shown. Colours: background gradient #1a0b24 to #24102e.
@@ -243,7 +254,7 @@ Every email ends with "This is an automated email from Fletchwise. Please do not
 | Topic | Decision |
 |-------|----------|
 | Data access | EF Core with Npgsql for all DB work. One `AppDbContext`, created per loop iteration from `IServiceScopeFactory`. Never hold one for the life of a worker |
-| Multiple instances | W1 uses the advisory lock. W0, W2 and W3 are safe through idempotent SQL and `SKIP LOCKED` |
+| Multiple instances | W1 uses the advisory lock. W0 is safe because its SQL is idempotent, W2 because its claim checks the status again, W3 through `SKIP LOCKED` |
 | Time | All timestamps UTC. Use the DB's `now()` in SQL, never the app clock. Convert user times with `users.timezone` |
 | Errors | Each loop iteration catches all exceptions, so one bad row never kills the worker |
 | Shutdown | Honour the cancellation token. Finish or release in-flight rows. W0 cleans up whatever remains |
@@ -258,10 +269,11 @@ Every email ends with "This is an automated email from Fletchwise. Please do not
 | Simple reads and writes (companies, fetch_runs, users) | LINQ with `SaveChangesAsync` |
 | Set-based updates (plan slots, mark vanished jobs, recovery) | `ExecuteUpdateAsync` / `ExecuteDeleteAsync`, or `ExecuteSqlInterpolatedAsync` for joins such as the slot-plan `UPDATE ... FROM users` |
 | Job upsert (`ON CONFLICT DO UPDATE`) | Raw SQL via `ExecuteSqlRawAsync` with parameters, in batches |
-| Queue claim (`FOR UPDATE SKIP LOCKED ... RETURNING`) | `Database.SqlQueryRaw<ClaimedRow>(sql, params).ToListAsync()` |
+| Queue 1 claim (W2) | `ExecuteUpdateAsync` in a transaction, see [W2](#w2-prepare-worker) |
+| Queue 2 claim (W3, `FOR UPDATE SKIP LOCKED ... RETURNING`) | `Database.SqlQuery<long>` with parameters |
 | Role matching into `job_roles` (`unnest`, `phraseto_tsquery`) | Raw SQL through the DbContext |
-| Per-user match query | LINQ with `AsNoTracking()`, raw SQL if a filter cannot be translated |
-| Email record plus job links | One explicit transaction: `BeginTransactionAsync`, add entities, `SaveChangesAsync`, `CommitAsync` |
+| Matching (W2) | LINQ with `AsNoTracking()` for the data of the whole batch, then matching in memory |
+| Email records and job links (W2) | One transaction: `AddRange`, `SaveChangesAsync`, `ExecuteUpdateAsync`, `CommitAsync` |
 
 If `EnableRetryOnFailure()` is ever enabled, wrap manual transactions in `Database.CreateExecutionStrategy().ExecuteAsync(...)`.
 
@@ -273,7 +285,7 @@ Do not use the EF in-memory provider: it ignores `SKIP LOCKED`, partial indexes 
 |--------|-----------|
 | W0 | Stuck and stale scenarios for schedule rows, stuck and stale emails, orphan fetch run; idempotent when run twice; runs before the workers |
 | W1 | Upsert does not duplicate; vanished jobs set inactive; one failing company does not stop the run; `job_roles` created; slot plan converts timezones; `GREATEST(now())` when late; inactive users not planned; catch-up after a restart; advisory lock blocks a second instance |
-| W2 | Matching (role, company type, filters, excluded words); never repeats a job; free limit of 4 with correct `total_matches`; no jobs means no email; unique-key violation handled; rollback leaves no half-written rows; two workers never claim the same row |
+| W2 | Matching (role, company type, filters, excluded words); never repeats a job; sends jobs that were stored late or fit after a preference change; one job list per run; unknown timezone; free limit of 4 with correct `total_matches`; no jobs means no email; unique-key violation handled; a bad row does not stop the others; retry and giving up; two slots of one user; timezones; shutdown gives rows back; two workers never claim the same row (`PrepareProcessorTests`, needs Docker) |
 | W3 | Free vs pro template; automated-mail line present; retry and backoff; 5th failure releases the jobs; permanent error fails at once; pre-send unsubscribe and inactive checks; stale email dropped; daily cap; two processors never claim the same row; provider faked via `IEmailSender` (`SendProcessorTests`, needs Docker) |
 | End to end | Fake Greenhouse and fake email sender: fetch, prepare, send for 3 users, then assert the final table states |
 
@@ -284,9 +296,9 @@ Do not use the EF in-memory provider: it ignores `SKIP LOCKED`, partial indexes 
 | 1 | Schema changes plus migrations (`email_deliveries` columns, `job_roles`) | DB ready | done |
 | 2 | `IJobSource`, the Greenhouse client, W1 steps 1 to 8 | Jobs and `job_roles` populate | done |
 | 3 | W1 step 9 plus the slot-time logic | Schedule rows go `pending` | done |
-| 4 | W2 (match, limits, transaction) | `email_deliveries` created | todo |
+| 4 | W2 (match, limits, transaction) | `email_deliveries` created | done |
 | 5 | W3 with `IEmailSender`, `SmtpEmailSender` (Brevo) and `SendProcessor` | Emails sent | done in code; needs a real Brevo smoke test |
-| 6 | W0 recovery D to F | Crash-safe | F done, D and E todo (A to C done) |
+| 6 | W0 recovery D to F | Crash-safe | done (A to F) |
 | 7 | Webhooks (bounce, unsubscribe), `/health`, an end-to-end test, a docker-compose run | v1 complete | todo |
 
 ## Main risks
@@ -295,6 +307,6 @@ Do not use the EF in-memory provider: it ignores `SKIP LOCKED`, partial indexes 
 |------|------------|
 | Duplicate email after a crash between send and mark-sent | Provider idempotency key, the unique delivery key, and accepting a rare duplicate over a lost email |
 | Jobs marked delivered but never sent | Release `user_job_deliveries` rows when an email fails or is dropped |
-| Role keyword edits leave `job_roles` stale | Backfill matches for jobs from the last 48 h when an admin saves a role |
+| Role keyword edits leave `job_roles` stale | Done: the admin roles API rebuilds the matches of the last 48 h when a role is saved |
 | Email deliverability (spam folder) | SPF, DKIM, DMARC, leave the SES sandbox, and test early |
 | Slow startup because of migrations | Fine for v1. Later, run migrations as a separate deploy step |

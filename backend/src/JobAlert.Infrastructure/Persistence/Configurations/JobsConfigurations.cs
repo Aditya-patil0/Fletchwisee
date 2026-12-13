@@ -111,3 +111,19 @@ internal class JobRoleMatchConfiguration : IEntityTypeConfiguration<JobRoleMatch
         b.HasOne<JobRole>().WithMany().HasForeignKey(x => x.RoleId).OnDelete(DeleteBehavior.Cascade);
     }
 }
+
+internal class UserJobConfiguration : IEntityTypeConfiguration<UserJob>
+{
+    public void Configure(EntityTypeBuilder<UserJob> b)
+    {
+        b.ToTable("user_jobs", t =>
+            t.HasCheckConstraint("ck_user_jobs_marked", "is_saved OR applied_at IS NOT NULL"));
+
+        b.HasKey(x => new { x.UserId, x.JobId });
+        b.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
+        b.HasIndex(x => x.JobId); // for the cascade when a job is deleted
+
+        b.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        b.HasOne<Job>().WithMany().HasForeignKey(x => x.JobId).OnDelete(DeleteBehavior.Cascade);
+    }
+}

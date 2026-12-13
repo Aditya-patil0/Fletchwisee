@@ -11,8 +11,10 @@ backend/
   dotnet-tools.json                dotnet-ef 8.0.11 (local tool)
   src/
     JobAlert.Api                   Web API: Program.cs, /health, /api/health
-      Auth/                        Google sign-in, session cookie, admin role
-      Controllers/                 Auth, Me, AdminSettings
+      Auth/                        Google and password sign-in, session cookie, admin role
+      Profile/                     Dashboard reader, profile writer, phone encryption
+      Admin/                       Admin services: companies, roles, health, audit helper, paging
+      Controllers/                 Auth, Password, Me, Dashboard, AdminSettings, AdminCompanies, AdminRoles, AdminHealth
     JobAlert.Core                  Domain entities (no Npgsql or EF dependencies)
       Entities/                    One class per table; JobRoleMatch is the job_roles table
     JobAlert.Infrastructure        EF Core / Npgsql
@@ -26,7 +28,7 @@ backend/
   tests/
     JobAlert.Core.Tests            xUnit (placeholder)
     JobAlert.Api.Tests             xUnit, endpoints through WebApplicationFactory<Program>, with Postgres
-    JobAlert.Workers.Tests         xUnit, email template renderer
+    JobAlert.Workers.Tests         xUnit, prepare and send workers with Postgres, email templates
 ```
 
 Project references: `Api -> Core, Infrastructure, Workers`; `Infrastructure -> Core`; `Workers -> Core, Infrastructure`. Core references nothing.
@@ -40,7 +42,7 @@ Project references: `Api -> Core, Infrastructure, Workers`; `Infrastructure -> C
 - **Time.** Use `DateTimeOffset` in C#, `timestamptz` in SQL. In workers prefer the database clock (`now()`, or `DateTimeOffset.UtcNow` inside an `ExecuteUpdateAsync` expression, which Npgsql translates to `now()`).
 - **DbContext lifetime.** Scoped. `BackgroundService` is a singleton, so inject `IServiceScopeFactory` and create a new scope per loop iteration.
 - **Read-only queries** use `AsNoTracking()`. Pass the `CancellationToken` to every EF call.
-- **Raw SQL** only where LINQ cannot express the feature: `FOR UPDATE SKIP LOCKED`, advisory locks, `unnest`, `phraseto_tsquery`, `ON CONFLICT`. Always parameterised.
+- **Raw SQL** only where LINQ cannot express the feature: `FOR UPDATE SKIP LOCKED`, advisory locks, `unnest`, `phraseto_tsquery`, `ON CONFLICT`. Always parameterised. The prepare worker (W2) uses none.
 - **Tests that touch the database** use Testcontainers PostgreSQL, never the EF in-memory provider.
 
 ## Migrations
@@ -65,30 +67,74 @@ dotnet ef migrations has-pending-model-changes --project src/JobAlert.Infrastruc
 | Setting | Source |
 |---------|--------|
 | `ConnectionStrings:Default` | `ConnectionStrings__Default` |
+| `App:PublicUrl` | `App__PublicUrl`. The address users open. Links in emails start with it; without it none are sent |
+| `Proxy:TrustedNetworks` | `Proxy__TrustedNetworks`, comma-separated networks such as `172.16.0.0/12`. Only proxies there may name the client's address. Empty means only this computer. docker-compose sets the private networks, because nginx connects from one |
+| `Proxy:Hops` | `Proxy__Hops`, 1. The number of proxies in front of the API. With a load balancer before nginx: 2, and add its network |
 | `Google:ClientId` | `Google__ClientId`. Until it is real, sign-in returns 503. Docker also builds it into the frontend, so rebuild after changing it |
 | `Jwt:Key` | `Jwt__Key`. Secret, at least 32 characters. The app does not start with a short key or the dummy one. Changing it signs everyone out |
 | `Jwt:LifetimeDays` | `appsettings.json`, 7. How long a session lasts |
+| `Encryption:Key` | `Encryption__Key`. Secret, 32 random bytes in base64. Encrypts phone numbers. The app does not start without it. Keep it safe: with another key, saved numbers cannot be read any more |
 | `Admin:Emails` | `Admin__Emails`, comma-separated. These users become admin when they sign in |
 | `Email` (Brevo SMTP: host, port, security, `FromAddress`, `FromName`, `MessageIdDomain`) | `appsettings.json`. Secrets `Email__Smtp__Username`, `Email__Smtp__Password` |
 | `Workers:Enabled` | `Workers__Enabled`. Workers, recovery and automatic migrations run only when true |
+| `Razorpay` (`KeyId`, `KeySecret`, `WebhookSecret`, `Plans:pro`, `Plans:premium`) | `Razorpay__...` in `.env`. Payments are off until the three secrets are real, not the `dummy-` ones. `Plans` holds the Razorpay plan id of each plan; a plan left empty cannot be bought and is hidden in the app |
 | `Fetch`, `Greenhouse`, `Prepare`, `Send`, `Recovery` | `appsettings.json`. Details in [workers.md](workers.md) |
+
+`VITE_RESUME_ENABLED` is for the frontend only; see [frontend.md](frontend.md#switching-features-on).
 
 `.env` is gitignored; `.env.example` lists every variable with dummy values. With workers disabled (API only), neither migrations nor recovery run.
 
 ## Sign-in
 
-Google sign-in only. Code is in `JobAlert.Api/Auth/`; the sequence is in [flows.md](flows.md#sign-in-and-onboarding).
+With Google, with a password, or both for the same account. Code is in `JobAlert.Api/Auth/`; the sequence is in [flows.md](flows.md#sign-in-and-onboarding).
 
 - **Google token.** The signature, issuer, audience (`Google:ClientId`) and expiry are checked, and Google must have verified the email.
-- **Finding the user.** By `google_sub`, never by email. A different Google account with an email that is already in use gets 409.
+- **Finding the user.** By `google_sub`, never by email. A different Google account with an email that is already in use gets 409. The exception is an account made with a password: it has no `google_sub` yet, and both sides have proved the email, so Google is added to it.
 - **Session.** A JWT with only the user id, in the cookie `fletchwise_session`: httpOnly, SameSite=Strict, and Secure outside Development. SameSite is also the protection against CSRF, so do not loosen it.
-- **Checked on every request.** The user is read from the database each time. Disabling a user or removing the admin role works at once.
+- **Checked on every request.** The user is read from the database each time. Disabling a user, removing the admin role or changing the password works at once.
 - **Logout** clears the cookie. A copied token stays valid until it expires.
 - **Closed by default.** Every endpoint needs a session unless it is marked `[AllowAnonymous]`. Admin endpoints add `[Authorize(Roles = "admin")]`.
+- **Password sign-up.** `POST /api/auth/password/link` emails a link. The account is created only when the link is used to choose a password, so there are no accounts with an unverified email. A forgotten password uses the same link.
+- **The link** is a signed token, so nothing is stored. It lasts one hour and works once: it contains a fingerprint of the account, which changes with the password.
+- **Password rules.** At least 8 characters, with lower case, upper case, a number and a symbol. They are in `PasswordRules.cs` and again in the frontend's `lib/password.ts`; change both together.
+- **First password of a Google user.** A session alone is not enough, because it may be stolen. It works within 10 minutes of signing in with Google (`PasswordService.RecentSignIn`); after that the user needs the emailed link.
+- **Notice.** Setting or changing the password of an existing account sends an email to its owner, after the response. If that email fails, it is only logged.
+- **Guessing.** 10 wrong passwords per account and client address in 15 minutes, so a guesser locks out only themselves. On top, 100 per account from all addresses together. Correct sign-ins are not counted. Also 30 requests per client address in a minute. Links: 3 per email address and 10 per client address in an hour. The counts are in memory, so they are per instance and reset on restart.
+- **No hints.** A wrong password and an unknown user get the same answer, and asking for a link never tells whether the account exists.
 - **First admin.** Put the email in `Admin__Emails` and sign in. Removing it from the list later does not remove the role.
-- **Not built yet:** rate limiting. Behind nginx it needs the forwarded client address.
+- **Client address.** nginx adds the address it sees to the end of `X-Forwarded-For`. The API uses that entry, and only when the request comes from a network in `Proxy:TrustedNetworks`; anything the client wrote itself is ignored. If these settings do not fit the deployment, either all users share one limit or clients can make up addresses, so check them when the setup changes. IPv6 addresses count per /64 network.
+- **Email quota.** Links count towards Brevo's daily limit, but the send worker does not count them in `Send:DailyLimit`.
+- **Without email settings,** local development writes the link to the API's log; elsewhere asking for a link returns 503.
+- **Not built yet:** rate limits for the other endpoints.
 
 To get a client id: Google Cloud console, APIs & Services, Credentials, Create OAuth client ID, type "Web application". Add the site's address as an authorized JavaScript origin (`http://localhost` and `http://localhost:5173` for local work). No client secret is needed.
+
+## Billing
+
+Paid plans use Razorpay Subscriptions, monthly. Code: `JobAlert.Api/Billing/BillingService.cs`, `Controllers/BillingController.cs`, `JobAlert.Infrastructure/Billing/` (`RazorpayClient`, `PlanChanger`, `SubscriptionExpiry`) and `JobAlert.Workers/Billing/BillingExpiryWorker`. The checkout is our own page ([frontend.md](frontend.md#payment-page)) that opens Razorpay's window.
+
+- **The webhook changes the plan, nothing else does.** The browser only learns that a payment went through; `POST /api/billing/razorpay/webhook` is what gives the plan. Its signature (`X-Razorpay-Signature`, HMAC SHA256 of the raw body with `Razorpay:WebhookSecret`) is checked first, with a constant-time comparison. A bad one gets 400 and changes nothing.
+- **Who paid.** `POST /api/billing/subscribe` creates the subscription at Razorpay with the user's id and the plan code in its notes, so the webhook knows. If a subscription has no user id (a link made in the Razorpay dashboard), the payer's email is matched to `users.email`.
+- **Events.** `subscription.activated` and `subscription.charged` give the plan and set the period; `subscription.halted` and `.pending` mark `past_due` (the plan stays during the grace period); `subscription.cancelled` and `.completed` mark `cancelled` (the plan stays until the paid period ends). Other events are ignored.
+- **Safe to repeat.** `webhook_events` keeps each event id, and `payments.provider_payment_id` is unique, so a repeated event or payment changes nothing. The event id, the rows and the plan change are saved together. An event that changed nothing (for example, a plan that is not set up) is not remembered, so Razorpay can deliver it again later. The body is limited to 256 KB, because the endpoint is anonymous.
+- **Wrong amount or unknown payer.** A payment that is not the plan's price, or that no user can be found for, is stored with status `review` and gives no plan. The health report shows it as `payment-unmatched`; an admin finds the user and sets their plan on the Users page.
+- **Only one paid plan at a time.** Buying again while a paid plan runs, even a cancelled one, gets 409. Switching plans: cancel, wait for the period to end, buy the other.
+- **Cancelling** asks Razorpay to stop at the end of the cycle and sets `cancel_at_period_end`. No refund; see the refund policy.
+- **Ending a plan.** `SubscriptionExpiry` (run hourly by `BillingExpiryWorker`, needs `Workers:Enabled`) sets `expired` and returns the user to Free when a cancelled plan's period is over, or an active one is 2 days past its end with no renewal. Alert times beyond the plan are switched off by `PlanChanger`, which the admin screen, the webhook and this job all use.
+- **Audit.** `billing.activate`, `billing.expire` and `billing.cancel` rows are written like admin changes, with no actor for the first two.
+- **Not built:** our own receipt email (Razorpay sends one), a rate limit on `subscribe`, moving between paid plans in one step, refunds, and an admin screen to list payments.
+
+## Dashboard and profile
+
+Code is in `JobAlert.Api/Profile/`. The app makes one call to open, and one for each change.
+
+- **One call.** `GET /api/dashboard` returns the user, the saved answers, the list of roles, the jobs, the recent alerts and the billing state (plans that can be bought, the running paid plan). Signing in returns the same, so it needs no second call.
+- **At most six queries,** however much data there is: one for the session and five in `DashboardReader`. A test counts them. With 60,000 jobs the answer takes about 0.1 to 0.2 seconds.
+- **Which jobs.** Active, first seen in the last 30 days, and matching the user's roles, company types, work modes and cities. Remote jobs match every city. The newest 100 are sent, and `hasMoreJobs` tells whether there are more. Saved and applied jobs are always included, up to 200.
+- **Same rules as the emails.** The prepare worker must match jobs in the same way. Change both together.
+- **Saving.** `PUT /api/me/details` takes any of the four parts and leaves the others as they are. Saving `alertSlots` is the last onboarding step: it creates the `notification_schedule` rows (07:30, 13:30, 18:30), limited by the plan, and sets `onboarding_completed`.
+- **Phone numbers** are encrypted with AES-256-GCM, tied to the user's id. A number that cannot be read is logged and returned as null, so the user enters it again.
+- **Deleting the account** deletes the `users` row. The other tables follow by cascade.
 
 ## Planned abstractions (not created yet)
 
@@ -103,11 +149,41 @@ To get a client id: Google Cloud console, APIs & Services, Credentials, Create O
 | Route | Status |
 |-------|--------|
 | `GET /health`, `GET /api/health` | Done, returns `{ "status": "healthy" }` |
-| `POST /api/auth/google` | Done. Body `{ "credential": "<Google ID token>" }`. Sets the session cookie and returns the user. 401 invalid token, 403 disabled user, 409 email in use, 503 Google not set up or not reachable |
+| `POST /api/auth/google` | Done. Body `{ "credential": "<Google ID token>" }`. Sets the session cookie and returns the dashboard. 401 invalid token, 403 disabled user, 409 email in use, 503 Google not set up or not reachable |
 | `POST /api/auth/logout` | Done. Clears the cookie, 204 |
-| `GET /api/me` | Done. Id, email, name, photo, plan, role and `onboardingCompleted`. 401 without a session |
+| `POST /api/auth/password/sign-in` | Done. Body `{ "login": "<email or username>", "password" }`. Returns the dashboard. 401 wrong, 403 disabled user, 429 too many attempts |
+| `POST /api/auth/password/link` | Done. Body `{ "email" }`. Emails the link. Always 202, or 503 if email does not work |
+| `POST /api/auth/password/link/info` | Done. Body `{ "token" }`. The email and whether the account is new. 400 if the link is invalid, expired or used |
+| `POST /api/auth/password` | Done. Body `{ "token", "password", "username", "fullName" }`. Sets the password, creates the account if it is new, signs in, and returns the dashboard. 409 username taken |
+| `PUT /api/me/password` | Done. Body `{ "newPassword", "currentPassword", "username" }`. Changes the password, or sets the first one just after a Google sign-in. Ends the user's other sessions and emails the owner. 400 wrong current password, 403 first password without a recent Google sign-in |
+| `GET /api/dashboard` | Done. Everything the app shows; see [Dashboard and profile](#dashboard-and-profile). 401 without a session |
+| `POST /api/billing/subscribe` | Done. Body `{ "plan": "pro" }`. Creates a monthly Razorpay subscription for the signed-in user and returns `{ keyId, subscriptionId }` for the checkout. Nothing is charged yet. 400 plan cannot be bought, 409 a paid plan already runs, 502 Razorpay failed, 503 payments not set up |
+| `POST /api/billing/cancel` | Done. Stops renewal at the end of the paid period. Returns the dashboard. 404 nothing to cancel, 502 Razorpay failed |
+| `POST /api/billing/razorpay/webhook` | Done, anonymous, proved by the signature. Gives or ends plans; see [Billing](#billing). 400 bad signature, 503 not set up, otherwise 200 |
+| `PUT /api/me/details` | Done. Body with any of `profile`, `preferences`, `skills`, `alertSlots`. Returns the new dashboard, because other preferences match other jobs. 400 if something is not valid |
+| `PUT /api/me/alerts` | Done. Body `{ "enabled" }`. Pauses or resumes all alerts, 204 |
+| `PUT /api/me/jobs/{id}` | Done. Body `{ "saved", "applied" }`, 204. 404 if the job is gone |
+| `DELETE /api/me` | Done. Deletes the account and signs out, 204 |
+| `GET /api/me` | Done. Not used by the app, which gets this with the dashboard. One query: id, email, name, photo, plan, role, `onboardingCompleted`, `username` and `hasPassword`. 401 without a session |
 | `GET /api/admin/settings` | Done, admins only. The running app settings, with secrets masked. Connection string, `Jwt` and environment variables are left out. Read-only; editing comes later |
-| Preferences, other admin endpoints, bounce and unsubscribe webhooks | Not started |
+| `GET /api/admin/companies`, `GET /api/admin/companies/{id}` | Done, admins only. List: query `search` (name or slug), `typeId`, `active`, `failing`, `page`, `pageSize` (max 100). Answer `{ items, total }`; a row has the type name, open jobs, last fetch status and error, `consecutiveFailures` and `isFailing` (active and at `Fetch:FailureFlagThreshold` or more). Three queries however long the list |
+| `POST /api/admin/companies`, `PUT /api/admin/companies/{id}` | Done. Body `{ name, slug, companyTypeId, website, isActive }`. Name unique without regard to case; slug lower case, letters, digits, `-`, `_`, unique; website http(s) or empty. 400 invalid, 404, 409 duplicate (also when two admins add the same at once). `isActive` left out: true on add, unchanged on edit |
+| `POST /api/admin/companies/{id}/reset-failures` | Done. Sets `consecutive_failures` to 0 after the cause was fixed |
+| `DELETE /api/admin/companies/{id}?confirm=true` | Done. Deletes the company and, by cascade, its jobs, matches and users' saved links. 400 without `confirm=true`, saying how many jobs would go. Deactivating (`isActive` false) is the normal way to stop fetching |
+| `GET /api/admin/company-types`, `POST /api/admin/companies/check-slug` | Done. The types for the form (including GCC). The check asks Greenhouse whether a board exists and how many jobs it has, and saves nothing |
+| `GET /api/admin/roles`, `GET /api/admin/roles/{id}` | Done, admins only. All roles by `sortOrder`: keywords, `isActive`, `followers` (users who follow it) and `matchedLast24h` (jobs first seen in the last 24 h that match). Three queries however many roles |
+| `POST /api/admin/roles`, `PUT /api/admin/roles/{id}` | Done. Body `{ name, titleKeywords, isActive, sortOrder }`. Name unique without regard to case, spaces collapsed; the slug is made from the name on add and never changes. Keywords are trimmed, lower case, without repeats: 1 to 50, up to 100 characters each. Answer `{ role, backfill }`: when the keywords or the active switch changed (always on add), the matches of recent jobs are rebuilt in the same transaction and `backfill` says how many were `removed` and `added`, otherwise it is null. 400 invalid, 404, 409 duplicate name |
+| `POST /api/admin/roles/{id}/backfill` | Done. Rebuilds the matches of recent jobs without changing the role. Same answer |
+| `DELETE /api/admin/roles/{id}` | Done. 409 while any user follows the role (the message gives the number); deactivate it instead. Otherwise deletes it and its `job_roles` rows |
+| `GET /api/admin/health?days=7` | Done, admins only. `days` 1 to 90 sets the period of the email counts. Users (active, onboarding, unsubscribed, disabled, admins) and by plan, companies (active, inactive, failing), the last 10 fetch runs, `notification_schedule` rows by status, emails by status in the period, sent in the last 24 h against `Send:DailyLimit`, the age of the oldest `ready` email, `workersEnabled`, `emailConfigured`, the last 5 admin changes, and `attention`: a list of `{ kind, severity, message, entityType, entityId }`. Kinds: `workers-disabled`, `email-not-configured`, `no-active-companies`, `company-failing`, `fetch-run-failed`, `fetch-run-stuck`, `schedule-stuck`, `emails-stuck`, `schedule-failed`, `emails-failed`, `daily-limit`. A fixed number of queries |
+| `GET /api/admin/users`, `GET /api/admin/users/{id}` | Done, admins only. List: query `search` (name, email or username), `plan`, `status` (`active`, `onboarding`, `unsubscribed`, `disabled`), `failedEmail`, `admin`, `page`, `pageSize`; newest first. A row has the plan, status, admin flag, sign-in methods, primary role and failed emails of the last 7 days. Three queries however long the list. Details add the city, roles (primary first), company types, work modes, locations, skills, experience, alert times, the last 10 emails and saved jobs. The phone number is never sent |
+| `PUT /api/admin/users/{id}` | Done. Body with any of `plan`, `isAdmin`, `isActive`. A smaller plan switches off the later alert times (a pending one goes back to idle); a bigger one switches nothing on. Disabling signs the user out at their next request. 400 nothing to change, an unknown plan, or an admin locking themselves out; 404; 409 taking admin access from an address in `Admin__Emails`, which would get it back at the next sign-in |
+| `GET /api/admin/activity` | Done, admins only. The audit log, newest first: query `entityType` (`company`, `role`, `user`), `page`, `pageSize`. Each entry has the actor, the action, the name of what changed at that time (`entityName`) and the `before` and `after` snapshots. Two queries per page |
+| Admin insights, bounce and unsubscribe webhooks | Not started |
+
+**Audit.** Every admin change adds an `audit_log` row (`company.create`, `update`, `activate`, `deactivate`, `reset-failures`, `delete`; `role.create`, `update`, `backfill`, `delete`; `user.plan`, `admin-grant`, `admin-revoke`, `disable`, `enable`) with the actor and before and after JSON, in the same save as the change (`AdminAudit`). For roles the after JSON also holds the backfill counts. The activity API reads it, and the health answer shows the last five.
+
+**Role matches.** A role's matches are rebuilt for jobs first seen in the last `Prepare:CutoffHours` (48), because older jobs are never emailed. Older matches stay as they were. A deactivated role loses its recent matches, and gets them back when it is activated again. The SQL is `JobRoleMatcher.RebuildRoleAsync`, the same phrase search the fetch worker uses.
 
 ## CI
 
@@ -115,4 +191,4 @@ To get a client id: Google Cloud console, APIs & Services, Credentials, Create O
 
 ## Docker
 
-`docker-compose.yml` has three services: `frontend` (nginx on port 80, proxies `/api/` to the backend), `backend` (port 8080, not published) and `db` (Postgres 16, port not published, named volume `pgdata`).
+`docker-compose.yml` has three services: `frontend` (nginx on port 80, proxies `/api/` to the backend and compresses the answers), `backend` (port 8080, not published) and `db` (Postgres 16, port not published, named volume `pgdata`).
