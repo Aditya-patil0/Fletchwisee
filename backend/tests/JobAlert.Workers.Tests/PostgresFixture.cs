@@ -27,7 +27,13 @@ public sealed class PostgresFixture : IAsyncLifetime
     public async Task<string> CreateDatabaseAsync()
     {
         var name = "t_" + Guid.NewGuid().ToString("N");
-        var cs = new Npgsql.NpgsqlConnectionStringBuilder(_external ?? _container!.GetConnectionString()) { Database = name }.ToString();
+        // Every test has its own database, so its own connection pool. Idle pooled connections stay open, and a few
+        // hundred tests then pass PostgreSQL's limit of 100 ("too many clients already"). No pooling avoids that.
+        var cs = new Npgsql.NpgsqlConnectionStringBuilder(_external ?? _container!.GetConnectionString())
+        {
+            Database = name,
+            Pooling = false,
+        }.ToString();
         await using var db = NewContext(cs);
         await db.Database.MigrateAsync();
         return cs;
