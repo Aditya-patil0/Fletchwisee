@@ -147,11 +147,19 @@ public class AuthEndpointTests(PostgresFixture pg)
         await db.SaveChangesAsync();
         var migrator = db.GetService<IMigrator>();
 
+        // Undo: the account without a Google id gets a placeholder that matches no Google account.
         await migrator.MigrateAsync("ProfileAndDashboard");
-        await migrator.MigrateAsync();
+        var placeholder = await db.Users.AsNoTracking().Where(u => u.Email == "old@example.com").Select(u => u.GoogleSub).SingleAsync();
+        Assert.StartsWith("none-", placeholder);
 
+        // Redo: ClearGoogleIdPlaceholders empties it, so the owner of the old account can still get in with Google.
+        await migrator.MigrateAsync();
         Assert.Equal(2, await db.Users.CountAsync());
+        api.Accounts["old"] = new GoogleIdentity("sub-old", "old@example.com", "Old Account", null);
         Assert.Equal(HttpStatusCode.OK, (await SignInAsync(api.CreateClient(), "owner")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await SignInAsync(api.CreateClient(), "old")).StatusCode);
+        var linked = await db.Users.AsNoTracking().Where(u => u.Email == "old@example.com").Select(u => u.GoogleSub).SingleAsync();
+        Assert.Equal("sub-old", linked);
     }
 
     [Fact]
