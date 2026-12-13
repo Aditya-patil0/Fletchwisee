@@ -127,15 +127,15 @@ public class EndToEndTests(PostgresFixture pg)
         var emails = await db.EmailDeliveries.AsNoTracking().ToDictionaryAsync(e => e.UserId);
         Assert.Equal(new[] { asha.Id, ravi.Id }.Order(), emails.Keys.Order());
         Assert.Equal(("sent", "pro", 6, 6), (emails[asha.Id].Status, emails[asha.Id].PlanCode, (int)emails[asha.Id].JobCount, (int)emails[asha.Id].TotalMatches));
-        Assert.Equal(("sent", "free", 4, 6), (emails[ravi.Id].Status, emails[ravi.Id].PlanCode, (int)emails[ravi.Id].JobCount, (int)emails[ravi.Id].TotalMatches));
-        Assert.Equal(10, await db.UserJobDeliveries.CountAsync());
+        Assert.Equal(("sent", "free", 3, 6), (emails[ravi.Id].Status, emails[ravi.Id].PlanCode, (int)emails[ravi.Id].JobCount, (int)emails[ravi.Id].TotalMatches));
+        Assert.Equal(9, await db.UserJobDeliveries.CountAsync());
 
         var toAsha = sender.Sent.Single(m => m.ToAddress == "asha@example.com");
         var toRavi = sender.Sent.Single(m => m.ToAddress == "ravi@example.com");
         Assert.Contains("Backend Engineer 1", toAsha.HtmlBody);
         Assert.DoesNotContain("Frontend Developer", toAsha.HtmlBody);
         Assert.DoesNotContain("Senior Backend Engineer", toAsha.HtmlBody); // a service company
-        Assert.Contains("+2 more", toRavi.HtmlBody);
+        Assert.Contains("+3 more", toRavi.HtmlBody);
         Assert.All(sender.Sent, m => Assert.StartsWith("https://fletchwise.example/api/unsubscribe?token=", m.OneClickUnsubscribeUrl));
         Assert.Equal(emails[asha.Id].ProviderMessageId, toAsha.MessageId);
 

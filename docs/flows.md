@@ -228,10 +228,10 @@ Recovery A to F are implemented.
 |---|------|-----|---------|
 | `plans.id` | 1 | 2 | 3 |
 | `max_slots_per_day` | 1 | 3 | 3 |
-| `max_jobs_per_email` | 4 | all (NULL) | all (NULL) |
+| `max_jobs_per_email` | 3 | all (NULL) | all (NULL) |
 | `allows_on_demand` | no | no | yes |
 | Price (INR) | 0 | 399 | 799 |
-| Email template | 4 jobs + "N more, upgrade" | full list | full list |
+| Email template | 3 jobs + "N more, upgrade" | full list | full list |
 
 `plan_code` is copied onto each `email_deliveries` row at prepare time, so the template is chosen from the plan in force when the email was prepared.
 

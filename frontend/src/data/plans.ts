@@ -35,8 +35,8 @@ export const PLANS: Record<PlanId, Plan> = {
     price: '₹0',
     period: '/ forever',
     tagline: 'For casual job seekers',
-    features: [{ label: '1 alert / day' }, { label: '4 jobs per email' }, { label: 'Email only' }],
-    limits: { priceInr: 0, alertsPerDay: 1, jobsPerEmail: 4, onDemand: false },
+    features: [{ label: '1 alert / day' }, { label: '3 jobs per email' }, { label: 'Email only' }],
+    limits: { priceInr: 0, alertsPerDay: 1, jobsPerEmail: 3, onDemand: false },
   },
   pro: {
     id: 'pro',

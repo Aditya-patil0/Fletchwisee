@@ -960,7 +960,7 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
                             AllowsOnDemand = false,
                             Code = "free",
                             IsActive = true,
-                            MaxJobsPerEmail = (short)4,
+                            MaxJobsPerEmail = (short)3,
                             MaxSlotsPerDay = (short)1,
                             Name = "Free",
                             PriceInr = 0

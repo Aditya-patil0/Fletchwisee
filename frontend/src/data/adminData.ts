@@ -226,7 +226,7 @@ export const PLANS: {
     name: 'Free',
     priceInr: 0,
     maxAlertTimes: 1,
-    maxJobsPerEmail: 4,
+    maxJobsPerEmail: 3,
     allowsOnDemand: false,
   },
   {
