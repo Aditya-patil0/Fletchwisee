@@ -24,6 +24,7 @@ export function apiDashboard(changes: Record<string, unknown> = {}) {
     jobs: [],
     hasMoreJobs: false,
     recentAlerts: [],
+    billing: { availablePlans: [], subscription: null },
     ...changes,
   };
 }

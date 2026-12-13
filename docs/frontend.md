@@ -26,7 +26,7 @@ The React app in `frontend/`: what is built, how it is organised, and what is st
 | Onboarding 5: alerts | `AlertsStep` | Built, connected to the API. Free plan options only |
 | Onboarding 6: all set | `AllSetStep`, `CelebrationCanvas` | Built |
 | Dashboard: home, jobs, saved | `DashboardView`, `DashboardSidebar`, `JobCard`, `JobFilterBar`, `JobDetailsModal` | Built, connected to the API. Shows the jobs the fetch worker stored |
-| Dashboard: alerts, plan | `DashboardAlertsTab`, `DashboardPlanTab` | Built, connected to the API. Paid plans are "Coming soon" |
+| Dashboard: alerts, plan | `DashboardAlertsTab`, `DashboardPlanTab`, `CheckoutPage` | Built, connected to the API. A plan can be bought (our payment page, Razorpay for the payment) when its Razorpay plan id is set; otherwise "Coming soon" |
 | Dashboard: resume | `DashboardResumeTab` | [Switched off](#switching-features-on). Not connected: the API cannot store a resume yet |
 | Dashboard: profile | `DashboardProfileTab`, `EditDetailsDialog` | Built, connected to the API |
 | Admin: health, catalog, users, plans and billing, activity log | `AdminDashboardView`, `AdminHealthTab`, `AdminCatalogTab`, `AdminCompanies`, `AdminRoles`, `AdminUsersTab`, `AdminBillingTab`, `AdminActivityTab` | Built, connected to the API. Admins only. Billing is "Coming soon" |
@@ -268,7 +268,7 @@ Shows the chosen role, work mode, locations and plan, and the time of the first 
 | Saved | Two lists: saved jobs and applied jobs |
 | Resume, when switched on | The resume's name and size, with upload, replace and remove. The skills from onboarding. Tailoring is "Coming soon" |
 | Alerts | A switch to pause alerts, the channel and time Free includes, and the last 5 emails that were sent |
-| Plan | The three plans, with the current one marked. Paid plans are "Coming soon" |
+| Plan | The three plans, with the current one marked. "Upgrade" opens our payment page for a plan that can be bought, the renewal date, and cancelling. Others are "Coming soon" |
 | Profile | A card for each saved answer, "Download my data" and "Delete account" |
 
 - **Jobs.** The newest 100 that match the preferences. If there are more, the count shows "100+". The API decides which jobs match; see [backend-architecture.md](backend-architecture.md#dashboard-and-profile).
@@ -316,6 +316,16 @@ Open `/admin`, or the "Admin" button in the dashboard's sidebar. "User view" ret
 - **Charts** (sample Insights). Plain HTML, no chart library. Each has a "Table" button with every value. Colours come from `SERIES_COLORS` in `lib/chart.ts`; blue and violet must not sit next to each other, because people with red-green colour blindness cannot tell them apart.
 
 **Still to build in the API:** insights, and the retry and resend actions of the design (retrying a fetch run, resending an email).
+
+## Payment page
+
+`CheckoutPage` (opened from the Plan tab, no address of its own) is our own page for buying a plan: logo, the plan and its price, the account, the renewal and refund terms, and "Pay securely". Razorpay's window draws the card or UPI form (`lib/razorpay.ts`), so no payment details pass through us.
+
+- **Calls.** `POST /api/billing/subscribe` when the user presses Pay, then Razorpay's window. After it says "paid" the page shows "Confirming your payment" and asks `GET /api/dashboard` every 2 seconds, up to 90 seconds, until the plan has changed. The plan changes through the webhook, never because the browser says so. After 90 seconds it tells the user the plan will switch on within minutes and gives the support email.
+- **Cancelling** is on the current plan's card, after a confirmation: `POST /api/billing/cancel`. The plan stays to the end of the period.
+- **Which plans.** The dashboard's `billing.availablePlans` decides. A plan without a Razorpay plan id is "Coming soon".
+- **Outside script.** `https://checkout.razorpay.com/v1/checkout.js`, loaded once when the user presses Pay.
+- **Logo.** `FletchwiseLogoIcon` in `components/Icons.tsx`; no image file.
 
 ## Mocked parts: replace before any deployment
 

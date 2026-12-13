@@ -1,6 +1,6 @@
 # Database schema
 
-PostgreSQL 16, accessed only through EF Core (Npgsql). 18 tables, created by 7 migrations. This is the v2 schema for the 3-worker flow.
+PostgreSQL 16, accessed only through EF Core (Npgsql). 19 tables, created by 8 migrations. This is the v2 schema for the 3-worker flow.
 
 Flow diagrams are in [flows.md](flows.md).
 
@@ -36,9 +36,10 @@ Source of truth in code: entities in `backend/src/JobAlert.Core/Entities/`, mapp
 | 13 | email_deliveries | Notifications, WorkerOutbox | Notifications | **Queue 2**, the send outbox |
 | 14 | user_job_deliveries | Notifications | Notifications | Which job went to which user |
 | 15 | subscriptions | BillingAndAudit | Billing (later) | Paid plan periods |
-| 16 | payments | BillingAndAudit | Billing (later) | Payment records |
+| 16 | payments | BillingAndAudit, BillingWebhook | Billing | Payment records, one per Razorpay payment |
 | 17 | audit_log | BillingAndAudit | Audit | Admin changes with before and after |
 | 18 | user_jobs | ProfileAndDashboard | Jobs | Jobs a user saved or marked as applied |
+| 19 | webhook_events | BillingWebhook | Billing | Ids of Razorpay webhooks already handled |
 
 ## Migrations
 
@@ -51,6 +52,7 @@ Source of truth in code: entities in `backend/src/JobAlert.Core/Entities/`, mapp
 | `WorkerOutbox` | **v2.** Creates `job_roles`. Adds `total_matches`, `attempts`, `next_attempt_at`, `locked_at`, the `ready`/`sending` statuses and two partial indexes to `email_deliveries`. Converts v1 `queued` rows to `ready` (claimable now). `Down` maps `ready`/`sending` back to `queued` |
 | `PasswordSignIn` | `users`: adds `username`, `password_hash` and `password_changed_at`, and makes `google_sub` nullable. `Down` gives password-only users a placeholder `google_sub` |
 | `ProfileAndDashboard` | Creates `user_jobs` and adds the company type `gcc`. Adds the profile columns to `users`, `is_primary` to `user_roles`, and `experience`, `dream_companies` and `qualification` to `user_preferences`. `Down` turns GCC companies into product companies and removes GCC from the users' choices |
+| `BillingWebhook` | `payments`: `user_id` becomes nullable (a payment nobody was matched to), adds `email` and `provider_subscription_id`. Creates `webhook_events`. `Down` deletes payments without a user |
 
 Rules: migrations are generated with `dotnet ef migrations add <Name> --project src/JobAlert.Infrastructure --startup-project src/JobAlert.Api` from `backend/`, committed, and applied by the startup recovery service (`Database.MigrateAsync()`). Never edit a migration that has already been committed; add a new one. No hand-run SQL against a shared database.
 
@@ -273,9 +275,9 @@ Deleting a delivery's rows here is how jobs are "released" when an email fails o
 
 id uuid PK; user_id (FK users, CASCADE); plan_id (FK plans); status CHECK in ('active','past_due','cancelled','expired'); provider varchar(20) default 'razorpay'; provider_subscription_id varchar(100) UNIQUE; current_period_start, current_period_end; cancel_at_period_end default false; created_at, updated_at. Indexes `(user_id)`, `(status, current_period_end)`.
 
-## 16. payments (flow built later)
+## 16. payments
 
-id uuid PK; subscription_id (FK subscriptions, SET NULL); user_id (FK users, CASCADE); provider_payment_id varchar(100) UNIQUE (makes webhooks idempotent); amount_paise int CHECK >= 0; currency char(3) default 'INR'; status varchar(16); paid_at; raw_payload jsonb; created_at.
+id uuid PK; subscription_id (FK subscriptions, SET NULL); user_id (FK users, CASCADE, NULL for a payment nobody was matched to); provider_subscription_id; email; provider_payment_id varchar(100) UNIQUE (makes webhooks idempotent); amount_paise int CHECK >= 0; currency char(3) default 'INR'; status varchar(16), `captured` or `review` (not applied to a plan); paid_at; raw_payload jsonb; created_at.
 
 ## 17. audit_log
 
@@ -331,3 +333,7 @@ email_deliveries
   sending --> ready    (retry, later next_attempt_at)
   sending --> failed   (3 attempts used; jobs released)
 ```
+
+## 19. webhook_events
+
+`id` varchar(100) PK (the Razorpay event id from `X-Razorpay-Event-Id`), `received_at` timestamptz default now(). A repeated event fails the insert and is ignored. Written in the same save as what the event changed.

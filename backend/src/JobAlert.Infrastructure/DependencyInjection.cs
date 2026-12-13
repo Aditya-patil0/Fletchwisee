@@ -1,5 +1,7 @@
+using JobAlert.Core.Billing;
 using JobAlert.Core.Email;
 using JobAlert.Core.Jobs;
+using JobAlert.Infrastructure.Billing;
 using JobAlert.Infrastructure.Email;
 using JobAlert.Infrastructure.Jobs;
 using JobAlert.Infrastructure.Persistence;
@@ -22,6 +24,11 @@ public static class DependencyInjection
 
         services.Configure<EmailOptions>(configuration.GetSection(EmailOptions.SectionName));
         services.AddSingleton<IEmailSender, SmtpEmailSender>();
+
+        services.AddOptions<RazorpayOptions>().Bind(configuration.GetSection(RazorpayOptions.SectionName));
+        services.AddHttpClient<IPaymentProvider, RazorpayClient>();
+        services.AddScoped<PlanChanger>();
+        services.AddScoped<SubscriptionExpiry>();
 
         // Greenhouse reads its timeout, retries and backoff from the "Fetch" section, so they are set in one place.
         services.AddOptions<GreenhouseOptions>()

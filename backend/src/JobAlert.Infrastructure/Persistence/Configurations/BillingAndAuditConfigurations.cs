@@ -46,6 +46,8 @@ internal class PaymentConfiguration : IEntityTypeConfiguration<Payment>
         b.HasKey(x => x.Id);
         b.Property(x => x.Id).HasDefaultValueSql("gen_random_uuid()");
         b.Property(x => x.ProviderPaymentId).HasMaxLength(100).IsRequired();
+        b.Property(x => x.ProviderSubscriptionId).HasMaxLength(100);
+        b.Property(x => x.Email).HasMaxLength(320);
         b.Property(x => x.Currency).HasColumnType("char(3)").HasDefaultValue("INR");
         b.Property(x => x.Status).HasMaxLength(16).IsRequired();
         b.Property(x => x.RawPayload).HasColumnType("jsonb");
@@ -56,6 +58,17 @@ internal class PaymentConfiguration : IEntityTypeConfiguration<Payment>
 
         b.HasOne<Subscription>().WithMany().HasForeignKey(x => x.SubscriptionId).OnDelete(DeleteBehavior.SetNull);
         b.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+internal class WebhookEventConfiguration : IEntityTypeConfiguration<WebhookEvent>
+{
+    public void Configure(EntityTypeBuilder<WebhookEvent> b)
+    {
+        b.ToTable("webhook_events");
+        b.HasKey(x => x.Id);
+        b.Property(x => x.Id).HasMaxLength(100);
+        b.Property(x => x.ReceivedAt).HasDefaultValueSql("now()");
     }
 }
 

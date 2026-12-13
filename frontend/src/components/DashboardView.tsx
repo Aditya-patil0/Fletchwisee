@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Bookmark, Search } from 'lucide-react';
 import type { CurrentUser } from '../api/auth';
-import type { RecentAlert } from '../api/dashboard';
+import type { Billing, Dashboard, RecentAlert } from '../api/dashboard';
 import type { DashboardJob } from '../data/dashboardJobs';
 import { isResumeEnabled } from '../lib/features';
 import { filterJobs, hasActiveFilters, NO_FILTERS, type JobFilters } from '../lib/jobFilters';
@@ -39,6 +39,9 @@ interface DashboardViewProps {
   /** True if more jobs match than `jobs` holds. */
   hasMoreJobs: boolean;
   recentAlerts: RecentAlert[];
+  billing: Billing;
+  /** Called with the new dashboard after a plan was bought or cancelled. */
+  onBillingChange: (dashboard: Dashboard) => void;
   profile: UserProfileData;
   jobPreferences: JobPreferencesData;
   skillsCompanies: SkillsCompaniesData;
@@ -81,6 +84,8 @@ export function DashboardView({
   jobs,
   hasMoreJobs,
   recentAlerts,
+  billing,
+  onBillingChange,
   profile,
   jobPreferences,
   skillsCompanies,
@@ -446,7 +451,16 @@ export function DashboardView({
             />
           )}
 
-          {activeTab === 'plan' && <DashboardPlanTab theme={theme} plan={plan} />}
+          {activeTab === 'plan' && (
+            <DashboardPlanTab
+              theme={theme}
+              plan={plan}
+              email={profile.email}
+              fullName={profile.fullName}
+              billing={billing}
+              onBillingChange={onBillingChange}
+            />
+          )}
 
           {activeTab === 'profile' && (
             <DashboardProfileTab

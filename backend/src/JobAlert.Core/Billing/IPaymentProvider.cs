@@ -1,0 +1,18 @@
+namespace JobAlert.Core.Billing;
+
+/// <summary>The payment provider (Razorpay). Faked in tests.</summary>
+public interface IPaymentProvider
+{
+    /// <summary>
+    /// Creates a monthly subscription for the user and returns its id, which the browser's checkout needs. The user's id
+    /// and the plan code go into the subscription's notes, so the webhook knows who paid for what.
+    /// </summary>
+    /// <exception cref="PaymentProviderException">The provider refused or could not be reached.</exception>
+    Task<string> CreateSubscriptionAsync(string providerPlanId, Guid userId, string planCode, CancellationToken cancellationToken);
+
+    /// <summary>Stops renewal at the end of the paid period. The plan stays until then.</summary>
+    /// <exception cref="PaymentProviderException">The provider refused or could not be reached.</exception>
+    Task CancelAtPeriodEndAsync(string subscriptionId, CancellationToken cancellationToken);
+}
+
+public class PaymentProviderException(string message, Exception? inner = null) : Exception(message, inner);

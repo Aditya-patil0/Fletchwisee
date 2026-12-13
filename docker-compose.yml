@@ -28,6 +28,11 @@ services:
       - Email__Smtp__Password=${Email__Smtp__Password}
       - Email__FromAddress=${Email__FromAddress}
       - Email__MessageIdDomain=${Email__MessageIdDomain}
+      - Razorpay__KeyId=${Razorpay__KeyId:-}
+      - Razorpay__KeySecret=${Razorpay__KeySecret:-}
+      - Razorpay__WebhookSecret=${Razorpay__WebhookSecret:-}
+      - Razorpay__Plans__pro=${Razorpay__Plans__pro:-}
+      - Razorpay__Plans__premium=${Razorpay__Plans__premium:-}
       - Workers__Enabled=${Workers__Enabled}
     depends_on:
       db:

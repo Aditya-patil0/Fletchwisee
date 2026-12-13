@@ -77,6 +77,7 @@ dotnet ef migrations has-pending-model-changes --project src/JobAlert.Infrastruc
 | `Admin:Emails` | `Admin__Emails`, comma-separated. These users become admin when they sign in |
 | `Email` (Brevo SMTP: host, port, security, `FromAddress`, `FromName`, `MessageIdDomain`) | `appsettings.json`. Secrets `Email__Smtp__Username`, `Email__Smtp__Password` |
 | `Workers:Enabled` | `Workers__Enabled`. Workers, recovery and automatic migrations run only when true |
+| `Razorpay` (`KeyId`, `KeySecret`, `WebhookSecret`, `Plans:pro`, `Plans:premium`) | `Razorpay__...` in `.env`. Payments are off until the three secrets are real, not the `dummy-` ones. `Plans` holds the Razorpay plan id of each plan; a plan left empty cannot be bought and is hidden in the app |
 | `Fetch`, `Greenhouse`, `Prepare`, `Send`, `Recovery` | `appsettings.json`. Details in [workers.md](workers.md) |
 
 `VITE_RESUME_ENABLED` is for the frontend only; see [frontend.md](frontend.md#switching-features-on).
@@ -108,11 +109,26 @@ With Google, with a password, or both for the same account. Code is in `JobAlert
 
 To get a client id: Google Cloud console, APIs & Services, Credentials, Create OAuth client ID, type "Web application". Add the site's address as an authorized JavaScript origin (`http://localhost` and `http://localhost:5173` for local work). No client secret is needed.
 
+## Billing
+
+Paid plans use Razorpay Subscriptions, monthly. Code: `JobAlert.Api/Billing/BillingService.cs`, `Controllers/BillingController.cs`, `JobAlert.Infrastructure/Billing/` (`RazorpayClient`, `PlanChanger`, `SubscriptionExpiry`) and `JobAlert.Workers/Billing/BillingExpiryWorker`. The checkout is our own page ([frontend.md](frontend.md#payment-page)) that opens Razorpay's window.
+
+- **The webhook changes the plan, nothing else does.** The browser only learns that a payment went through; `POST /api/billing/razorpay/webhook` is what gives the plan. Its signature (`X-Razorpay-Signature`, HMAC SHA256 of the raw body with `Razorpay:WebhookSecret`) is checked first, with a constant-time comparison. A bad one gets 400 and changes nothing.
+- **Who paid.** `POST /api/billing/subscribe` creates the subscription at Razorpay with the user's id and the plan code in its notes, so the webhook knows. If a subscription has no user id (a link made in the Razorpay dashboard), the payer's email is matched to `users.email`.
+- **Events.** `subscription.activated` and `subscription.charged` give the plan and set the period; `subscription.halted` and `.pending` mark `past_due` (the plan stays during the grace period); `subscription.cancelled` and `.completed` mark `cancelled` (the plan stays until the paid period ends). Other events are ignored.
+- **Safe to repeat.** `webhook_events` keeps each event id, and `payments.provider_payment_id` is unique, so a repeated event or payment changes nothing. The event id, the rows and the plan change are saved together. An event that changed nothing (for example, a plan that is not set up) is not remembered, so Razorpay can deliver it again later. The body is limited to 256 KB, because the endpoint is anonymous.
+- **Wrong amount or unknown payer.** A payment that is not the plan's price, or that no user can be found for, is stored with status `review` and gives no plan. The health report shows it as `payment-unmatched`; an admin finds the user and sets their plan on the Users page.
+- **Only one paid plan at a time.** Buying again while a paid plan runs, even a cancelled one, gets 409. Switching plans: cancel, wait for the period to end, buy the other.
+- **Cancelling** asks Razorpay to stop at the end of the cycle and sets `cancel_at_period_end`. No refund; see the refund policy.
+- **Ending a plan.** `SubscriptionExpiry` (run hourly by `BillingExpiryWorker`, needs `Workers:Enabled`) sets `expired` and returns the user to Free when a cancelled plan's period is over, or an active one is 2 days past its end with no renewal. Alert times beyond the plan are switched off by `PlanChanger`, which the admin screen, the webhook and this job all use.
+- **Audit.** `billing.activate`, `billing.expire` and `billing.cancel` rows are written like admin changes, with no actor for the first two.
+- **Not built:** our own receipt email (Razorpay sends one), a rate limit on `subscribe`, moving between paid plans in one step, refunds, and an admin screen to list payments.
+
 ## Dashboard and profile
 
 Code is in `JobAlert.Api/Profile/`. The app makes one call to open, and one for each change.
 
-- **One call.** `GET /api/dashboard` returns the user, the saved answers, the list of roles, the jobs and the recent alerts. Signing in returns the same, so it needs no second call.
+- **One call.** `GET /api/dashboard` returns the user, the saved answers, the list of roles, the jobs, the recent alerts and the billing state (plans that can be bought, the running paid plan). Signing in returns the same, so it needs no second call.
 - **At most six queries,** however much data there is: one for the session and five in `DashboardReader`. A test counts them. With 60,000 jobs the answer takes about 0.1 to 0.2 seconds.
 - **Which jobs.** Active, first seen in the last 30 days, and matching the user's roles, company types, work modes and cities. Remote jobs match every city. The newest 100 are sent, and `hasMoreJobs` tells whether there are more. Saved and applied jobs are always included, up to 200.
 - **Same rules as the emails.** The prepare worker must match jobs in the same way. Change both together.
@@ -141,6 +157,9 @@ Code is in `JobAlert.Api/Profile/`. The app makes one call to open, and one for 
 | `POST /api/auth/password` | Done. Body `{ "token", "password", "username", "fullName" }`. Sets the password, creates the account if it is new, signs in, and returns the dashboard. 409 username taken |
 | `PUT /api/me/password` | Done. Body `{ "newPassword", "currentPassword", "username" }`. Changes the password, or sets the first one just after a Google sign-in. Ends the user's other sessions and emails the owner. 400 wrong current password, 403 first password without a recent Google sign-in |
 | `GET /api/dashboard` | Done. Everything the app shows; see [Dashboard and profile](#dashboard-and-profile). 401 without a session |
+| `POST /api/billing/subscribe` | Done. Body `{ "plan": "pro" }`. Creates a monthly Razorpay subscription for the signed-in user and returns `{ keyId, subscriptionId }` for the checkout. Nothing is charged yet. 400 plan cannot be bought, 409 a paid plan already runs, 502 Razorpay failed, 503 payments not set up |
+| `POST /api/billing/cancel` | Done. Stops renewal at the end of the paid period. Returns the dashboard. 404 nothing to cancel, 502 Razorpay failed |
+| `POST /api/billing/razorpay/webhook` | Done, anonymous, proved by the signature. Gives or ends plans; see [Billing](#billing). 400 bad signature, 503 not set up, otherwise 200 |
 | `PUT /api/me/details` | Done. Body with any of `profile`, `preferences`, `skills`, `alertSlots`. Returns the new dashboard, because other preferences match other jobs. 400 if something is not valid |
 | `PUT /api/me/alerts` | Done. Body `{ "enabled" }`. Pauses or resumes all alerts, 204 |
 | `PUT /api/me/jobs/{id}` | Done. Body `{ "saved", "applied" }`, 204. 404 if the job is gone |

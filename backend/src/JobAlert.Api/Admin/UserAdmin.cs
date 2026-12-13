@@ -1,5 +1,6 @@
 using JobAlert.Api.Auth;
 using JobAlert.Core.Entities;
+using JobAlert.Infrastructure.Billing;
 using JobAlert.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -39,7 +40,7 @@ public record UserFilter(string? Search, string? Plan, string? Status, bool? Fai
 public record UserChange(string? Plan, bool? IsAdmin, bool? IsActive);
 
 /// <summary>The users list, one user's details, and the plan, admin and disabled switches. Every change is audited.</summary>
-public sealed class UserAdmin(AppDbContext db, AdminAudit audit, IOptions<AdminOptions> admins)
+public sealed class UserAdmin(AppDbContext db, AdminAudit audit, IOptions<AdminOptions> admins, PlanChanger planChanger)
 {
     private const int RecentEmailCount = 10;
     private static readonly string[] FailedStatuses = ["failed", "bounced", "complained"];
@@ -145,8 +146,7 @@ public sealed class UserAdmin(AppDbContext db, AdminAudit audit, IOptions<AdminO
         if (plan is not null && plan.Id != user.PlanId)
         {
             var before = Now();
-            user.PlanId = plan.Id;
-            await LimitSlotsAsync(user.Id, plan.MaxSlotsPerDay, ct);
+            await planChanger.ApplyAsync(user, plan, ct);
             audit.Record(actorId, "user.plan", "user", id, before, Now());
         }
         if (change.IsAdmin is { } isAdmin && isAdmin != (user.Role == "admin"))
@@ -166,27 +166,6 @@ public sealed class UserAdmin(AppDbContext db, AdminAudit audit, IOptions<AdminO
         await db.SaveChangesAsync(ct);
 
         return Outcome<AdminUserDetails>.Ok((await GetAsync(id, ct))!);
-    }
-
-    /// <summary>
-    /// Keeps at most <paramref name="max"/> alert times switched on, the earliest of the day first, as a smaller plan
-    /// allows. A switched-off slot that was waiting to be prepared goes back to idle. A bigger plan switches nothing
-    /// on: the user chooses their extra times.
-    /// </summary>
-    private async Task LimitSlotsAsync(Guid userId, int max, CancellationToken ct)
-    {
-        var enabled = (await db.NotificationSchedules.Where(s => s.UserId == userId && s.IsEnabled).ToListAsync(ct))
-            .OrderBy(s => Array.IndexOf(SlotOrder, s.SlotType)).ToList();
-        foreach (var slot in enabled.Skip(max))
-        {
-            slot.IsEnabled = false;
-            if (slot.Status == "pending")
-            {
-                slot.Status = "idle";
-                slot.NextRunAt = null;
-            }
-            slot.UpdatedAt = DateTimeOffset.UtcNow;
-        }
     }
 
     private static object Snapshot(User u, string plan) => new { u.Email, u.FullName, Plan = plan, u.Role, u.IsActive };

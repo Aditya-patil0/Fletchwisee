@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using JobAlert.Api.Auth;
+using JobAlert.Core.Billing;
 using JobAlert.Core.Email;
 using JobAlert.Core.Entities;
 using JobAlert.Core.Jobs;
@@ -21,6 +22,7 @@ public class ApiFactory(string connectionString, string environment = "Developme
     public const string PeerHeader = "X-Test-Peer";
     private const string NginxAddress = "172.18.0.4";
 
+    public const string WebhookSecret = "whsec-test-secret";
     public const string JwtKey = "a-test-signing-key-of-more-than-32-characters";
 
     public Dictionary<string, GoogleIdentity> Accounts { get; } = new()
@@ -31,6 +33,9 @@ public class ApiFactory(string connectionString, string environment = "Developme
 
     /// <summary>The emails the API sent.</summary>
     public FakeEmailSender Emails { get; } = new();
+
+    /// <summary>Razorpay, replaced: it remembers what it was asked and answers with ids it makes up.</summary>
+    public FakePayments Payments { get; } = new();
 
     /// <summary>The job boards that exist, by slug, with the number of jobs each has. Others answer "not found".</summary>
     public Dictionary<string, int> Boards { get; } = new() { ["stripe"] = 3 };
@@ -46,10 +51,16 @@ public class ApiFactory(string connectionString, string environment = "Developme
         builder.UseSetting("Email:FromAddress", "alerts@example.com");
         builder.UseSetting("Email:MessageIdDomain", "example.com");
         builder.UseSetting("Proxy:TrustedNetworks", "172.16.0.0/12, 192.168.0.0/16");
+        builder.UseSetting("Razorpay:KeyId", "rzp_test_key");
+        builder.UseSetting("Razorpay:KeySecret", "rzp-test-secret");
+        builder.UseSetting("Razorpay:WebhookSecret", WebhookSecret);
+        builder.UseSetting("Razorpay:Plans:pro", "plan_pro_test");
+        builder.UseSetting("Razorpay:Plans:premium", "plan_premium_test");
         builder.UseSetting("App:PublicUrl", "https://fletchwise.example/");
         builder.ConfigureTestServices(services => services
             .AddSingleton<IGoogleTokenVerifier>(new FakeGoogle(Accounts))
             .AddSingleton<IEmailSender>(Emails)
+            .AddSingleton<IPaymentProvider>(Payments)
             .AddSingleton<IJobSource>(new FakeBoards(Boards))
             .AddSingleton<IStartupFilter, PeerAddress>());
     }
@@ -90,6 +101,27 @@ public class ApiFactory(string connectionString, string environment = "Developme
         {
             Sent.Add(email);
             return Task.FromResult(Result);
+        }
+    }
+
+    public sealed class FakePayments : IPaymentProvider
+    {
+        public List<(string ProviderPlanId, Guid UserId, string PlanCode)> Created { get; } = [];
+        public List<string> Cancelled { get; } = [];
+        public bool Fails { get; set; }
+
+        public Task<string> CreateSubscriptionAsync(string providerPlanId, Guid userId, string planCode, CancellationToken cancellationToken)
+        {
+            if (Fails) throw new PaymentProviderException("down");
+            Created.Add((providerPlanId, userId, planCode));
+            return Task.FromResult("sub_test_" + Created.Count);
+        }
+
+        public Task CancelAtPeriodEndAsync(string subscriptionId, CancellationToken cancellationToken)
+        {
+            if (Fails) throw new PaymentProviderException("down");
+            Cancelled.Add(subscriptionId);
+            return Task.CompletedTask;
         }
     }
 

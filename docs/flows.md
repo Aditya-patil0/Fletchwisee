@@ -318,6 +318,34 @@ sequenceDiagram
     end
 ```
 
+### Buying a paid plan
+
+Built. The browser never changes the plan: Razorpay's webhook does, and the page waits until the dashboard shows it.
+
+```mermaid
+sequenceDiagram
+    actor U as User
+    participant FE as Frontend (our payment page)
+    participant API as JobAlert.Api
+    participant RZ as Razorpay
+    participant DB as PostgreSQL
+    U->>FE: Upgrade to Pro, then Pay
+    FE->>API: POST /api/billing/subscribe
+    API->>RZ: create subscription (notes: user id, plan code)
+    API-->>FE: key id and subscription id
+    FE->>RZ: open Razorpay checkout, user pays
+    RZ-->>FE: paid (not trusted)
+    RZ->>API: webhook subscription.charged (signed)
+    API->>API: check signature and amount
+    API->>DB: payment, subscription, users.plan_id, audit, in one save
+    loop every 2 s, up to 90 s
+        FE->>API: GET /api/dashboard
+    end
+    API-->>FE: plan is Pro
+```
+
+After the paid period, `BillingExpiryWorker` (or the cancel webhook) returns the user to Free. Cancelling stops renewal at Razorpay and keeps the plan to the end of the period.
+
 ### Changing a slot time or pausing alerts
 
 - A new `local_time` for a slot updates its `notification_schedule` row; if a slot is already due today the API may set it `pending` with the new `next_run_at`.
