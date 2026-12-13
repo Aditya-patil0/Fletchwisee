@@ -16,6 +16,12 @@ public class EmailOptions
     /// <summary>Domain used in the Message-ID header: &lt;hash@MessageIdDomain&gt;.</summary>
     public string MessageIdDomain { get; set; } = string.Empty;
 
+    /// <summary>
+    /// The secret in the Brevo webhook address (<c>/api/webhooks/brevo?key=…</c>). Brevo does not sign its calls, so
+    /// this key is what proves a call comes from our Brevo account. Empty switches the webhook off.
+    /// </summary>
+    public string WebhookKey { get; set; } = string.Empty;
+
     public SmtpOptions Smtp { get; set; } = new();
 }
 

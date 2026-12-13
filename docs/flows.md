@@ -102,7 +102,7 @@ flowchart TD
     S7 --> S8[8. close the run]
     S8 --> Res{Run status}
     Res -->|success or partial| S9[9. plan the slot:<br/>schedule rows idle or failed to pending]
-    Res -->|failed: all companies failed| Alert[do not plan, alert admin]
+    Res -->|failed: all companies failed| Alert[do not plan, email the admins]
     S9 --> Unlock[release the advisory lock]
     Alert --> Unlock
     Unlock --> T
@@ -155,9 +155,9 @@ flowchart TD
     R -->|accepted| Sent[status sent<br/>provider_message_id, sent_at]
     R -->|transient: connection, timeout, login, 4xx| Tr{attempts < 5?}
     Tr -->|yes| Ready[status ready,<br/>next_attempt_at = now + 1, 5, 15, 30 or 60 min,<br/>error saved]
-    Tr -->|no| FailRel2[status failed, release jobs, alert admin]
+    Tr -->|no| FailRel2[status failed, release jobs,<br/>shown on the admin health page]
     R -->|permanent: invalid address| FailRel2
-    Sent -.->|webhook later| BC[bounced or complained]
+    Sent -.->|Brevo webhook| BC[bounced or complained]
 ```
 
 "Release jobs" means deleting that delivery's `user_job_deliveries` rows, so the same jobs can be picked up by the next slot.
@@ -237,29 +237,6 @@ Recovery A to F are implemented.
 
 ## 10. User-facing flows (planned)
 
-### Signing up with a password
-
-Built. A forgotten password takes the same path.
-
-```mermaid
-sequenceDiagram
-    actor U as User
-    participant FE as Frontend
-    participant API as JobAlert.Api
-    participant DB as PostgreSQL
-    U->>FE: "Create an account", email
-    FE->>API: POST /api/auth/password/link
-    API-->>U: email with a link, valid for one hour
-    U->>FE: opens /set-password#token=...
-    FE->>API: POST /api/auth/password/link/info
-    API-->>FE: email, new account or not
-    U->>FE: full name, username, password
-    FE->>API: POST /api/auth/password
-    API->>API: check the link and the password rules, hash the password
-    API->>DB: create the user, or update password_hash
-    API-->>FE: session cookie and dashboard
-```
-
 ### Sign-in and onboarding
 
 Built.
@@ -273,12 +250,8 @@ sequenceDiagram
     U->>FE: Sign in with Google
     FE->>API: Google ID token
     API->>API: validate token (Google:ClientId)
-    API->>DB: create or update users by google_sub (plan free, timezone Asia/Kolkata)
+    API->>DB: find the user by google_sub (or an old password account by email), or create one (plan free, timezone Asia/Kolkata)
     API-->>FE: session cookie (JWT signed with Jwt:Key) and the dashboard
-    opt first time, no password yet (within 10 minutes of signing in)
-        U->>FE: username and password, or "Not now"
-        FE->>API: PUT /api/me/password
-    end
     loop steps 1 to 3: personal details, preferences, skills
         U->>FE: fills in a step
         FE->>API: PUT /api/me/details with that part
@@ -350,7 +323,7 @@ After the paid period, `BillingExpiryWorker` (or the cancel webhook) returns the
 
 - A new `local_time` for a slot updates its `notification_schedule` row; if a slot is already due today the API may set it `pending` with the new `next_run_at`.
 - `users.alerts_enabled = false` is a global pause (built: the switch on the Alerts tab, `PUT /api/me/alerts`): W1 does not plan the user and W2 returns the row to `idle`.
-- Unsubscribe (link in the email, or complaint webhook) sets `users.unsubscribed_at`: W1 does not plan, W2 and W3 drop the work.
+- Unsubscribe (built: the link in every email and its `List-Unsubscribe` header, `POST /api/unsubscribe`; and the spam complaint or unsubscribe events of the Brevo webhook) sets `users.unsubscribed_at`: W1 does not plan, W2 and W3 drop the work. Switching alerts back on in the dashboard clears it.
 
 ### Admin: companies and roles
 
@@ -368,6 +341,8 @@ flowchart LR
 Editing a role's keywords must rebuild `job_roles` for jobs first seen in the last 48 hours, otherwise matches go stale. Every admin change writes `audit_log`. A company with `consecutive_failures >= 5` is flagged for admin review.
 
 ### Bounce, complaint and unsubscribe webhook
+
+Built: `POST /api/webhooks/brevo?key=…`, see [workers.md](workers.md#w3-send-worker).
 
 ```mermaid
 sequenceDiagram
@@ -395,8 +370,9 @@ sequenceDiagram
 | Greenhouse client, `IJobSource` | `JobAlert.Core/Jobs/IJobSource.cs`, `JobAlert.Infrastructure/Jobs/GreenhouseJobSource.cs` | done |
 | `IEmailSender` and Brevo SMTP sender | `JobAlert.Core/Email/`, `JobAlert.Infrastructure/Email/SmtpEmailSender.cs` | done |
 | Google sign-in, session, admin role | `JobAlert.Api/Auth/`, `Controllers/AuthController.cs`, `MeController.cs`; `frontend/src/auth/`, `src/api/` | done; a test with a real Google client id is pending |
-| Password sign-up, sign-in and change | `JobAlert.Api/Auth/Password*.cs`, `Controllers/PasswordController.cs`; `frontend/src/components/SetPasswordCard.tsx`, `NewPasswordForm.tsx` | done; a test with real Brevo settings is pending |
 | Onboarding, dashboard, saved jobs, account deletion | `JobAlert.Api/Profile/`, `Controllers/DashboardController.cs`; `frontend/src/api/dashboard.ts`, `src/App.tsx` | done |
 | Admin companies, roles, health | `JobAlert.Api/Admin/CompanyAdmin.cs`, `RoleAdmin.cs`, `HealthAdmin.cs`, `Controllers/Admin*Controller.cs`; `frontend/src/api/admin.ts`, `components/Admin*.tsx` | done |
 | Admin users, activity log | `JobAlert.Api/Admin/UserAdmin.cs`, `ActivityAdmin.cs`; `frontend/src/components/AdminUsersTab.tsx`, `AdminActivityTab.tsx` | done |
-| Admin insights, webhooks | `JobAlert.Api` | planned |
+| Unsubscribe | `JobAlert.Infrastructure/Email/UnsubscribeLinks.cs`, `Controllers/UnsubscribeController.cs`, the email templates; `frontend/src/components/UnsubscribeCard.tsx` | done |
+| Bounce and complaint webhook | `JobAlert.Api/Email/BrevoEvents.cs`, `Controllers/BrevoWebhookController.cs` | done; a real Brevo call is pending |
+| Admin insights | `JobAlert.Api` | planned |

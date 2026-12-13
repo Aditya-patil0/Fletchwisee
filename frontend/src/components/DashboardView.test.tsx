@@ -24,7 +24,7 @@ const JOB: DashboardJob = {
 
 const ACCOUNT: CurrentUser = {
   id: '1', email: 'asha@example.com', fullName: 'Asha Rao', avatarUrl: null, plan: 'free',
-  role: 'user', onboardingCompleted: true, username: 'asha', hasPassword: true,
+  role: 'user', onboardingCompleted: true,
 };
 
 type Props = React.ComponentProps<typeof DashboardView>;
@@ -59,7 +59,6 @@ function renderDashboard(changes: Partial<Props> = {}) {
     <Harness
       theme="dark"
       account={null}
-      onAccountChange={vi.fn()}
       roles={['Backend Engineer']}
       jobs={SAMPLE_JOBS}
       hasMoreJobs={false}

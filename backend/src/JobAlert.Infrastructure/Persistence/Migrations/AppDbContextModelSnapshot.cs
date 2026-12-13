@@ -1151,14 +1151,6 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
                         .HasDefaultValue(false)
                         .HasColumnName("onboarding_completed");
 
-                    b.Property<DateTimeOffset?>("PasswordChangedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("password_changed_at");
-
-                    b.Property<string>("PasswordHash")
-                        .HasColumnType("text")
-                        .HasColumnName("password_hash");
-
                     b.Property<string>("PhoneCountry")
                         .HasMaxLength(2)
                         .HasColumnType("character varying(2)")
@@ -1210,11 +1202,6 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
                         .HasColumnName("updated_at")
                         .HasDefaultValueSql("now()");
 
-                    b.Property<string>("Username")
-                        .HasMaxLength(30)
-                        .HasColumnType("character varying(30)")
-                        .HasColumnName("username");
-
                     b.HasKey("Id")
                         .HasName("pk_users");
 
@@ -1229,19 +1216,11 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
                     b.HasIndex("PlanId")
                         .HasDatabaseName("ix_users_plan_id");
 
-                    b.HasIndex("Username")
-                        .IsUnique()
-                        .HasDatabaseName("ix_users_username");
-
                     b.ToTable("users", null, t =>
                         {
                             t.HasCheckConstraint("ck_users_email_lowercase", "email = lower(email)");
 
                             t.HasCheckConstraint("ck_users_role", "role IN ('user','admin')");
-
-                            t.HasCheckConstraint("ck_users_sign_in", "google_sub IS NOT NULL OR password_hash IS NOT NULL");
-
-                            t.HasCheckConstraint("ck_users_username_lowercase", "username = lower(username)");
                         });
                 });
 

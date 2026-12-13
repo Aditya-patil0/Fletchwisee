@@ -60,6 +60,7 @@ public sealed partial class EmailTemplateRenderer : IEmailTemplateRenderer
             ["MoreCount"] = more.ToString(),
             ["CompanyCount"] = model.Jobs.Select(j => j.CompanyName).Distinct(StringComparer.OrdinalIgnoreCase).Count().ToString(),
             ["JobsHtml"] = rows,
+            ["UnsubscribeUrl"] = Enc(SafeUrl(model.UnsubscribeUrl)),
         };
 
         var html = Fill(template, values);
@@ -113,6 +114,7 @@ public sealed partial class EmailTemplateRenderer : IEmailTemplateRenderer
         }
         if (m.PlanCode.Equals("free", StringComparison.OrdinalIgnoreCase) && more > 0)
             sb.AppendLine($"+{more} more matching jobs. Upgrade to see them all.").AppendLine();
+        sb.AppendLine($"Unsubscribe: {SafeUrl(m.UnsubscribeUrl)}");
         sb.AppendLine("This is an automated email from Fletchwise. Please do not reply to this message.");
         return sb.ToString();
     }

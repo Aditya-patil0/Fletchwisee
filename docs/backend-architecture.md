@@ -11,10 +11,11 @@ backend/
   dotnet-tools.json                dotnet-ef 8.0.11 (local tool)
   src/
     JobAlert.Api                   Web API: Program.cs, /health, /api/health
-      Auth/                        Google and password sign-in, session cookie, admin role
+      Auth/                        Google sign-in, session cookie, admin role, client address
       Profile/                     Dashboard reader, profile writer, phone encryption
       Admin/                       Admin services: companies, roles, health, audit helper, paging
-      Controllers/                 Auth, Password, Me, Dashboard, AdminSettings, AdminCompanies, AdminRoles, AdminHealth
+      Email/                       The Brevo webhook events
+      Controllers/                 Auth, Me, Dashboard, Unsubscribe, BrevoWebhook, AdminSettings, AdminCompanies, AdminRoles, AdminHealth
     JobAlert.Core                  Domain entities (no Npgsql or EF dependencies)
       Entities/                    One class per table; JobRoleMatch is the job_roles table
     JobAlert.Infrastructure        EF Core / Npgsql
@@ -28,7 +29,7 @@ backend/
   tests/
     JobAlert.Core.Tests            xUnit (placeholder)
     JobAlert.Api.Tests             xUnit, endpoints through WebApplicationFactory<Program>, with Postgres
-    JobAlert.Workers.Tests         xUnit, prepare and send workers with Postgres, email templates
+    JobAlert.Workers.Tests         xUnit, the workers with Postgres, email templates, and an end-to-end run of fetch, prepare and send
 ```
 
 Project references: `Api -> Core, Infrastructure, Workers`; `Infrastructure -> Core`; `Workers -> Core, Infrastructure`. Core references nothing.
@@ -67,15 +68,16 @@ dotnet ef migrations has-pending-model-changes --project src/JobAlert.Infrastruc
 | Setting | Source |
 |---------|--------|
 | `ConnectionStrings:Default` | `ConnectionStrings__Default` |
-| `App:PublicUrl` | `App__PublicUrl`. The address users open. Links in emails start with it; without it none are sent |
+| `App:PublicUrl` | `App__PublicUrl`. The address users open, for example `https://fletchwise.example`. The unsubscribe link in every email starts with it; without it the send worker sends nothing |
+| `RateLimits` | `appsettings.json`: `PerMinute` 300 (every request, per user or per address without a session), `SignInPerMinute` 20 (Google sign-in and unsubscribe, per address), `SlugChecksPerMinute` 10 (the admin board check). See [Rate limits](#rate-limits) |
 | `Proxy:TrustedNetworks` | `Proxy__TrustedNetworks`, comma-separated networks such as `172.16.0.0/12`. Only proxies there may name the client's address. Empty means only this computer. docker-compose sets the private networks, because nginx connects from one |
 | `Proxy:Hops` | `Proxy__Hops`, 1. The number of proxies in front of the API. With a load balancer before nginx: 2, and add its network |
 | `Google:ClientId` | `Google__ClientId`. Until it is real, sign-in returns 503. Docker also builds it into the frontend, so rebuild after changing it |
-| `Jwt:Key` | `Jwt__Key`. Secret, at least 32 characters. The app does not start with a short key or the dummy one. Changing it signs everyone out |
+| `Jwt:Key` | `Jwt__Key`. Secret, at least 32 characters. The app does not start with a short key or the dummy one. Changing it signs everyone out, and makes the unsubscribe links in emails already sent stop working (their signature is derived from it) |
 | `Jwt:LifetimeDays` | `appsettings.json`, 7. How long a session lasts |
 | `Encryption:Key` | `Encryption__Key`. Secret, 32 random bytes in base64. Encrypts phone numbers. The app does not start without it. Keep it safe: with another key, saved numbers cannot be read any more |
 | `Admin:Emails` | `Admin__Emails`, comma-separated. These users become admin when they sign in |
-| `Email` (Brevo SMTP: host, port, security, `FromAddress`, `FromName`, `MessageIdDomain`) | `appsettings.json`. Secrets `Email__Smtp__Username`, `Email__Smtp__Password` |
+| `Email` (Brevo SMTP: host, port, security, `FromAddress`, `FromName`, `MessageIdDomain`) | `appsettings.json`. Secrets `Email__Smtp__Username`, `Email__Smtp__Password`, and `Email__WebhookKey` (the secret in the Brevo webhook address; empty switches the webhook off; masked in the admin settings) |
 | `Workers:Enabled` | `Workers__Enabled`. Workers, recovery and automatic migrations run only when true |
 | `Razorpay` (`KeyId`, `KeySecret`, `WebhookSecret`, `Plans:pro`, `Plans:premium`) | `Razorpay__...` in `.env`. Payments are off until the three secrets are real, not the `dummy-` ones. `Plans` holds the Razorpay plan id of each plan; a plan left empty cannot be bought and is hidden in the app |
 | `Fetch`, `Greenhouse`, `Prepare`, `Send`, `Recovery` | `appsettings.json`. Details in [workers.md](workers.md) |
@@ -86,26 +88,31 @@ dotnet ef migrations has-pending-model-changes --project src/JobAlert.Infrastruc
 
 ## Sign-in
 
-With Google, with a password, or both for the same account. Code is in `JobAlert.Api/Auth/`; the sequence is in [flows.md](flows.md#sign-in-and-onboarding).
+Google only. Password sign-in existed for a while and was removed (migration `RemovePasswordSignIn`). Code is in `JobAlert.Api/Auth/`; the sequence is in [flows.md](flows.md#sign-in-and-onboarding).
 
 - **Google token.** The signature, issuer, audience (`Google:ClientId`) and expiry are checked, and Google must have verified the email.
-- **Finding the user.** By `google_sub`, never by email. A different Google account with an email that is already in use gets 409. The exception is an account made with a password: it has no `google_sub` yet, and both sides have proved the email, so Google is added to it.
+- **Finding the user.** By `google_sub`, never by email. A different Google account with an email that is already in use gets 409. The exception is an account made when password sign-up existed: it has no `google_sub`, and its owner proved the email then, as Google does now, so Google is added to it at the first Google sign-in.
 - **Session.** A JWT with only the user id, in the cookie `fletchwise_session`: httpOnly, SameSite=Strict, and Secure outside Development. SameSite is also the protection against CSRF, so do not loosen it.
-- **Checked on every request.** The user is read from the database each time. Disabling a user, removing the admin role or changing the password works at once.
+- **Checked on every request.** The user is read from the database each time. Disabling a user or removing the admin role works at once.
 - **Logout** clears the cookie. A copied token stays valid until it expires.
 - **Closed by default.** Every endpoint needs a session unless it is marked `[AllowAnonymous]`. Admin endpoints add `[Authorize(Roles = "admin")]`.
-- **Password sign-up.** `POST /api/auth/password/link` emails a link. The account is created only when the link is used to choose a password, so there are no accounts with an unverified email. A forgotten password uses the same link.
-- **The link** is a signed token, so nothing is stored. It lasts one hour and works once: it contains a fingerprint of the account, which changes with the password.
-- **Password rules.** At least 8 characters, with lower case, upper case, a number and a symbol. They are in `PasswordRules.cs` and again in the frontend's `lib/password.ts`; change both together.
-- **First password of a Google user.** A session alone is not enough, because it may be stolen. It works within 10 minutes of signing in with Google (`PasswordService.RecentSignIn`); after that the user needs the emailed link.
-- **Notice.** Setting or changing the password of an existing account sends an email to its owner, after the response. If that email fails, it is only logged.
-- **Guessing.** 10 wrong passwords per account and client address in 15 minutes, so a guesser locks out only themselves. On top, 100 per account from all addresses together. Correct sign-ins are not counted. Also 30 requests per client address in a minute. Links: 3 per email address and 10 per client address in an hour. The counts are in memory, so they are per instance and reset on restart.
-- **No hints.** A wrong password and an unknown user get the same answer, and asking for a link never tells whether the account exists.
 - **First admin.** Put the email in `Admin__Emails` and sign in. Removing it from the list later does not remove the role.
-- **Client address.** nginx adds the address it sees to the end of `X-Forwarded-For`. The API uses that entry, and only when the request comes from a network in `Proxy:TrustedNetworks`; anything the client wrote itself is ignored. If these settings do not fit the deployment, either all users share one limit or clients can make up addresses, so check them when the setup changes. IPv6 addresses count per /64 network.
-- **Email quota.** Links count towards Brevo's daily limit, but the send worker does not count them in `Send:DailyLimit`.
-- **Without email settings,** local development writes the link to the API's log; elsewhere asking for a link returns 503.
-- **Not built yet:** rate limits for the other endpoints.
+- **Client address.** nginx adds the address it sees to the end of `X-Forwarded-For`. The API uses that entry, and only when the request comes from a network in `Proxy:TrustedNetworks`; anything the client wrote itself is ignored. The rate limits use it through `GetClientAddress()`, which counts IPv6 addresses per /64 network. If the proxy settings do not fit the deployment, either all users share one limit or clients can make up addresses, so check them when the setup changes.
+- **Sign-in is rate limited** per client address; see [Rate limits](#rate-limits).
+
+## Rate limits
+
+`Auth/RateLimits.cs`, with ASP.NET Core's rate limiter, in fixed one-minute windows. Over a limit the API answers 429 "Too many requests" with `Retry-After: 60`, and the app shows that message.
+
+| Limit | Counts per | Default a minute | Applies to |
+|---|---|---|---|
+| `PerMinute` | signed-in user, or client address without a session | 300 | every request except `/health`, `/api/health` and the Brevo webhook |
+| `SignInPerMinute` | client address | 20 | `POST /api/auth/google`, `POST /api/unsubscribe`, which need no session |
+| `SlugChecksPerMinute` | admin | 10 | `POST /api/admin/companies/check-slug`, which calls Greenhouse each time |
+
+- **Per user, not per address,** once signed in, so people behind one office or mobile network address do not share a limit. The limiter runs after authentication for this.
+- **In memory.** The counts are per instance and start again on a restart. With several instances, each allows the full amount.
+- **Exempt:** health checks, which monitors call all the time, and the Brevo webhook, which has its own key and sends bursts when many emails bounce.
 
 To get a client id: Google Cloud console, APIs & Services, Credentials, Create OAuth client ID, type "Web application". Add the site's address as an authorized JavaScript origin (`http://localhost` and `http://localhost:5173` for local work). No client secret is needed.
 
@@ -151,20 +158,16 @@ Code is in `JobAlert.Api/Profile/`. The app makes one call to open, and one for 
 | `GET /health`, `GET /api/health` | Done, returns `{ "status": "healthy" }` |
 | `POST /api/auth/google` | Done. Body `{ "credential": "<Google ID token>" }`. Sets the session cookie and returns the dashboard. 401 invalid token, 403 disabled user, 409 email in use, 503 Google not set up or not reachable |
 | `POST /api/auth/logout` | Done. Clears the cookie, 204 |
-| `POST /api/auth/password/sign-in` | Done. Body `{ "login": "<email or username>", "password" }`. Returns the dashboard. 401 wrong, 403 disabled user, 429 too many attempts |
-| `POST /api/auth/password/link` | Done. Body `{ "email" }`. Emails the link. Always 202, or 503 if email does not work |
-| `POST /api/auth/password/link/info` | Done. Body `{ "token" }`. The email and whether the account is new. 400 if the link is invalid, expired or used |
-| `POST /api/auth/password` | Done. Body `{ "token", "password", "username", "fullName" }`. Sets the password, creates the account if it is new, signs in, and returns the dashboard. 409 username taken |
-| `PUT /api/me/password` | Done. Body `{ "newPassword", "currentPassword", "username" }`. Changes the password, or sets the first one just after a Google sign-in. Ends the user's other sessions and emails the owner. 400 wrong current password, 403 first password without a recent Google sign-in |
 | `GET /api/dashboard` | Done. Everything the app shows; see [Dashboard and profile](#dashboard-and-profile). 401 without a session |
 | `POST /api/billing/subscribe` | Done. Body `{ "plan": "pro" }`. Creates a monthly Razorpay subscription for the signed-in user and returns `{ keyId, subscriptionId }` for the checkout. Nothing is charged yet. 400 plan cannot be bought, 409 a paid plan already runs, 502 Razorpay failed, 503 payments not set up |
 | `POST /api/billing/cancel` | Done. Stops renewal at the end of the paid period. Returns the dashboard. 404 nothing to cancel, 502 Razorpay failed |
 | `POST /api/billing/razorpay/webhook` | Done, anonymous, proved by the signature. Gives or ends plans; see [Billing](#billing). 400 bad signature, 503 not set up, otherwise 200 |
 | `PUT /api/me/details` | Done. Body with any of `profile`, `preferences`, `skills`, `alertSlots`. Returns the new dashboard, because other preferences match other jobs. 400 if something is not valid |
-| `PUT /api/me/alerts` | Done. Body `{ "enabled" }`. Pauses or resumes all alerts, 204 |
+| `PUT /api/me/alerts` | Done. Body `{ "enabled" }`. Pauses or resumes all alerts, 204. Resuming also undoes an unsubscribe from an email link. The dashboard shows alerts as off while the user is unsubscribed |
+| `POST /api/unsubscribe?token=` | Done, no session needed. Sets `users.unsubscribed_at`; again changes nothing. The token is the user id signed with a key derived from `Jwt:Key`, from the link in the email; it never expires. Mail apps post here for the `List-Unsubscribe-Post` one-click header (form body, ignored); the `/unsubscribe` page posts after a click. 204, or 400 for a token that is not ours. A GET changes nothing, because mail scanners open links |
 | `PUT /api/me/jobs/{id}` | Done. Body `{ "saved", "applied" }`, 204. 404 if the job is gone |
 | `DELETE /api/me` | Done. Deletes the account and signs out, 204 |
-| `GET /api/me` | Done. Not used by the app, which gets this with the dashboard. One query: id, email, name, photo, plan, role, `onboardingCompleted`, `username` and `hasPassword`. 401 without a session |
+| `GET /api/me` | Done. Not used by the app, which gets this with the dashboard. One query: id, email, name, photo, plan, role and `onboardingCompleted`. 401 without a session |
 | `GET /api/admin/settings` | Done, admins only. The running app settings, with secrets masked. Connection string, `Jwt` and environment variables are left out. Read-only; editing comes later |
 | `GET /api/admin/companies`, `GET /api/admin/companies/{id}` | Done, admins only. List: query `search` (name or slug), `typeId`, `active`, `failing`, `page`, `pageSize` (max 100). Answer `{ items, total }`; a row has the type name, open jobs, last fetch status and error, `consecutiveFailures` and `isFailing` (active and at `Fetch:FailureFlagThreshold` or more). Three queries however long the list |
 | `POST /api/admin/companies`, `PUT /api/admin/companies/{id}` | Done. Body `{ name, slug, companyTypeId, website, isActive }`. Name unique without regard to case; slug lower case, letters, digits, `-`, `_`, unique; website http(s) or empty. 400 invalid, 404, 409 duplicate (also when two admins add the same at once). `isActive` left out: true on add, unchanged on edit |
@@ -176,10 +179,11 @@ Code is in `JobAlert.Api/Profile/`. The app makes one call to open, and one for 
 | `POST /api/admin/roles/{id}/backfill` | Done. Rebuilds the matches of recent jobs without changing the role. Same answer |
 | `DELETE /api/admin/roles/{id}` | Done. 409 while any user follows the role (the message gives the number); deactivate it instead. Otherwise deletes it and its `job_roles` rows |
 | `GET /api/admin/health?days=7` | Done, admins only. `days` 1 to 90 sets the period of the email counts. Users (active, onboarding, unsubscribed, disabled, admins) and by plan, companies (active, inactive, failing), the last 10 fetch runs, `notification_schedule` rows by status, emails by status in the period, sent in the last 24 h against `Send:DailyLimit`, the age of the oldest `ready` email, `workersEnabled`, `emailConfigured`, the last 5 admin changes, and `attention`: a list of `{ kind, severity, message, entityType, entityId }`. Kinds: `workers-disabled`, `email-not-configured`, `no-active-companies`, `company-failing`, `fetch-run-failed`, `fetch-run-stuck`, `schedule-stuck`, `emails-stuck`, `schedule-failed`, `emails-failed`, `daily-limit`. A fixed number of queries |
-| `GET /api/admin/users`, `GET /api/admin/users/{id}` | Done, admins only. List: query `search` (name, email or username), `plan`, `status` (`active`, `onboarding`, `unsubscribed`, `disabled`), `failedEmail`, `admin`, `page`, `pageSize`; newest first. A row has the plan, status, admin flag, sign-in methods, primary role and failed emails of the last 7 days. Three queries however long the list. Details add the city, roles (primary first), company types, work modes, locations, skills, experience, alert times, the last 10 emails and saved jobs. The phone number is never sent |
+| `GET /api/admin/users`, `GET /api/admin/users/{id}` | Done, admins only. List: query `search` (name or email), `plan`, `status` (`active`, `onboarding`, `unsubscribed`, `disabled`), `failedEmail`, `admin`, `page`, `pageSize`; newest first. A row has the plan, status, admin flag, `usesGoogle` (false only for an account from the time of passwords), primary role and failed emails of the last 7 days. Three queries however long the list. Details add the city, roles (primary first), company types, work modes, locations, skills, experience, alert times, the last 10 emails and saved jobs. The phone number is never sent |
 | `PUT /api/admin/users/{id}` | Done. Body with any of `plan`, `isAdmin`, `isActive`. A smaller plan switches off the later alert times (a pending one goes back to idle); a bigger one switches nothing on. Disabling signs the user out at their next request. 400 nothing to change, an unknown plan, or an admin locking themselves out; 404; 409 taking admin access from an address in `Admin__Emails`, which would get it back at the next sign-in |
 | `GET /api/admin/activity` | Done, admins only. The audit log, newest first: query `entityType` (`company`, `role`, `user`), `page`, `pageSize`. Each entry has the actor, the action, the name of what changed at that time (`entityName`) and the `before` and `after` snapshots. Two queries per page |
-| Admin insights, bounce and unsubscribe webhooks | Not started |
+| `POST /api/webhooks/brevo?key=` | Done, no session; the key must equal `Email:WebhookKey`. Brevo's event JSON (one object or a list). Hard bounce, invalid email and blocked set the `sent` email to `bounced`; spam sets it to `complained` and unsubscribes the user; `unsubscribed` unsubscribes. Other events are ignored. 204, 401 wrong key, 404 when no key is set. See [workers.md](workers.md#w3-send-worker) for the Brevo setup |
+| Admin insights | Not started |
 
 **Audit.** Every admin change adds an `audit_log` row (`company.create`, `update`, `activate`, `deactivate`, `reset-failures`, `delete`; `role.create`, `update`, `backfill`, `delete`; `user.plan`, `admin-grant`, `admin-revoke`, `disable`, `enable`) with the actor and before and after JSON, in the same save as the change (`AdminAudit`). For roles the after JSON also holds the backfill counts. The activity API reads it, and the health answer shows the last five.
 

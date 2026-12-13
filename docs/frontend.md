@@ -17,8 +17,8 @@ The React app in `frontend/`: what is built, how it is organised, and what is st
 
 | Screen | Component | Status |
 |---|---|---|
-| Sign-in | `SignInCard` | Built, connected to the API. Google, or email or username with a password |
-| Choose a password | `SetPasswordCard`, `FirstPasswordCard` | Built, connected to the API |
+| Sign-in | `SignInCard` | Built, connected to the API. Google only |
+| Unsubscribe | `UnsubscribeCard` | Built, connected to the API. Opens from the link in every email, for everyone, signed in or not |
 | Onboarding 1: personal details | `PersonalDetailsCard`, `OnboardingSidebar` | Built, connected to the API |
 | Onboarding 2: job preferences | `JobPreferencesStep` | Built, connected to the API |
 | Onboarding 3: skills and companies | `SkillsCompaniesStep` | Built, connected to the API. The resume is [switched off](#switching-features-on) |
@@ -37,7 +37,7 @@ The React app in `frontend/`: what is built, how it is organised, and what is st
 | Address | Page |
 |---|---|
 | `/onboarding/personal`, `preferences`, `skills`, `plan`, `alerts`, `done` | The six onboarding steps |
-| `/set-password#token=...` | Choose a password, from the emailed link. Opens for everyone |
+| `/unsubscribe?token=…` | Stop the alert emails, from the link in an email. Opens for everyone. The token is removed from the address once read |
 | `/dashboard` | Dashboard home |
 | `/dashboard/jobs`, `saved`, `resume`, `alerts`, `plan`, `profile` | The other dashboard tabs. `resume` opens Home while it is switched off |
 | `/admin`, `/admin/catalog`, `users`, `billing`, `activity` | Admin tabs, for admins only. `/admin/catalog?filter=failing` opens the failing companies, `/admin/users?filter=failed-email` the users with a failed email |
@@ -58,9 +58,10 @@ frontend/
     App.tsx                  switches between sign-in, onboarding and the dashboard
     index.css                Tailwind import, theme, background animations
     api/client.ts            sends a request, turns errors into messages for the user
-    api/auth.ts              API calls: sign in, sign out, passwords
+    api/auth.ts              API calls: sign in with Google, sign out
     api/dashboard.ts         API calls: dashboard, answers, alerts, saved jobs, deleting the account
-    api/admin.ts             admin API calls: health, companies, roles
+    api/admin.ts             admin API calls: health, companies, roles, users, activity
+    api/unsubscribe.ts       stops the alert emails with the token from an email link
     auth/google.ts           loads Google's script and draws its button
     lib/onboarding.ts        which step is done, and the sample user's answers (localStorage)
     lib/photo.ts             makes a chosen photo small
@@ -68,7 +69,6 @@ frontend/
     lib/theme.ts             light or dark choice (localStorage), shared dashboard styles
     lib/features.ts          features that can be switched on or off
     lib/resume.ts            resume file checks
-    lib/password.ts          password rules and strength, username check
     lib/jobFilters.ts        job search and filters
     lib/profileCompleteness.ts  profile score
     lib/download.ts          downloads data as a JSON or CSV file
@@ -87,12 +87,8 @@ frontend/
     test/apiDashboard.ts     answers of the API for tests
     test/apiAdmin.ts         an admin API in memory, for tests
     components/
-      SignInCard.tsx         sign-in with Google or a password, asking for a link
-      SetPasswordCard.tsx    page behind the emailed link, and the offer after Google sign-in
-      NewPasswordForm.tsx    form for choosing a password
-      PasswordField.tsx      password box with show/hide and the strength bar
-      TextField.tsx          labelled text box for white cards
-      AuthCard.tsx           white card of the signed-out pages
+      SignInCard.tsx         sign-in with Google
+      UnsubscribeCard.tsx    the page behind the unsubscribe link in every email
       OnboardingSidebar.tsx  onboarding progress
       PersonalDetailsCard.tsx  onboarding step 1
       JobPreferencesStep.tsx   onboarding step 2
@@ -145,6 +141,7 @@ frontend/
 | Switching tabs, searching, filtering, opening a job | 0 |
 | Completing an onboarding step, or saving a form in the profile tab | 1: `PUT /api/me/details` with only that part. The answer is the new dashboard |
 | Saving a job, marking it as applied, pausing alerts | 1 each, with an empty answer |
+| "Load new jobs" button, or coming back to the tab after more than 2 minutes | 1: `GET /api/dashboard` again. Only the jobs, recent alerts and alert switch are replaced; open forms are left alone |
 | Admin pages | Their own calls, see [Admin dashboard](#admin-dashboard) |
 
 - **Where it lives.** `App.tsx` holds the data and makes the calls; the screens get it as props. `api/dashboard.ts` is the only place that knows the form of the API's answers.
@@ -154,22 +151,14 @@ frontend/
 
 ## Sign-in
 
-A user signs in with Google, or with an email or username and a password. One account can have both.
-
-**With Google.** The first sign-in also creates the account.
+Google is the only way to sign in. The first sign-in also creates the account.
 
 1. On load, `App` asks `GET /api/dashboard`, which also tells whether there is still a session. If so, the sign-in screen is skipped.
 2. Otherwise `SignInCard` shows Google's button. Google returns an ID token.
 3. The token goes to `POST /api/auth/google`. The API sets the session cookie, which scripts cannot read, so the frontend stores no token.
 4. "Log out" and "Switch account" call `POST /api/auth/logout`. If that fails, the user stays on the page and sees a message, because the session is still open.
 
-**With a password.** "Create an account" and "Forgot password?" both ask for the email address, and the API emails a link to `/set-password`. There the user chooses the password, and for a new account also the name and username.
-
-- **First time with Google.** A user without a password is offered one after signing in. "Not now" is remembered in this browser. Later, the dashboard's profile tab emails a link to set one. A user who has a password changes it there with the current one.
-- **The link's token** is removed from the address as soon as the page has read it. After a reload the user opens the link from the email again.
-- **Strength bar.** Five parts, one for each rule: 8 characters, lower case, upper case, a number, a symbol. Only "Strong", with all five, is accepted. The rules are in `lib/password.ts` and must match `PasswordRules.cs` in the API.
-- **Trying it locally.** Without email settings the API writes the link to its log.
-- **Client id.** `VITE_GOOGLE_CLIENT_ID`, the same id as the API's `Google__ClientId`. It is public. Vite builds it into the page, so a new id needs a new build. Docker takes it from the root `.env`; for `npm run dev`, copy `frontend/.env.example` to `frontend/.env.local`. Without it the screen says that sign-in is not set up. How to get one: [backend-architecture.md](backend-architecture.md#sign-in).
+- **Client id.** `VITE_GOOGLE_CLIENT_ID`, the same id as the API's `Google__ClientId`. It is public. Vite builds it into the page, so a new id needs a new build. Docker takes it from the root `.env`; for `npm run dev`, copy `frontend/.env.example` to `frontend/.env.local`. Without it Google draws no button, so the card shows a greyed-out "Sign in with Google" button and says that sign-in is not set up. How to get one: [backend-architecture.md](backend-architecture.md#sign-in).
 - **The button is Google's.** Google does not give an ID token to a custom button, so its look can only be changed a little.
 - **Sample user.** "Continue as sample user" opens the app without Google or the API, with made-up jobs. It exists only in local development. The answers are kept in this browser, under `fletchwise_sample_v1`.
 - **API errors.** The messages for 400, 401, 403, 404, 409, 429 and 503 come from the API. Anything else shows a general message.
@@ -271,6 +260,7 @@ Shows the chosen role, work mode, locations and plan, and the time of the first 
 | Plan | The three plans, with the current one marked. "Upgrade" opens our payment page for a plan that can be bought, the renewal date, and cancelling. Others are "Coming soon" |
 | Profile | A card for each saved answer, "Download my data" and "Delete account" |
 
+- **New jobs.** The fetch worker adds jobs three times a day. They show up when the user clicks the refresh button next to the search box (it says how many are new), or comes back to the browser tab after more than 2 minutes. There is no polling while the tab stays open. A refresh waits for saved and applied marks that are still being sent, and is dropped if a mark changes while it loads, so it never undoes a click.
 - **Jobs.** The newest 100 that match the preferences. If there are more, the count shows "100+". The API decides which jobs match; see [backend-architecture.md](backend-architecture.md#dashboard-and-profile).
 - **Saved and applied jobs** stay in their lists when they no longer match, for example after a change of role.
 - **Parts a job may not have.** Match score, salary, skills and experience are known for the sample jobs only, so cards and filters leave them out. A filter offers only values that at least one job has.
@@ -279,7 +269,8 @@ Shows the chosen role, work mode, locations and plan, and the time of the first 
 - **Search and filters.** They look through the loaded jobs, so nothing older than the newest 100. They combine, and stay in place between Home and Jobs. Searching from any other tab opens Jobs.
 - **Profile completeness.** Worked out from the onboarding answers in `lib/profileCompleteness.ts`: 45 to start with, up to 100. The resume adds the most, 15. While it is switched off, the other answers are scaled up so that 100 can still be reached.
 - **Resume.** Same file checks as onboarding, from `lib/resume.ts`. As there, the file itself is not kept.
-- **Pausing alerts.** The switch changes `users.alerts_enabled`, which the fetch and prepare workers check (see [flows.md](flows.md#changing-a-slot-time-or-pausing-alerts)).
+- **Pausing alerts.** The switch changes `users.alerts_enabled`, which the fetch and prepare workers check (see [flows.md](flows.md#changing-a-slot-time-or-pausing-alerts)). A user who unsubscribed from an email sees the switch off; switching it on resubscribes them.
+- **Unsubscribing.** The link in every email opens `/unsubscribe`, which asks for one click before it calls the API, because mail scanners open links on their own. It needs no sign-in. Mail apps can also unsubscribe directly through the email's `List-Unsubscribe` header.
 - **Recent alerts.** From `email_deliveries`. Empty until the workers send the first email.
 - **Saving.** Saved jobs and the alert switch are saved at once; there is no save button.
 - **Editing answers.** The profile cards open the onboarding forms for steps 1 to 3 in a dialog, so the rules are the same in both places. The dialog closes only with Cancel or Save, so a stray click does not lose edits. The sign-in email cannot be changed.
@@ -342,9 +333,9 @@ Run `npm test` in `frontend/`. CI runs lint, tests and the build on every pull r
 
 | File | Covers |
 |---|---|
-| `src/App.test.tsx` | Signing in with Google or a password, the emailed link, the password offer, sign-in errors, opening everything with one call, page addresses and the Back button, signing out, the sample user, the onboarding steps and what each one sends, a step that cannot be saved, dashboard changes with one call each, taking back a refused change, deleting the account, the theme, the Terms dialog |
+| `src/App.test.tsx` | Signing in with Google, sign-in errors, opening everything with one call, page addresses and the Back button, signing out, the sample user, the onboarding steps and what each one sends, a step that cannot be saved, dashboard changes with one call each, loading new jobs on request and on coming back, a refresh that fails, taking back a refused change, deleting the account, the theme, the Terms dialog, unsubscribing from an email link and a link that is not valid |
 | `src/api/dashboard.test.ts` | Turning the API's answers into what the screens use and back, jobs with missing parts, links that are not web pages, a session that has ended |
-| `src/components/NewPasswordForm.test.tsx` | The strength bar, show and hide, username and password checks, errors from the API |
+| `src/components/SignInCard.test.tsx` | The switched-off Google button and the message when no client id is set |
 | `src/auth/google.test.ts` | Client id checks, loading Google's script once, trying again after a failure |
 | `src/components/PersonalDetailsCard.test.tsx` | Required fields, LinkedIn validation, clearing errors, city search while offline |
 | `src/components/JobPreferencesStep.test.tsx` | Required fields, when a city is needed, clearing cities for Remote, choosing two different roles, the two-city limit |
@@ -356,7 +347,7 @@ Run `npm test` in `frontend/`. CI runs lint, tests and the build on every pull r
 | `src/components/DashboardResumeTab.test.tsx` | Adding and removing a resume, the wrong file type, tailoring coming soon |
 | `src/components/DashboardAlertsTab.test.tsx` | Pausing and resuming, the emails that were sent, what Free includes |
 | `src/components/DashboardPlanTab.test.tsx` | The current plan, paid plans cannot be bought, the same features as in onboarding |
-| `src/components/DashboardProfileTab.test.tsx` | Summaries, editing with the onboarding checks, staying open when saving fails, cancelling, changing the password, asking for the link to set a first one, data download, confirming deletion |
+| `src/components/DashboardProfileTab.test.tsx` | Summaries, editing with the onboarding checks, staying open when saving fails, cancelling, data download, confirming deletion |
 | `src/components/AdminDashboardView.test.tsx` | Against an admin API in memory: health counts, periods, attention links and run details, empty and failed states; companies filtered, searched and paged by the API, adding with checks and a refused duplicate, the board check, the active switch, resetting failures, deleting after asking, focus; roles with keywords, rebuilt matches, a refused duplicate and a followed role that cannot be deleted; users filtered on the server, opened from Health, details without a phone number, plan and admin changes, disabling after asking, a refused change; the activity log with names, changed fields, filters and pages; billing user counts; sample Insights |
 | `src/components/AdminSampleTabs.test.tsx` | The sample label, revenue and performance figures, chart readout and table, exports |
 | `src/data/adminInsights.test.ts`, `src/lib/chart.test.ts` | The sample history adds up; axis values, money and percentages |

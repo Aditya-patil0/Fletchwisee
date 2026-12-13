@@ -9,11 +9,12 @@ namespace JobAlert.Api.Admin;
 
 /// <summary>
 /// A user in the admin list. Status is the one that matters most: disabled, unsubscribed, onboarding or active; only
-/// active users get emails. FailedEmails counts failed, bounced and complained emails of the last 7 days.
+/// active users get emails. FailedEmails counts failed, bounced and complained emails of the last 7 days. UsesGoogle is
+/// false only for an account made when password sign-up existed, whose owner has not signed in with Google since.
 /// </summary>
 public record AdminUserRow(
-    Guid Id, string? FullName, string Email, string? Username, string Plan, bool IsAdmin, string Status,
-    bool AlertsEnabled, bool UsesGoogle, bool HasPassword, string? PrimaryRole, int FailedEmails,
+    Guid Id, string? FullName, string Email, string Plan, bool IsAdmin, string Status,
+    bool AlertsEnabled, bool UsesGoogle, string? PrimaryRole, int FailedEmails,
     DateTimeOffset CreatedAt, DateTimeOffset? LastLoginAt);
 
 public record AdminSlot(string Slot, TimeOnly LocalTime, bool IsEnabled, string Status);
@@ -31,6 +32,7 @@ public record AdminUserDetails(
     string[] Locations, string[] Skills, string? Experience, List<AdminSlot> Slots, List<AdminEmail> RecentEmails,
     int SavedJobs);
 
+/// <param name="Search">Part of the name or the email.</param>
 /// <param name="Status">active, onboarding, unsubscribed or disabled.</param>
 /// <param name="FailedEmail">True: only users with a failed email in the last 7 days.</param>
 public record UserFilter(string? Search, string? Plan, string? Status, bool? FailedEmail, bool? Admin, int? Page, int? PageSize);
@@ -55,8 +57,7 @@ public sealed class UserAdmin(AppDbContext db, AdminAudit audit, IOptions<AdminO
             var like = Paging.Like(filter.Search);
             query = query.Where(u =>
                 EF.Functions.ILike(u.Email, like, Paging.EscapeChar)
-                || (u.FullName != null && EF.Functions.ILike(u.FullName, like, Paging.EscapeChar))
-                || (u.Username != null && EF.Functions.ILike(u.Username, like, Paging.EscapeChar)));
+                || (u.FullName != null && EF.Functions.ILike(u.FullName, like, Paging.EscapeChar)));
         }
         if (!string.IsNullOrWhiteSpace(filter.Plan))
             query = query.Where(u => db.Plans.Any(p => p.Id == u.PlanId && p.Code == filter.Plan));
@@ -177,12 +178,12 @@ public sealed class UserAdmin(AppDbContext db, AdminAudit audit, IOptions<AdminO
         from u in users
         join p in db.Plans on u.PlanId equals p.Id
         select new AdminUserRow(
-            u.Id, u.FullName, u.Email, u.Username, p.Code, u.Role == "admin",
+            u.Id, u.FullName, u.Email, p.Code, u.Role == "admin",
             !u.IsActive ? "disabled"
             : u.UnsubscribedAt != null ? "unsubscribed"
             : !u.OnboardingCompleted ? "onboarding"
             : "active",
-            u.AlertsEnabled, u.GoogleSub != null, u.PasswordHash != null,
+            u.AlertsEnabled, u.GoogleSub != null,
             (from ur in db.UserRoles
              join r in db.Roles on ur.RoleId equals r.Id
              where ur.UserId == u.Id && ur.IsPrimary

@@ -1,8 +1,8 @@
 # Fletchwise
 
-Users sign in with Google or a password, save their job preferences, and receive emails of fresh job openings at the times they choose. Jobs come from the public Greenhouse Job Board API for a company list that admins maintain from a UI.
+Users sign in with Google, save their job preferences, and receive emails of fresh job openings at the times they choose. Jobs come from the public Greenhouse Job Board API for a company list that admins maintain from a UI.
 
-Work in progress. In place: the database schema (18 tables, 7 migrations), startup recovery statements A to F, job fetching (W1), email preparation (W2) and sending (W3), sign-in with Google or a password, all six onboarding steps (Free plan only), the user dashboard, which loads with a single API call, and the admin pages for health, companies, roles, users, plans and the activity log (admins only). Not implemented yet: admin insights (sample data in local development), unsubscribe, and billing. See [docs/frontend.md](docs/frontend.md) for what is built and what is mocked. The full design is in the High-Level Design document (`Job-Alert-App-HLD.pdf`, draft v1).
+Work in progress. In place: the database schema (19 tables, 9 migrations), startup recovery statements A to F, job fetching (W1), email preparation (W2) and sending (W3), Google sign-in, all six onboarding steps (Free plan only), the user dashboard, which loads with a single API call, and the admin pages for health, companies, roles, users, plans and the activity log (admins only). Paid plans work through Razorpay Subscriptions (our own payment page; the webhook gives the plan). Not implemented yet: admin insights (sample data in local development). Every email has an unsubscribe link, and a Brevo webhook records bounces and spam complaints. See [docs/frontend.md](docs/frontend.md) for what is built and what is mocked. The full design is in the High-Level Design document (`Job-Alert-App-HLD.pdf`, draft v1).
 
 ## Tech stack
 
@@ -136,4 +136,4 @@ npm run build
 
 ## Out of scope for now
 
-Razorpay billing, resume analysis, on-demand runs, other job sources (Lever, Ashby, Adzuna), Redis or a message broker, Prometheus and Grafana. See the HLD for details.
+Resume analysis, on-demand runs, other job sources (Lever, Ashby, Adzuna), Redis or a message broker, Prometheus and Grafana. See the HLD for details.

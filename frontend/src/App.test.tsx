@@ -144,6 +144,40 @@ describe('App', () => {
     expect(calledUrls()).toEqual(['/api/dashboard'])
   })
 
+  it('loads new jobs on request, and again when the user comes back after a while', async () => {
+    answers['/api/dashboard'] = () => Response.json(FINISHED)
+    render(<App />)
+    await screen.findByRole('button', { name: 'Load new jobs' })
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Asha – 2 jobs matched')
+
+    const newer = { ...FINISHED, jobs: [apiJob({ id: 3, title: 'Platform Engineer' }), ...FINISHED.jobs] }
+    answers['/api/dashboard'] = () => Response.json(newer)
+    fireEvent.click(screen.getByRole('button', { name: 'Load new jobs' }))
+    expect(await screen.findByText('1 new job.')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Asha – 3 jobs matched')
+
+    // Back on the tab soon after: no call. After more than two minutes: one call.
+    const visible = () => document.dispatchEvent(new Event('visibilitychange'))
+    visible()
+    expect(calledUrls().filter((url) => url === '/api/dashboard')).toHaveLength(2)
+    const now = Date.now()
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 3 * 60_000)
+    answers['/api/dashboard'] = () => Response.json({ ...newer, jobs: [apiJob({ id: 4, title: 'SRE' }), ...newer.jobs] })
+    visible()
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Asha – 4 jobs matched'))
+    clock.mockRestore()
+  })
+
+  it('says so when new jobs cannot be loaded, and keeps the ones it has', async () => {
+    answers['/api/dashboard'] = () => Response.json(FINISHED)
+    render(<App />)
+    await screen.findByRole('button', { name: 'Load new jobs' })
+    delete answers['/api/dashboard']
+    fireEvent.click(screen.getByRole('button', { name: 'Load new jobs' }))
+    expect(await screen.findByText(/Could not load new jobs/)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Asha – 2 jobs matched')
+  })
+
   it('opens the page in the address after sign-in, and follows the Back button', async () => {
     window.history.replaceState(null, '', '/dashboard/jobs')
     answers['/api/auth/google'] = () => Response.json(FINISHED)
@@ -323,84 +357,29 @@ describe('App', () => {
     expect(screen.getByRole('switch', { name: 'Job alerts' })).toBeChecked()
   })
 
-  it('signs in with a username and password', async () => {
-    answers['/api/auth/password/sign-in'] = () =>
-      Response.json({ title: 'The email, username or password is not right.' }, { status: 401 })
+  it('unsubscribes from the email link without signing in, after one click', async () => {
+    window.history.replaceState(null, '', '/unsubscribe?token=abc')
+    answers['/api/unsubscribe?token=abc'] = () => new Response(null, { status: 204 })
     render(<App />)
-    const submit = await screen.findByRole('button', { name: 'Sign in' })
-    fireEvent.click(submit)
-    expect(await screen.findByRole('alert')).toHaveTextContent('Enter your email or username')
-    fireEvent.change(screen.getByLabelText('Email or username'), { target: { value: ' asha ' } })
-    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'Abcdef1!' } })
-    fireEvent.click(submit)
-    expect(await screen.findByText('The email, username or password is not right.')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Stop job alert emails?' })).toBeInTheDocument()
+    expect(window.location.search).toBe('') // the token does not stay in the address
+    expect(calledUrls()).not.toContain('/api/unsubscribe?token=abc') // opening the page changes nothing
 
-    answers['/api/auth/password/sign-in'] = () => Response.json(apiDashboard())
-    fireEvent.click(submit)
-    expect(await screen.findByLabelText('Full name')).toBeInTheDocument()
-    const [, request] = fetchMock.mock.calls.find(([url]) => url === '/api/auth/password/sign-in')!
-    expect(request?.body).toBe('{"login":"asha","password":"Abcdef1!"}')
+    fireEvent.click(screen.getByRole('button', { name: 'Unsubscribe' }))
+    expect(await screen.findByRole('heading', { name: 'You are unsubscribed' })).toBeInTheDocument()
+    const [, request] = fetchMock.mock.calls.find(([url]) => url === '/api/unsubscribe?token=abc')!
+    expect(request?.method).toBe('POST')
+    fireEvent.click(screen.getByRole('button', { name: 'Go to Fletchwise' }))
+    expect(await screen.findByRole('heading', { name: 'Welcome' })).toBeInTheDocument()
   })
 
-  it('emails a link to sign up without Google', async () => {
-    answers['/api/auth/password/link'] = () => new Response(null, { status: 202 })
+  it('explains an unsubscribe link that is not valid', async () => {
+    window.history.replaceState(null, '', '/unsubscribe?token=forged')
+    answers['/api/unsubscribe?token=forged'] = () =>
+      Response.json({ title: 'This unsubscribe link is not valid.' }, { status: 400 })
     render(<App />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Create an account' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Email me a link' }))
-    expect(screen.getByRole('alert')).toHaveTextContent('Enter a valid email address.')
-    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'new@example.com' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Email me a link' }))
-    expect(await screen.findByRole('heading', { name: 'Check your email' })).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('button', { name: 'Back to sign-in' }))
-    expect(await screen.findByRole('button', { name: 'Continue with Google' })).toBeInTheDocument()
-  })
-
-  it('creates the account on the page behind the link', async () => {
-    window.history.replaceState(null, '', '/set-password#token=abc')
-    answers['/api/auth/password/link/info'] = () =>
-      Response.json({ email: 'user@example.com', isNewAccount: true, username: null })
-    answers['/api/auth/password'] = () => Response.json(apiDashboard())
-    render(<App />)
-    expect(await screen.findByRole('heading', { name: 'Create your account' })).toBeInTheDocument()
-    expect(screen.getByText('For user@example.com')).toBeInTheDocument()
-    expect(window.location.hash).toBe('') // the token does not stay in the address
-    fireEvent.change(screen.getByLabelText('Full name'), { target: { value: 'Asha Rao' } })
-    fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'asha' } })
-    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'Abcdef1!' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Create account' }))
-
-    expect(await screen.findByRole('heading', { name: 'First, a little about you' })).toBeInTheDocument()
-    expect(window.location.pathname + window.location.hash).toBe('/onboarding/personal')
-    const [, request] = fetchMock.mock.calls.find(([url]) => url === '/api/auth/password')!
-    expect(JSON.parse(request!.body as string)).toMatchObject({ token: 'abc', username: 'asha', password: 'Abcdef1!' })
-  })
-
-  it('explains a link that has expired, also to someone who is signed in', async () => {
-    window.history.replaceState(null, '', '/set-password#token=old')
-    answers['/api/dashboard'] = () => Response.json(apiDashboard())
-    answers['/api/auth/password/link/info'] = () =>
-      Response.json({ title: 'This link has expired or was already used.' }, { status: 400 })
-    render(<App />)
-    expect(await screen.findByText('This link has expired or was already used.')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Go to sign-in' }))
-    expect(await screen.findByLabelText('Full name')).toBeInTheDocument()
-  })
-
-  it('offers a password once after the first Google sign-in', async () => {
-    answers['/api/auth/google'] = () => 
-      Response.json(apiDashboard({ user: { ...API_USER, username: null, hasPassword: false } }))
-    const { unmount } = render(<App />)
-    await signIn()
-    expect(await screen.findByRole('heading', { name: 'Set a password' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Not now' }))
-    expect(await screen.findByLabelText('Full name')).toBeInTheDocument()
-    unmount()
-
-    render(<App />)
-    await signIn()
-    expect(await screen.findByLabelText('Full name')).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: 'Set a password' })).not.toBeInTheDocument()
+    fireEvent.click(await screen.findByRole('button', { name: 'Unsubscribe' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('This unsubscribe link is not valid.')
   })
 
   it('opens the terms dialog', async () => {

@@ -43,8 +43,8 @@ import {
   type ResumeFileData,
   type SkillsCompaniesData,
 } from './components/SkillsCompaniesStep';
-import { FirstPasswordCard, SetPasswordCard } from './components/SetPasswordCard';
 import { SignInCard } from './components/SignInCard';
+import { UnsubscribeCard } from './components/UnsubscribeCard';
 import { Toast } from './components/Toast';
 import { SAMPLE_JOBS, type DashboardJob } from './data/dashboardJobs';
 import { SAMPLE_ROLES } from './data/roles';
@@ -53,9 +53,9 @@ import {
   isAdminPath,
   LAST_STEP,
   navigate,
-  SET_PASSWORD_PATH,
   stepFromPath,
   stepPath,
+  UNSUBSCRIBE_PATH,
   usePath,
 } from './lib/navigation';
 import {
@@ -65,7 +65,6 @@ import {
   saveSampleAnswers,
   type OnboardingRecord,
 } from './lib/onboarding';
-import { hasSkippedPassword, skipPassword } from './lib/password';
 import { loadTheme, saveTheme, type Theme } from './lib/theme';
 
 // Only admins open it, so it is loaded only when one does.
@@ -133,6 +132,9 @@ type DashboardLists = Pick<
   'roles' | 'jobs' | 'hasMoreJobs' | 'recentAlerts' | 'billing'
 >;
 
+/** How long the user must be away before coming back loads the jobs again. */
+const REFRESH_AFTER_MS = 2 * 60_000;
+
 const NO_LISTS: DashboardLists = {
   roles: [],
   jobs: [],
@@ -182,8 +184,6 @@ export default function App() {
   // The user as the API knows them. Null when signed out, and for the sample user.
   const [account, setAccount] = useState<CurrentUser | null>(null);
   const [lists, setLists] = useState<DashboardLists>(NO_LISTS);
-  // Just signed in with Google and still without a password, so offer to set one.
-  const [passwordOffer, setPasswordOffer] = useState<Dashboard | null>(null);
   const [theme, setTheme] = useState<Theme>(loadTheme);
   const [profile, setProfile] = useState<UserProfileData>(EMPTY_PROFILE);
   const [jobPreferences, setJobPreferences] = useState<JobPreferencesData>(DEFAULT_PREFERENCES);
@@ -204,6 +204,8 @@ export default function App() {
   const queueRef = useRef<Promise<void>>(Promise.resolve());
   // The marks of changed jobs as the API has them, to go back to when a change fails.
   const storedMarksRef = useRef(new Map<string, JobMarks>());
+  // When the jobs were loaded last, to load them again when the user comes back after a while.
+  const loadedAtRef = useRef(0);
 
   // What to show comes from the address and from who is signed in. A signed-out user gets the
   // sign-in screen at any address, and goes on to that address afterwards.
@@ -211,9 +213,9 @@ export default function App() {
   const isAdmin = account?.role === 'admin';
   const showAdmin = isAdmin && isAdminPath(path);
   const isSignedIn = profile.email !== '';
-  // An emailed link opens for everyone, also while someone is signed in.
-  const showSetPassword = path === SET_PASSWORD_PATH;
-  const showAuth = !isSignedIn || showSetPassword;
+  // The unsubscribe link from an email opens for everyone, also while someone is signed in.
+  const showUnsubscribe = path.split('?')[0] === UNSUBSCRIBE_PATH;
+  const showAuth = !isSignedIn || showUnsubscribe;
   const pagePath = !showAuth && !showAdmin ? allowedPath(path, maxCompletedStep) : path;
   const onboardingStep = showAuth ? -1 : stepFromPath(pagePath); // -1: not in onboarding
   const showDashboard = !showAuth && !showAdmin && onboardingStep === -1;
@@ -264,7 +266,7 @@ export default function App() {
   ) => {
     sessionRef.current += 1;
     storedMarksRef.current.clear();
-    setPasswordOffer(null);
+    loadedAtRef.current = Date.now();
     setLists(newLists);
     setProfile({
       ...EMPTY_PROFILE,
@@ -286,12 +288,6 @@ export default function App() {
   const openAccount = ({ user, saved, ...newLists }: Dashboard) => {
     setAccount(user);
     openUser(user, saved, newLists);
-  };
-
-  const handleSignInCard = (dashboard: Dashboard) => {
-    const { user } = dashboard;
-    if (!user.hasPassword && !hasSkippedPassword(user.id)) setPasswordOffer(dashboard);
-    else openAccount(dashboard);
   };
 
   /** A plan was bought or cancelled: the new dashboard replaces the old one, without resetting the page. */
@@ -445,6 +441,53 @@ export default function App() {
     );
   };
 
+  /**
+   * Loads the jobs and recent alerts again, with the same one call, so jobs fetched since show up without signing
+   * in again. Saved answers and open forms are left alone. Returns the number of new jobs, null if it failed, or
+   * undefined if the answer was dropped.
+   */
+  const refreshLists = async (): Promise<number | null | undefined> => {
+    if (!account) return undefined;
+    const session = sessionRef.current;
+    await queueRef.current; // saved and applied marks still on their way go first
+    const queue = queueRef.current;
+    const dashboard = await getDashboard();
+    // Signed out, or a mark was clicked while loading: that answer may be older than the page.
+    if (session !== sessionRef.current || queue !== queueRef.current) return undefined;
+    if (!dashboard) return null;
+    const { user, saved, ...newLists } = dashboard;
+    const known = new Set(lists.jobs.map((job) => job.id));
+    storedMarksRef.current.clear();
+    loadedAtRef.current = Date.now();
+    setAccount(user);
+    setLists(newLists);
+    setAlertsEnabled(saved.alertsEnabled ?? true); // an unsubscribe from an email turns them off
+    return newLists.jobs.filter((job) => !known.has(job.id)).length;
+  };
+
+  const handleRefresh = async () => {
+    const added = await refreshLists();
+    if (added === undefined) return;
+    showNotification(
+      added === null
+        ? 'Could not load new jobs. Check your connection and try again.'
+        : added === 0
+          ? 'No new jobs since you opened the page.'
+          : `${added} new ${added === 1 ? 'job' : 'jobs'}.`
+    );
+  };
+
+  // Coming back to the tab after a while loads the jobs again. Jobs are fetched three times a day, so there is
+  // no need to ask the API all the time.
+  const refreshWhenBack = useEffectEvent(() => {
+    if (showDashboard && account && Date.now() - loadedAtRef.current > REFRESH_AFTER_MS) void refreshLists();
+  });
+  useEffect(() => {
+    const onVisible = () => document.visibilityState === 'visible' && refreshWhenBack();
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, []);
+
   /** Forgets the user and returns to the sign-in screen. */
   const closeUser = () => {
     sessionRef.current += 1;
@@ -512,7 +555,6 @@ export default function App() {
           theme={theme}
           onToggleTheme={handleThemeChange}
           account={account}
-          onAccountChange={setAccount}
           roles={lists.roles}
           jobs={lists.jobs}
           hasMoreJobs={lists.hasMoreJobs}
@@ -531,6 +573,7 @@ export default function App() {
           onDeleteAccount={handleDeleteAccount}
           onLogout={handleSignOut}
           onNotify={showNotification}
+          onRefresh={account ? handleRefresh : undefined}
         />
         <Toast message={notice} onDismiss={() => setNotice(null)} />
       </MotionConfig>
@@ -673,26 +716,11 @@ export default function App() {
                     aria-label="Loading"
                     className="h-7 w-7 animate-spin text-[#8B6BFF]"
                   />
-                ) : showSetPassword ? (
-                  <SetPasswordCard
-                    onSignedIn={(dashboard) => {
-                      openAccount(dashboard);
-                      navigate('/', { replace: true });
-                    }}
-                    onGiveUp={() => navigate('/', { replace: true })}
-                  />
-                ) : passwordOffer ? (
-                  <FirstPasswordCard
-                    user={passwordOffer.user}
-                    onDone={(user) => openAccount({ ...passwordOffer, user })}
-                    onSkip={() => {
-                      skipPassword(passwordOffer.user.id);
-                      openAccount(passwordOffer);
-                    }}
-                  />
+                ) : showUnsubscribe ? (
+                  <UnsubscribeCard onDone={() => navigate('/', { replace: true })} />
                 ) : (
                   <SignInCard
-                    onSignedIn={handleSignInCard}
+                    onSignedIn={openAccount}
                     onUseSampleUser={() => openUser(SAMPLE_USER, loadSampleAnswers(), SAMPLE_LISTS)}
                   />
                 )}

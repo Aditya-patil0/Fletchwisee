@@ -1,6 +1,6 @@
 # Fletchwise (job alert app)
 
-Users sign in with Google or a password, save job preferences, and get emails of fresh job openings at the times they choose. Jobs come from the public Greenhouse Job Board API for a company list that admins maintain.
+Users sign in with Google, save job preferences, and get emails of fresh job openings at the times they choose. Jobs come from the public Greenhouse Job Board API for a company list that admins maintain.
 
 Stack: React + TypeScript (Vite, nginx) frontend; ASP.NET Core (.NET 8) modular monolith backend; PostgreSQL 16 via EF Core + Npgsql; docker-compose with `frontend`, `backend`, `db`.
 
@@ -43,10 +43,10 @@ docs/                               design docs
 
 ## Current status
 
-- Done: schema (19 tables, 8 migrations: InitCore, JobsAndCompanies, Notifications, BillingAndAudit, WorkerOutbox, PasswordSignIn, ProfileAndDashboard, BillingWebhook); recovery migrations plus statements A to C; `/health`.
+- Done: schema (19 tables, 9 migrations: InitCore, JobsAndCompanies, Notifications, BillingAndAudit, WorkerOutbox, PasswordSignIn, ProfileAndDashboard, RemovePasswordSignIn, BillingWebhook); recovery migrations plus statements A to C; `/health`.
 - Done: `SendWorker` and `SendProcessor` (W3), `IEmailSender` with the Brevo SMTP sender (MailKit), the three HTML email templates and renderer, `GET /api/admin/settings` (read-only, admins only, secrets masked).
 - Done: Google sign-in in the API (`JobAlert.Api/Auth/`): `POST /api/auth/google`, `POST /api/auth/logout`, `GET /api/me`. Session is a JWT in an httpOnly cookie. Every new endpoint needs a session unless marked `[AllowAnonymous]`; admin ones add `[Authorize(Roles = "admin")]`.
-- Done: password sign-in, API and screens (`PasswordService`, `PasswordController`, `SetPasswordCard`). Accounts are created only through the emailed link, never with an unverified email. The password rules are in `PasswordRules.cs` and `lib/password.ts`; change both together.
+- Google is the only sign-in. Password sign-in was built and then removed on purpose (`RemovePasswordSignIn`); do not add it back without asking. Accounts made with a password have no `google_sub` and get one at their first Google sign-in, by email.
 - Done: `FetchWorker` and `FetchProcessor` (W1), `IJobSource` with the Greenhouse client, and recovery statement F.
 - Done: `PrepareWorker` and `PrepareProcessor` (W2). EF Core LINQ only, no raw SQL, not even for the claim. It loads the data of a whole batch at once and matches in memory; do not query per user.
 - Done: recovery D and E (stuck `sending` emails, stale `ready` emails), in `StartupRecoveryService`.
@@ -58,7 +58,12 @@ docs/                               design docs
 - Done: admin companies, roles and health APIs (`JobAlert.Api/Admin/`, `Admin*Controller`): companies list, add, edit, delete, reset failures, check slug; roles with keyword editing that rebuilds the matches of the last 48 h; a health report with an attention list. Every change is audited in `audit_log`. `JobRoleMatcher` (`Infrastructure/Jobs`) holds the role-match SQL.
 - Done: admin users and activity APIs (`UserAdmin`, `ActivityAdmin`). An admin cannot lock themselves out; the phone number never leaves the API.
 - Done: billing with Razorpay Subscriptions (`JobAlert.Api/Billing/`, `BillingController`, `Infrastructure/Billing/`, `BillingExpiryWorker`, our own payment page `CheckoutPage`). The webhook gives and ends plans, never the browser. Plans are bought only when their Razorpay plan id is set (`Razorpay__Plans__pro`, `__premium`), so leave premium empty until on-demand alerts exist. Details in the Billing section of backend-architecture.md.
-- Not started: admin insights API, rate limits outside sign-in, bounce and unsubscribe webhooks, our own receipt email, an admin payments list.
+- Done: unsubscribe. `UnsubscribeLinks` (Infrastructure/Email) signs the user id; the link is in every email footer and the `List-Unsubscribe` headers; `POST /api/unsubscribe` (no session) and the `/unsubscribe` page. Switching alerts back on resubscribes. The send worker sends nothing without `App:PublicUrl`.
+- Done: the Brevo webhook (`POST /api/webhooks/brevo?key=`, `BrevoEvents`): bounces mark the email, spam complaints and Brevo unsubscribes also unsubscribe the user. Off without `Email__WebhookKey`.
+- Done: rate limits (`Auth/RateLimits.cs`): 300 a minute per user or address, 20 for sign-in and unsubscribe per address, 10 board checks per admin; health checks and the webhook are exempt. Add `[EnableRateLimiting(...)]` to any new endpoint that calls an outside service or works without a session.
+- Done: admin alerts by email (`Workers/Alerts/AdminAlerts`), from the fetch worker when a company reaches the failure limit, every company failed, or a run crashed. Once per problem, never stops the run.
+
+- Not started: admin insights API, our own receipt email, a rate limit on `POST /api/billing/subscribe`, an admin payments list.
 
 ## Commands
 

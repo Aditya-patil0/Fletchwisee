@@ -57,6 +57,11 @@ public sealed class SmtpEmailSender : IEmailSender
         message.To.Add(new MailboxAddress(email.ToName ?? string.Empty, email.ToAddress));
         message.Subject = email.Subject;
         message.MessageId = email.MessageId;
+        if (email.OneClickUnsubscribeUrl is { } unsubscribe)
+        {
+            message.Headers.Add("List-Unsubscribe", $"<{unsubscribe}>");
+            message.Headers.Add("List-Unsubscribe-Post", "List-Unsubscribe=One-Click");
+        }
         message.Body = new BodyBuilder { HtmlBody = email.HtmlBody, TextBody = email.TextBody }.ToMessageBody();
         return message;
     }

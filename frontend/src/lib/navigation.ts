@@ -4,7 +4,7 @@ import { isResumeEnabled } from './features';
 
 /*
  * Page addresses. The app has few pages, so this small file does the work of a router:
- *   /onboarding/<step>   /dashboard/<tab>   /admin/<tab>   /set-password
+ *   /onboarding/<step>   /dashboard/<tab>   /admin/<tab>   /unsubscribe
  */
 
 /** The last part of each onboarding step's address, in order. */
@@ -13,8 +13,8 @@ const STEP_SLUGS = ['personal', 'preferences', 'skills', 'plan', 'alerts', 'done
 /** Index of the final onboarding step, "All set". */
 export const LAST_STEP = STEP_SLUGS.length - 1;
 
-/** The page behind the emailed link to choose a password. The API builds this address too. */
-export const SET_PASSWORD_PATH = '/set-password';
+/** The page behind the unsubscribe link in every email. The API builds this address too (UnsubscribeLinks). */
+export const UNSUBSCRIBE_PATH = '/unsubscribe';
 
 // Home is /dashboard itself.
 const DASHBOARD_TABS: DashboardTab[] = ['jobs', 'saved', 'resume', 'alerts', 'plan', 'profile'];

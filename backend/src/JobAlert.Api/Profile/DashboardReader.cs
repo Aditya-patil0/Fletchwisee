@@ -34,9 +34,10 @@ public class DashboardReader(AppDbContext db, PhoneProtector phones, IOptions<Ra
             select new
             {
                 User = new CurrentUser(
-                    u.Id, u.Email, u.FullName, u.AvatarUrl, plan.Code, u.Role, u.OnboardingCompleted,
-                    u.Username, u.PasswordHash != null),
-                u.PhoneEncrypted, u.PhoneCountry, u.PhoneOnWhatsApp, u.City, u.LinkedinUrl, u.Photo, u.AlertsEnabled,
+                    u.Id, u.Email, u.FullName, u.AvatarUrl, plan.Code, u.Role, u.OnboardingCompleted),
+                u.PhoneEncrypted, u.PhoneCountry, u.PhoneOnWhatsApp, u.City, u.LinkedinUrl, u.Photo,
+                // Unsubscribing from an email stops the alerts too, so the switch shows them as off.
+                AlertsEnabled = u.AlertsEnabled && u.UnsubscribedAt == null,
                 Preferences = p,
                 Roles = (from ur in db.UserRoles
                          join r in db.Roles on ur.RoleId equals r.Id

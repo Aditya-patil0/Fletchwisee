@@ -114,7 +114,7 @@ WHERE u.id = ns.user_id
 - **Upsert.** One `INSERT ... SELECT FROM unnest(...) ON CONFLICT DO UPDATE ... RETURNING (xmax = 0)` per batch of `UpsertBatchSize`; the flag tells new rows from refreshed ones. `first_seen_at` and `posted_at` are kept on update. The statement returns the ids of the rows it inserted, and those ids feed step 7.
 - **Old jobs are not "new".** `first_seen_at` is `now()` for a job posted within `FirstFetchHours` (or with a future date), and the job's own `posted_at` when it is older. W2 and the "new since last email" logic read `first_seen_at`, so a company's back catalogue, whether it arrives on the first fetch or the second, is stored but never emailed. A job with no posted date is skipped on a company's first fetch (its age is unknown) and stored as new on later ones. A failed first fetch leaves `last_fetched_at` empty.
 - **Greenhouse.** `GET {BaseUrl}/{slug}/jobs?content=true`, one call per company (a big board is several MB). `posted_at` is `first_published`, else `updated_at`. The description is decoded and stripped to plain text, cut to `DescriptionMaxChars`. `work_mode` is guessed from the location and title (hybrid, remote, onsite, or unknown with no location). Jobs without an id, title or http(s) link are skipped. 429, 5xx, timeouts and connection errors are retried `Retries` times with backoff (and `Retry-After`); 404 and other 4xx are not. NUL characters (which Postgres cannot store) are removed from text fields, and the HTML-to-text regexes have a 1 s timeout so odd markup cannot hang a run.
-- **Admin alert.** There is no alert channel yet. At `FailureFlagThreshold` failures in a row a warning is logged, and an all-failed run logs an error; the admin screens read `consecutive_failures` and the failed run.
+- **Admin alert.** `Alerts/AdminAlerts` emails every active admin, through the same `IEmailSender`, when a problem starts: once in the run where a company reaches `FailureFlagThreshold` failures in a row (not again while it keeps failing), when every company failed, and when a run stops with an error. One email per run, with the details and a link to `/admin`. Without `Email:FromAddress`, or without an active admin, the alert is only logged; it never stops the run. Alerts are not counted in `Send:DailyLimit`. The health page shows the same problems for as long as they last.
 - **Configuration binding.** `FetchOptions.SlotTimes` has no default items on purpose, because .NET configuration binding adds config items to an existing array and would double the list.
 - **Role keyword edits.** The matching SQL is `JobAlert.Infrastructure/Jobs/JobRoleMatcher`: `MatchJobsAsync` for the jobs of a run, `RebuildRoleAsync` for one role and the jobs first seen since a date. The admin roles API calls the second one when an admin changes a role's keywords or active switch, so the matches of the last 48 hours follow the edit at once (see [backend-architecture.md](backend-architecture.md#endpoints)).
 - **Companies.** Admins now add companies through `POST /api/admin/companies`; the next fetch run picks up an active one. No SQL needed.
@@ -140,7 +140,7 @@ WHERE u.id = ns.user_id
 | Failure | Handling |
 |---------|----------|
 | One company fails | Record it and continue. Never stops the run |
-| All companies fail | Run `failed`, slot is not planned, admin alerted |
+| All companies fail | Run `failed`, slot is not planned, the admins get an email |
 | Crash mid-run | W0 statement F marks the run failed, and the next minute's check retries the slot |
 
 ## W2: Prepare worker
@@ -203,7 +203,7 @@ Do not match users against `jobs` in the database, one user at a time. PostgreSQ
 
 **Trigger.** Once at startup, then every `Send:IntervalSec` (150 s). One batch per run, no immediate re-loop, so the database and the SMTP relay rest between runs. Batch of `BatchSize`, throttled to `RatePerSec`.
 
-**Daily cap.** Brevo's free plan allows 300 emails a day. Before each run the worker counts rows with `sent_at` in the last 24 hours (rolling, because the provider's reset time is not confirmed) and claims at most `DailyLimit - sent`. Rows over the cap stay `ready` and use no attempt. If `Email:FromAddress` or `Email:MessageIdDomain` is empty the worker logs a warning and claims nothing.
+**Daily cap.** Brevo's free plan allows 300 emails a day. Before each run the worker counts rows with `sent_at` in the last 24 hours (rolling, because the provider's reset time is not confirmed) and claims at most `DailyLimit - sent`. Rows over the cap stay `ready` and use no attempt. If `Email:FromAddress` or `Email:MessageIdDomain` is empty, or `App:PublicUrl` is not a web address (every email needs a working unsubscribe link), the worker logs a warning and claims nothing.
 
 Claim (Queue 2), `LIMIT` is `min(BatchSize, remaining quota)`:
 
@@ -219,17 +219,19 @@ RETURNING id;
 |------|--------|
 | 1 | Load the delivery, its jobs (`user_job_deliveries` joined to `jobs`, ordered by `position`) and the user |
 | 2 | Pre-send checks: if the user is missing, deactivated or unsubscribed, or the email was queued more than `MaxAgeHours` (3) ago, or it has no jobs: mark `failed` with the reason and release the jobs |
-| 3 | Render the template by `plan_code` (free: 4 jobs plus "total_matches - job_count more, upgrade"; pro and premium: full list). The templates carry no unsubscribe, preferences, upgrade or on-demand links yet, and no `List-Unsubscribe` header is sent (to be added with the unsubscribe endpoint). An unknown `plan_code` is a permanent failure |
+| 3 | Render the template by `plan_code` (free: 4 jobs plus "total_matches - job_count more, upgrade"; pro and premium: full list). Every email has an unsubscribe link in its footer (`{App:PublicUrl}/unsubscribe?token=…`) and the `List-Unsubscribe` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` headers pointing at `POST /api/unsubscribe` (RFC 8058, required by Gmail and Yahoo for bulk senders). The token is from `UnsubscribeLinks` (Infrastructure/Email). There are no preferences, upgrade or on-demand links yet. An unknown `plan_code` is a permanent failure |
 | 4 | Build the Message-ID, then send via `IEmailSender` (`SmtpEmailSender`, MailKit). Message-ID = `SHA-256("deliveryId\|userId\|slotType\|localDate")` in hex, as `<hash@Email:MessageIdDomain>` (`MessageIdFactory`). It is the same on every retry |
 | 5a | Accepted: `sent`, `provider_message_id` (the Message-ID, without angle brackets), `sent_at` |
 | 5b | Transient error (connection, timeout, login, 4xx, other 5xx) and attempts left: `ready`, `next_attempt_at = now() + BackoffMinutes[attempts - 1]`, error saved. A retry can never run before the next 150 s run |
-| 5c | Permanent error (recipient rejected with a 5xx) or `MaxAttempts` (5) used: `failed`, delete this delivery's `user_job_deliveries` rows so the jobs go out at the next slot, alert the admin |
+| 5c | Permanent error (recipient rejected with a 5xx) or `MaxAttempts` (5) used: `failed`, delete this delivery's `user_job_deliveries` rows so the jobs go out at the next slot, the admin sees it on the health page |
 
-The bounce and complaint webhook is an API endpoint, not a worker. It sets `email_deliveries.status` to `bounced` or `complained` by `provider_message_id`, and sets `users.unsubscribed_at` on a complaint.
+The bounce and complaint webhook is an API endpoint, not a worker (`POST /api/webhooks/brevo`, `BrevoEvents`). A hard bounce, `invalid_email` or `blocked` sets the `sent` email to `bounced`; a spam complaint sets it to `complained` and sets `users.unsubscribed_at`; Brevo's own `unsubscribed` event unsubscribes too. The email is found by `provider_message_id`; a complaint or unsubscribe whose Message-ID is unknown still unsubscribes the user by address. Soft bounces, deliveries, opens and clicks are ignored.
 
 **Duplicate safety.** If the app crashes after the provider accepted the email but before step 5a, the retry could send twice. A duplicate is the lesser evil. The Message-ID is the same on the retry. Host shutdown mid-send puts the row back to `ready` and gives the attempt back.
 
-**Brevo notes.** SMTP login is the account email or an `ID@smtp-brevo.com` address, never the relay host name. The sending domain must be authenticated (SPF, DKIM, DMARC). It is not confirmed that the relay keeps our Message-ID; check this before building the bounce webhook, which looks deliveries up by it.
+**Brevo notes.** SMTP login is the account email or an `ID@smtp-brevo.com` address, never the relay host name. The sending domain must be authenticated (SPF, DKIM, DMARC). It is not confirmed yet that the relay keeps our Message-ID, which the webhook uses to find the email: check it in the first real webhook call. If Brevo sends its own id instead, bounces are only logged, while complaints still unsubscribe by address.
+
+**Setting up the webhook in Brevo.** Set `Email__WebhookKey` to a random secret (`openssl rand -hex 24`). In Brevo, under Transactional, Settings, Webhooks, add `{App:PublicUrl}/api/webhooks/brevo?key=<the secret>` for the events hard bounce, invalid email, blocked, spam and unsubscribed. Brevo does not sign its calls, so the key in the address is the only proof; keep it secret, and change it in both places if it leaks. Without a key the endpoint answers 404.
 
 **Code.** `Send/SendWorker` (timer only), `Send/SendProcessor` (one run, testable), `Send/MessageIdFactory`, `JobAlert.Infrastructure/Email/SmtpEmailSender` and `SmtpErrorMapper`, `JobAlert.Core/Email/IEmailSender`.
 
@@ -247,7 +249,7 @@ Every hour `BillingExpiryWorker` runs `SubscriptionExpiry` (Infrastructure/Billi
 | pro | Full list |
 | premium | Stats (jobs, companies) and the full list |
 
-Every email ends with "This is an automated email from Fletchwise. Please do not reply to this message." Links to unsubscribe, preferences, upgrade and on-demand fetch were removed from the templates for now and will return with those features.
+Every email ends with "This is an automated email from Fletchwise. Please do not reply to this message." The footer also has the unsubscribe link (`{{UnsubscribeUrl}}`, the same in the plain-text body). Links to preferences, upgrade and on-demand fetch will come with those features.
 
 ## Cross-cutting rules
 
@@ -286,8 +288,8 @@ Do not use the EF in-memory provider: it ignores `SKIP LOCKED`, partial indexes 
 | W0 | Stuck and stale scenarios for schedule rows, stuck and stale emails, orphan fetch run; idempotent when run twice; runs before the workers |
 | W1 | Upsert does not duplicate; vanished jobs set inactive; one failing company does not stop the run; `job_roles` created; slot plan converts timezones; `GREATEST(now())` when late; inactive users not planned; catch-up after a restart; advisory lock blocks a second instance |
 | W2 | Matching (role, company type, filters, excluded words); never repeats a job; sends jobs that were stored late or fit after a preference change; one job list per run; unknown timezone; free limit of 4 with correct `total_matches`; no jobs means no email; unique-key violation handled; a bad row does not stop the others; retry and giving up; two slots of one user; timezones; shutdown gives rows back; two workers never claim the same row (`PrepareProcessorTests`, needs Docker) |
-| W3 | Free vs pro template; automated-mail line present; retry and backoff; 5th failure releases the jobs; permanent error fails at once; pre-send unsubscribe and inactive checks; stale email dropped; daily cap; two processors never claim the same row; provider faked via `IEmailSender` (`SendProcessorTests`, needs Docker) |
-| End to end | Fake Greenhouse and fake email sender: fetch, prepare, send for 3 users, then assert the final table states |
+| W3 | Free vs pro template; automated-mail line present; retry and backoff; 5th failure releases the jobs; permanent error fails at once; pre-send unsubscribe and inactive checks; the unsubscribe link and header; idle without `App:PublicUrl`; stale email dropped; daily cap; two processors never claim the same row; provider faked via `IEmailSender` (`SendProcessorTests`, needs Docker) |
+| End to end | Done (`EndToEndTests`, needs Docker): a fake Greenhouse with two companies and a fake email sender. Fetch, prepare and send for four users: a pro and a free user get their emails (all six jobs, and four of six with "+2 more"), an unsubscribed user is never planned, a user without a matching job gets nothing. Then the next run of the same slot sends nothing again |
 
 ## Build order
 
@@ -299,7 +301,7 @@ Do not use the EF in-memory provider: it ignores `SKIP LOCKED`, partial indexes 
 | 4 | W2 (match, limits, transaction) | `email_deliveries` created | done |
 | 5 | W3 with `IEmailSender`, `SmtpEmailSender` (Brevo) and `SendProcessor` | Emails sent | done in code; needs a real Brevo smoke test |
 | 6 | W0 recovery D to F | Crash-safe | done (A to F) |
-| 7 | Webhooks (bounce, unsubscribe), `/health`, an end-to-end test, a docker-compose run | v1 complete | todo |
+| 7 | Unsubscribe link and endpoint, bounce and complaint webhook, `/health`, an end-to-end test, a docker-compose run | v1 complete | all done in code; a real Brevo check is still to do |
 
 ## Main risks
 

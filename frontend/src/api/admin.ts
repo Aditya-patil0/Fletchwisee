@@ -229,14 +229,13 @@ export interface AdminUser {
   id: string;
   fullName: string | null;
   email: string;
-  username: string | null;
   plan: PlanCode;
   isAdmin: boolean;
   /** The one that matters most; only active users get emails. */
   status: UserStatus;
   alertsEnabled: boolean;
+  /** False only for an account made when password sign-up existed, until its owner signs in with Google. */
   usesGoogle: boolean;
-  hasPassword: boolean;
   primaryRole: string | null;
   failedEmails: number;
   createdAt: string;

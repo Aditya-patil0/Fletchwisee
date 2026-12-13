@@ -8,8 +8,6 @@ export const API_USER = {
   plan: 'free',
   role: 'user',
   onboardingCompleted: false,
-  username: 'asha',
-  hasPassword: true,
 };
 
 /** A user who has not started onboarding, with the given changes. */
