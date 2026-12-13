@@ -164,7 +164,7 @@ This replaces `FOR UPDATE SKIP LOCKED`, which EF Core cannot express. The differ
 | 1 | Load the active jobs of the last `CutoffHours` (48) that match at least one role, without the description. The batches of a run share this list. It is loaded again only when a claimed row became due after the list was loaded, because W1 may then have stored new jobs |
 | 2 | Load each row's user, plan and filters, then the roles and company types. Users who are inactive, unsubscribed or have paused alerts are left out |
 | 3 | Load which of these jobs each user already got (`user_job_deliveries`) |
-| 4 | Match each user with the recent jobs in memory, newest first. Count all matches, then apply the plan limit (free keeps 4) |
+| 4 | Match each user with the recent jobs in memory, newest first. Count all matches, then apply the plan limit (free keeps 3) |
 | 5 | Leave out emails that already exist for the same user, slot and day |
 | 6 | One transaction: insert `email_deliveries` (`ready`, due at once, `plan_code`, `job_count`, `total_matches`), insert `user_job_deliveries` with `position`, set all the schedule rows to `idle` |
 
@@ -219,7 +219,7 @@ RETURNING id;
 |------|--------|
 | 1 | Load the delivery, its jobs (`user_job_deliveries` joined to `jobs`, ordered by `position`) and the user |
 | 2 | Pre-send checks: if the user is missing, deactivated or unsubscribed, or the email was queued more than `MaxAgeHours` (3) ago, or it has no jobs: mark `failed` with the reason and release the jobs |
-| 3 | Render the template by `plan_code` (free: 4 jobs plus "total_matches - job_count more, upgrade"; pro and premium: full list). Every email has an unsubscribe link in its footer (`{App:PublicUrl}/unsubscribe?token=…`) and the `List-Unsubscribe` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` headers pointing at `POST /api/unsubscribe` (RFC 8058, required by Gmail and Yahoo for bulk senders). The token is from `UnsubscribeLinks` (Infrastructure/Email). There are no preferences, upgrade or on-demand links yet. An unknown `plan_code` is a permanent failure |
+| 3 | Render the template by `plan_code` (free: 3 jobs plus "total_matches - job_count more, upgrade"; pro and premium: full list). Every email has an unsubscribe link in its footer (`{App:PublicUrl}/unsubscribe?token=…`) and the `List-Unsubscribe` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` headers pointing at `POST /api/unsubscribe` (RFC 8058, required by Gmail and Yahoo for bulk senders). The token is from `UnsubscribeLinks` (Infrastructure/Email). There are no preferences, upgrade or on-demand links yet. An unknown `plan_code` is a permanent failure |
 | 4 | Build the Message-ID, then send via `IEmailSender` (`SmtpEmailSender`, MailKit). Message-ID = `SHA-256("deliveryId\|userId\|slotType\|localDate")` in hex, as `<hash@Email:MessageIdDomain>` (`MessageIdFactory`). It is the same on every retry |
 | 5a | Accepted: `sent`, `provider_message_id` (the Message-ID, without angle brackets), `sent_at` |
 | 5b | Transient error (connection, timeout, login, 4xx, other 5xx) and attempts left: `ready`, `next_attempt_at = now() + BackoffMinutes[attempts - 1]`, error saved. A retry can never run before the next 150 s run |
@@ -245,7 +245,7 @@ Every hour `BillingExpiryWorker` runs `SubscriptionExpiry` (Infrastructure/Billi
 
 | Plan | Content |
 |------|---------|
-| free | Jobs shown (4) and a "+N more" box (no button yet) |
+| free | Jobs shown (3) and a "+N more" box (no button yet) |
 | pro | Full list |
 | premium | Stats (jobs, companies) and the full list |
 
@@ -287,9 +287,9 @@ Do not use the EF in-memory provider: it ignores `SKIP LOCKED`, partial indexes 
 |--------|-----------|
 | W0 | Stuck and stale scenarios for schedule rows, stuck and stale emails, orphan fetch run; idempotent when run twice; runs before the workers |
 | W1 | Upsert does not duplicate; vanished jobs set inactive; one failing company does not stop the run; `job_roles` created; slot plan converts timezones; `GREATEST(now())` when late; inactive users not planned; catch-up after a restart; advisory lock blocks a second instance |
-| W2 | Matching (role, company type, filters, excluded words); never repeats a job; sends jobs that were stored late or fit after a preference change; one job list per run; unknown timezone; free limit of 4 with correct `total_matches`; no jobs means no email; unique-key violation handled; a bad row does not stop the others; retry and giving up; two slots of one user; timezones; shutdown gives rows back; two workers never claim the same row (`PrepareProcessorTests`, needs Docker) |
+| W2 | Matching (role, company type, filters, excluded words); never repeats a job; sends jobs that were stored late or fit after a preference change; one job list per run; unknown timezone; free limit of 3 with correct `total_matches`; no jobs means no email; unique-key violation handled; a bad row does not stop the others; retry and giving up; two slots of one user; timezones; shutdown gives rows back; two workers never claim the same row (`PrepareProcessorTests`, needs Docker) |
 | W3 | Free vs pro template; automated-mail line present; retry and backoff; 5th failure releases the jobs; permanent error fails at once; pre-send unsubscribe and inactive checks; the unsubscribe link and header; idle without `App:PublicUrl`; stale email dropped; daily cap; two processors never claim the same row; provider faked via `IEmailSender` (`SendProcessorTests`, needs Docker) |
-| End to end | Done (`EndToEndTests`, needs Docker): a fake Greenhouse with two companies and a fake email sender. Fetch, prepare and send for four users: a pro and a free user get their emails (all six jobs, and four of six with "+2 more"), an unsubscribed user is never planned, a user without a matching job gets nothing. Then the next run of the same slot sends nothing again |
+| End to end | Done (`EndToEndTests`, needs Docker): a fake Greenhouse with two companies and a fake email sender. Fetch, prepare and send for four users: a pro and a free user get their emails (all six jobs, and three of six with "+3 more"), an unsubscribed user is never planned, a user without a matching job gets nothing. Then the next run of the same slot sends nothing again |
 
 ## Build order
 

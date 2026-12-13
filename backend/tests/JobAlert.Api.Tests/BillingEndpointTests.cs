@@ -33,7 +33,7 @@ public class BillingEndpointTests(PostgresFixture pg)
     }
 
     private static string Event(
-        string name, string subscriptionId, string? userId, string planId = "plan_pro_test", long amount = 20000,
+        string name, string subscriptionId, string? userId, string planId = "plan_pro_test", long amount = 39900,
         string? email = "asha@example.com", string? paymentId = "pay_1", string status = "active")
     {
         var start = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
@@ -156,7 +156,7 @@ public class BillingEndpointTests(PostgresFixture pg)
         Assert.Equal(("sub_1", "active", Pro), (subscription.ProviderSubscriptionId, subscription.Status, subscription.PlanId));
         Assert.True(subscription.CurrentPeriodEnd > DateTimeOffset.UtcNow.AddDays(29));
         var payment = await check.Payments.SingleAsync();
-        Assert.Equal((20000, "captured", id), (payment.AmountPaise, payment.Status, payment.UserId));
+        Assert.Equal((39900, "captured", id), (payment.AmountPaise, payment.Status, payment.UserId));
         Assert.Contains(await check.AuditLogs.Select(a => a.Action).ToListAsync(), a => a == "billing.activate");
 
         var dashboard = await Json(await (await api.SignedInClientAsync("asha")).GetAsync("/api/dashboard"));
@@ -215,7 +215,7 @@ public class BillingEndpointTests(PostgresFixture pg)
         var id = await SignInAsync(api, "asha");
 
         await PostWebhookAsync(api.CreateClient(),
-            Event("subscription.charged", "sub_1", id.ToString(), planId: "plan_premium_test", amount: 100000), "evt_1");
+            Event("subscription.charged", "sub_1", id.ToString(), planId: "plan_premium_test", amount: 79900), "evt_1");
 
         await using var db = api.NewContext();
         Assert.Equal(Premium, await db.Users.Select(u => u.PlanId).SingleAsync());

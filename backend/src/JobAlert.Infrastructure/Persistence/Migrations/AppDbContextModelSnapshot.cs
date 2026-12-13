@@ -960,7 +960,7 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
                             AllowsOnDemand = false,
                             Code = "free",
                             IsActive = true,
-                            MaxJobsPerEmail = (short)4,
+                            MaxJobsPerEmail = (short)3,
                             MaxSlotsPerDay = (short)1,
                             Name = "Free",
                             PriceInr = 0
@@ -973,7 +973,7 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
                             IsActive = true,
                             MaxSlotsPerDay = (short)3,
                             Name = "Pro",
-                            PriceInr = 200
+                            PriceInr = 399
                         },
                         new
                         {
@@ -983,7 +983,7 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
                             IsActive = true,
                             MaxSlotsPerDay = (short)3,
                             Name = "Premium",
-                            PriceInr = 1000
+                            PriceInr = 799
                         });
                 });
 

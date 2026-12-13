@@ -95,7 +95,7 @@ describe('DashboardPlanTab', () => {
 
       expect(screen.getByRole('heading', { name: 'Fletchwise Pro' })).toBeInTheDocument();
       expect(screen.getByText('asha@example.com')).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Pay ₹200 securely' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Pay ₹399 securely' })).toBeInTheDocument();
 
       fireEvent.click(screen.getByRole('button', { name: /back to plans/i }));
       expect(screen.getByRole('article', { name: 'Pro plan' })).toBeInTheDocument();
@@ -107,7 +107,7 @@ describe('DashboardPlanTab', () => {
       const { onBillingChange } = renderTab({ billing: PRO_ONLY });
       openCheckoutPage();
 
-      fireEvent.click(screen.getByRole('button', { name: 'Pay ₹200 securely' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Pay ₹399 securely' }));
 
       await waitFor(() =>
         expect(razorpay.openCheckout).toHaveBeenCalledWith(
@@ -125,7 +125,7 @@ describe('DashboardPlanTab', () => {
       const { onBillingChange } = renderTab({ billing: PRO_ONLY });
       openCheckoutPage();
 
-      fireEvent.click(screen.getByRole('button', { name: 'Pay ₹200 securely' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Pay ₹399 securely' }));
 
       expect(await screen.findByText('You are on Pro', undefined, { timeout: 5000 })).toBeInTheDocument();
       expect(onBillingChange).toHaveBeenCalledWith(dashboard);
@@ -135,11 +135,11 @@ describe('DashboardPlanTab', () => {
       vi.mocked(razorpay.openCheckout).mockResolvedValueOnce('closed');
       renderTab({ billing: PRO_ONLY });
       openCheckoutPage();
-      fireEvent.click(screen.getByRole('button', { name: 'Pay ₹200 securely' }));
-      expect(await screen.findByRole('button', { name: 'Pay ₹200 securely' })).toBeEnabled();
+      fireEvent.click(screen.getByRole('button', { name: 'Pay ₹399 securely' }));
+      expect(await screen.findByRole('button', { name: 'Pay ₹399 securely' })).toBeEnabled();
 
       vi.mocked(razorpay.openCheckout).mockRejectedValueOnce(new Error('Your bank declined the payment.'));
-      fireEvent.click(screen.getByRole('button', { name: 'Pay ₹200 securely' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Pay ₹399 securely' }));
 
       expect(await screen.findByRole('alert')).toHaveTextContent('Your bank declined the payment.');
     });
@@ -149,7 +149,7 @@ describe('DashboardPlanTab', () => {
       renderTab({ billing: PRO_ONLY });
       openCheckoutPage();
 
-      fireEvent.click(screen.getByRole('button', { name: 'Pay ₹200 securely' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Pay ₹399 securely' }));
 
       expect(await screen.findByRole('alert')).toHaveTextContent('Payments are not set up yet.');
       expect(razorpay.openCheckout).not.toHaveBeenCalled();

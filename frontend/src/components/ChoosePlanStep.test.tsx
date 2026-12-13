@@ -22,7 +22,7 @@ describe('ChoosePlanStep', () => {
     for (const name of ['Free', 'Pro', 'Premium']) {
       expect(screen.getByRole('heading', { name })).toBeInTheDocument()
     }
-    for (const price of ['₹0', '₹200', '₹1,000']) {
+    for (const price of ['₹0', '₹399', '₹799']) {
       expect(screen.getByText(price)).toBeInTheDocument()
     }
   })

@@ -35,10 +35,10 @@ export const FUNNEL = { signedUp: 248, onboarded: 214 };
 
 /** Rows of `payments`, newest first. */
 export const RECENT_PAYMENTS = [
-  { id: 1, name: 'Priya Sharma', plan: 'Pro', amountInr: 200, status: 'Paid', time: '2 h ago' },
-  { id: 2, name: 'Rohan Verma', plan: 'Premium', amountInr: 1000, status: 'Paid', time: '4 h ago' },
-  { id: 3, name: 'Vikram Reddy', plan: 'Pro', amountInr: 200, status: 'Failed', time: '1 d ago' },
-  { id: 4, name: 'Meera Iyer', plan: 'Pro', amountInr: 200, status: 'Paid', time: '4 d ago' },
+  { id: 1, name: 'Priya Sharma', plan: 'Pro', amountInr: 399, status: 'Paid', time: '2 h ago' },
+  { id: 2, name: 'Rohan Verma', plan: 'Premium', amountInr: 799, status: 'Paid', time: '4 h ago' },
+  { id: 3, name: 'Vikram Reddy', plan: 'Pro', amountInr: 399, status: 'Failed', time: '1 d ago' },
+  { id: 4, name: 'Meera Iyer', plan: 'Pro', amountInr: 399, status: 'Paid', time: '4 d ago' },
 ];
 
 export type RunStatus = 'Success' | 'Partial' | 'Failed';

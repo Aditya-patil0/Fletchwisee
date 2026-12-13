@@ -29,9 +29,9 @@ internal class PlanConfiguration : IEntityTypeConfiguration<Plan>
         b.HasIndex(x => x.Code).IsUnique();
 
         b.HasData(
-            new Plan { Id = 1, Code = "free", Name = "Free", PriceInr = 0, MaxSlotsPerDay = 1, MaxJobsPerEmail = 4, AllowsOnDemand = false, IsActive = true },
-            new Plan { Id = 2, Code = "pro", Name = "Pro", PriceInr = 200, MaxSlotsPerDay = 3, MaxJobsPerEmail = null, AllowsOnDemand = false, IsActive = true },
-            new Plan { Id = 3, Code = "premium", Name = "Premium", PriceInr = 1000, MaxSlotsPerDay = 3, MaxJobsPerEmail = null, AllowsOnDemand = true, IsActive = true });
+            new Plan { Id = 1, Code = "free", Name = "Free", PriceInr = 0, MaxSlotsPerDay = 1, MaxJobsPerEmail = 3, AllowsOnDemand = false, IsActive = true },
+            new Plan { Id = 2, Code = "pro", Name = "Pro", PriceInr = 399, MaxSlotsPerDay = 3, MaxJobsPerEmail = null, AllowsOnDemand = false, IsActive = true },
+            new Plan { Id = 3, Code = "premium", Name = "Premium", PriceInr = 799, MaxSlotsPerDay = 3, MaxJobsPerEmail = null, AllowsOnDemand = true, IsActive = true });
     }
 }
 

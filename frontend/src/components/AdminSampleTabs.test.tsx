@@ -19,9 +19,9 @@ describe('Admin insights on sample data', () => {
   })
 
   it('works out the revenue figures from the monthly subscriptions', () => {
-    // 38 Pro at ₹200 and 8 Premium at ₹1,000.
-    expect(region('Monthly recurring revenue')).toHaveTextContent('₹15,600')
-    expect(region('Monthly recurring revenue')).toHaveTextContent('+₹3,400 vs last month')
+    // 38 Pro at ₹399 and 8 Premium at ₹799.
+    expect(region('Monthly recurring revenue')).toHaveTextContent('₹21,554')
+    expect(region('Monthly recurring revenue')).toHaveTextContent('+₹4,391 vs last month')
     expect(region('Paid users')).toHaveTextContent('46')
     expect(region('Churn')).toHaveTextContent('3 of 37 cancelled')
     expect(region('Free to paid')).toHaveTextContent('46 · 18.5%')
@@ -29,14 +29,14 @@ describe('Admin insights on sample data', () => {
 
   it('shows the values of the column under the pointer, and all of them as a table', () => {
     const chart = region('Monthly revenue')
-    expect(chart).toHaveTextContent('Total ₹15,600')
+    expect(chart).toHaveTextContent('Total ₹21,554')
     fireEvent.mouseEnter(within(chart).getAllByTestId('chart-point')[0])
-    expect(chart).toHaveTextContent('Total ₹2,800')
+    expect(chart).toHaveTextContent('Total ₹4,390')
 
     click('Show monthly revenue as a table')
     const rows = within(chart).getAllByRole('row')
     expect(rows).toHaveLength(7)
-    expect(rows[6]).toHaveTextContent('Dec₹7,600₹8,000₹15,600')
+    expect(rows[6]).toHaveTextContent('Dec₹15,162₹6,392₹21,554')
   })
 
   it('shows performance, with the top companies of the sample catalog', () => {
