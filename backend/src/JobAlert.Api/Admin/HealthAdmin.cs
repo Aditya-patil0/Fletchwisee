@@ -87,6 +87,9 @@ public sealed class HealthAdmin(AppDbContext db, ActivityAdmin activityLog, ICon
         var stuckEmails = await db.EmailDeliveries.CountAsync(e => e.Status == "sending" && e.LockedAt < stuckBefore, ct);
         var oldestReady = await db.EmailDeliveries.Where(e => e.Status == "ready").MinAsync(e => (DateTimeOffset?)e.QueuedAt, ct);
 
+        // Payments Razorpay took that no plan was given for: no user found, or an amount that is not the plan price.
+        var unmatchedPayments = await db.Payments.CountAsync(p => p.Status == "review", ct);
+
         var activity = await activityLog.LatestAsync(5, ct);
 
         var attention = new List<AttentionItem>();
@@ -111,6 +114,9 @@ public sealed class HealthAdmin(AppDbContext db, ActivityAdmin activityLog, ICon
             attention.Add(new("schedule-failed", "warning", $"{failedSlots} alert slot(s) failed and wait for the next fetch run.", null, null));
         if (emailsByStatus.GetValueOrDefault("failed") is > 0 and var failedEmails)
             attention.Add(new("emails-failed", "warning", $"{failedEmails} email(s) failed in the last {period} days.", null, null));
+        if (unmatchedPayments > 0)
+            attention.Add(new("payment-unmatched", "error",
+                $"{unmatchedPayments} payment(s) were taken but no plan was given. Find the user and set their plan on the Users page.", "payment", null));
         if (sentLast24h >= dailyLimit)
             attention.Add(new("daily-limit", "warning", $"The daily email limit ({dailyLimit}) is reached; the rest waits.", null, null));
 

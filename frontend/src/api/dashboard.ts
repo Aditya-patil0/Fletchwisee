@@ -17,6 +17,21 @@ export interface RecentAlert {
   jobCount: number;
 }
 
+/** What can be bought, and the paid plan that is running. */
+export interface Billing {
+  /** Plans that can be bought now. Empty while payments are not set up. */
+  availablePlans: string[];
+  subscription: {
+    plan: string;
+    /** A cancelled plan runs to the end of the period that was paid for. */
+    status: 'active' | 'past_due' | 'cancelled';
+    periodEnd: string;
+    cancelAtPeriodEnd: boolean;
+  } | null;
+}
+
+export const NO_BILLING: Billing = { availablePlans: [], subscription: null };
+
 /** Everything the app shows after sign-in. One call loads all of it. */
 export interface Dashboard {
   user: CurrentUser;
@@ -28,6 +43,7 @@ export interface Dashboard {
   /** True if more jobs match than `jobs` holds. */
   hasMoreJobs: boolean;
   recentAlerts: RecentAlert[];
+  billing: Billing;
 }
 
 /** The answer of the API. See `Dashboard.cs`. */
@@ -73,6 +89,7 @@ interface ApiDashboard {
   }[];
   hasMoreJobs: boolean;
   recentAlerts: RecentAlert[];
+  billing?: Billing;
 }
 
 const WORK_MODES: Record<string, WorkMode> = {
@@ -144,6 +161,7 @@ export async function readDashboard(response: Response): Promise<Dashboard> {
     },
     jobs: jobs.map(toJob),
     ...rest,
+    billing: rest.billing ?? NO_BILLING,
   };
 }
 

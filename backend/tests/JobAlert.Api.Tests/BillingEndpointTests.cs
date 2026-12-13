@@ -1,0 +1,309 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using JobAlert.Api.Billing;
+using JobAlert.Core.Entities;
+using JobAlert.Infrastructure.Billing;
+using JobAlert.Workers.Tests;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace JobAlert.Api.Tests;
+
+[Collection(PostgresCollection.Name)]
+public class BillingEndpointTests(PostgresFixture pg)
+{
+    private const short Free = 1, Pro = 2, Premium = 3;
+
+    private static async Task<JsonElement> Json(HttpResponseMessage response) =>
+        JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
+
+    /// <summary>A webhook as Razorpay sends it, signed with the secret.</summary>
+    private static async Task<HttpResponseMessage> PostWebhookAsync(
+        HttpClient client, string body, string? eventId, string secret = ApiFactory.WebhookSecret)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, "/api/billing/razorpay/webhook")
+        {
+            Content = new StringContent(body, Encoding.UTF8, "application/json"),
+        };
+        request.Headers.Add("X-Razorpay-Signature", BillingService.Sign(body, secret));
+        if (eventId is not null) request.Headers.Add("X-Razorpay-Event-Id", eventId);
+        return await client.SendAsync(request);
+    }
+
+    private static string Event(
+        string name, string subscriptionId, string? userId, string planId = "plan_pro_test", long amount = 20000,
+        string? email = "asha@example.com", string? paymentId = "pay_1", string status = "active")
+    {
+        var start = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var end = DateTimeOffset.UtcNow.AddDays(30).ToUnixTimeSeconds();
+        var payload = new Dictionary<string, object>
+        {
+            ["subscription"] = new
+            {
+                entity = new
+                {
+                    id = subscriptionId, plan_id = planId, status, current_start = start, current_end = end,
+                    notes = userId is null ? new { } : (object)new { user_id = userId, plan_code = "pro" },
+                },
+            },
+        };
+        if (paymentId is not null)
+            payload["payment"] = new { entity = new { id = paymentId, amount, currency = "INR", status = "captured", email, created_at = start } };
+        return JsonSerializer.Serialize(new Dictionary<string, object> { ["entity"] = "event", ["event"] = name, ["payload"] = payload });
+    }
+
+    private static async Task<Guid> SignInAsync(ApiFactory api, string account)
+    {
+        await api.SignedInClientAsync(account);
+        await using var db = api.NewContext();
+        return await db.Users.Where(u => u.Email == api.Accounts[account].Email).Select(u => u.Id).SingleAsync();
+    }
+
+    [Fact]
+    public async Task Starting_a_payment_needs_a_session_and_names_the_user_in_the_subscription()
+    {
+        await using var api = new ApiFactory(await pg.CreateDatabaseAsync());
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await api.CreateClient().PostAsJsonAsync("/api/billing/subscribe", new { plan = "pro" })).StatusCode);
+
+        var client = await api.SignedInClientAsync("asha");
+        var response = await client.PostAsJsonAsync("/api/billing/subscribe", new { plan = "pro" });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await Json(response);
+        Assert.Equal("rzp_test_key", body.GetProperty("keyId").GetString());
+        Assert.Equal("sub_test_1", body.GetProperty("subscriptionId").GetString());
+        var created = Assert.Single(api.Payments.Created);
+        Assert.Equal(("plan_pro_test", "pro"), (created.ProviderPlanId, created.PlanCode));
+        await using var db = api.NewContext();
+        Assert.Equal(await db.Users.Select(u => u.Id).SingleAsync(), created.UserId);
+        Assert.Equal(Free, await db.Users.Select(u => u.PlanId).SingleAsync()); // nothing is paid yet
+    }
+
+    [Theory]
+    [InlineData("free")]
+    [InlineData("gold")]
+    [InlineData(null)]
+    public async Task A_plan_that_cannot_be_bought_is_refused(string? plan)
+    {
+        await using var api = new ApiFactory(await pg.CreateDatabaseAsync());
+        var client = await api.SignedInClientAsync("asha");
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/billing/subscribe", new { plan })).StatusCode);
+        Assert.Empty(api.Payments.Created);
+    }
+
+    [Fact]
+    public async Task A_plan_without_a_razorpay_plan_id_is_hidden_and_refused()
+    {
+        await using var api = new ApiFactory(await pg.CreateDatabaseAsync())
+            .WithWebHostBuilder(b => b.UseSetting("Razorpay:Plans:premium", ""));
+        var client = api.CreateClient();
+        await client.PostAsJsonAsync("/api/auth/google", new { credential = "asha" });
+
+        var dashboard = await Json(await client.GetAsync("/api/dashboard"));
+        Assert.Equal(["pro"], dashboard.GetProperty("billing").GetProperty("availablePlans").EnumerateArray().Select(p => p.GetString()));
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/billing/subscribe", new { plan = "premium" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Razorpay_being_down_gives_a_clear_error()
+    {
+        await using var api = new ApiFactory(await pg.CreateDatabaseAsync());
+        var client = await api.SignedInClientAsync("asha");
+        api.Payments.Fails = true;
+        Assert.Equal(HttpStatusCode.BadGateway, (await client.PostAsJsonAsync("/api/billing/subscribe", new { plan = "pro" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_webhook_with_a_wrong_or_missing_signature_changes_nothing()
+    {
+        await using var api = new ApiFactory(await pg.CreateDatabaseAsync());
+        var id = await SignInAsync(api, "asha");
+        var body = Event("subscription.charged", "sub_1", id.ToString());
+
+        var wrong = await PostWebhookAsync(api.CreateClient(), body, "evt_1", "another-secret");
+        var missing = await api.CreateClient().PostAsync("/api/billing/razorpay/webhook", new StringContent(body, Encoding.UTF8, "application/json"));
+
+        Assert.Equal(HttpStatusCode.BadRequest, wrong.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
+        await using var db = api.NewContext();
+        Assert.Equal(Free, await db.Users.Select(u => u.PlanId).SingleAsync());
+        Assert.Empty(db.Payments);
+    }
+
+    [Fact]
+    public async Task A_payment_gives_the_plan_once_and_a_repeat_changes_nothing()
+    {
+        await using var api = new ApiFactory(await pg.CreateDatabaseAsync());
+        var id = await SignInAsync(api, "asha");
+        await using (var db = api.NewContext()) // a Pro plan allows three alert times; the user had picked all of them
+        {
+            db.NotificationSchedules.AddRange(
+                new NotificationSchedule { UserId = id, SlotType = "morning", LocalTime = new TimeOnly(7, 30) });
+            await db.SaveChangesAsync();
+        }
+        var body = Event("subscription.charged", "sub_1", id.ToString());
+
+        Assert.Equal(HttpStatusCode.OK, (await PostWebhookAsync(api.CreateClient(), body, "evt_1")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await PostWebhookAsync(api.CreateClient(), body, "evt_1")).StatusCode);   // same event
+        Assert.Equal(HttpStatusCode.OK, (await PostWebhookAsync(api.CreateClient(), body, "evt_2")).StatusCode);   // same payment, new event id
+
+        await using var check = api.NewContext();
+        Assert.Equal(Pro, await check.Users.Select(u => u.PlanId).SingleAsync());
+        var subscription = await check.Subscriptions.SingleAsync();
+        Assert.Equal(("sub_1", "active", Pro), (subscription.ProviderSubscriptionId, subscription.Status, subscription.PlanId));
+        Assert.True(subscription.CurrentPeriodEnd > DateTimeOffset.UtcNow.AddDays(29));
+        var payment = await check.Payments.SingleAsync();
+        Assert.Equal((20000, "captured", id), (payment.AmountPaise, payment.Status, payment.UserId));
+        Assert.Contains(await check.AuditLogs.Select(a => a.Action).ToListAsync(), a => a == "billing.activate");
+
+        var dashboard = await Json(await (await api.SignedInClientAsync("asha")).GetAsync("/api/dashboard"));
+        Assert.Equal("pro", dashboard.GetProperty("user").GetProperty("plan").GetString());
+        Assert.Equal("active", dashboard.GetProperty("billing").GetProperty("subscription").GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task A_payment_without_a_user_in_the_notes_is_matched_by_the_email()
+    {
+        await using var api = new ApiFactory(await pg.CreateDatabaseAsync());
+        await SignInAsync(api, "asha");
+
+        await PostWebhookAsync(api.CreateClient(), Event("subscription.charged", "sub_1", null, email: "Asha@Example.com"), "evt_1");
+
+        await using var db = api.NewContext();
+        Assert.Equal(Pro, await db.Users.Select(u => u.PlanId).SingleAsync());
+    }
+
+    [Fact]
+    public async Task A_payment_nobody_can_be_matched_to_is_kept_for_an_admin_and_gives_no_plan()
+    {
+        await using var api = new ApiFactory(await pg.CreateDatabaseAsync());
+        await SignInAsync(api, "asha");
+
+        await PostWebhookAsync(api.CreateClient(), Event("subscription.charged", "sub_1", null, email: "stranger@example.com"), "evt_1");
+
+        await using var db = api.NewContext();
+        Assert.Equal(Free, await db.Users.Select(u => u.PlanId).SingleAsync());
+        var payment = await db.Payments.SingleAsync();
+        Assert.Equal(("review", null), (payment.Status, payment.UserId));
+        Assert.Empty(db.Subscriptions);
+
+        var admin = await api.SignedInClientAsync("owner");
+        var health = await Json(await admin.GetAsync("/api/admin/health"));
+        Assert.Contains(health.GetProperty("attention").EnumerateArray(), a => a.GetProperty("kind").GetString() == "payment-unmatched");
+    }
+
+    [Fact]
+    public async Task A_payment_of_the_wrong_amount_gives_no_plan()
+    {
+        await using var api = new ApiFactory(await pg.CreateDatabaseAsync());
+        var id = await SignInAsync(api, "asha");
+
+        await PostWebhookAsync(api.CreateClient(), Event("subscription.charged", "sub_1", id.ToString(), amount: 100), "evt_1");
+
+        await using var db = api.NewContext();
+        Assert.Equal(Free, await db.Users.Select(u => u.PlanId).SingleAsync());
+        Assert.Equal("review", (await db.Payments.SingleAsync()).Status);
+    }
+
+    [Fact]
+    public async Task Premium_is_given_by_its_own_razorpay_plan()
+    {
+        await using var api = new ApiFactory(await pg.CreateDatabaseAsync());
+        var id = await SignInAsync(api, "asha");
+
+        await PostWebhookAsync(api.CreateClient(),
+            Event("subscription.charged", "sub_1", id.ToString(), planId: "plan_premium_test", amount: 100000), "evt_1");
+
+        await using var db = api.NewContext();
+        Assert.Equal(Premium, await db.Users.Select(u => u.PlanId).SingleAsync());
+    }
+
+    [Fact]
+    public async Task Cancelling_keeps_the_plan_until_the_end_of_the_period()
+    {
+        await using var api = new ApiFactory(await pg.CreateDatabaseAsync());
+        var id = await SignInAsync(api, "asha");
+        var client = await api.SignedInClientAsync("asha");
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync("/api/billing/cancel", null)).StatusCode);
+        await PostWebhookAsync(api.CreateClient(), Event("subscription.charged", "sub_1", id.ToString()), "evt_1");
+
+        var response = await client.PostAsync("/api/billing/cancel", null);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(["sub_1"], api.Payments.Cancelled);
+        var subscription = (await Json(response)).GetProperty("billing").GetProperty("subscription");
+        Assert.True(subscription.GetProperty("cancelAtPeriodEnd").GetBoolean());
+        Assert.Equal("pro", (await Json(response)).GetProperty("user").GetProperty("plan").GetString());
+        // Buying again while the paid period runs is refused.
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync("/api/billing/subscribe", new { plan = "pro" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_failed_renewal_is_marked_and_the_plan_ends_after_the_grace_period()
+    {
+        await using var api = new ApiFactory(await pg.CreateDatabaseAsync());
+        var id = await SignInAsync(api, "asha");
+        await PostWebhookAsync(api.CreateClient(), Event("subscription.charged", "sub_1", id.ToString()), "evt_1");
+
+        await PostWebhookAsync(api.CreateClient(), Event("subscription.halted", "sub_1", id.ToString(), paymentId: null, status: "halted"), "evt_2");
+        await using (var db = api.NewContext())
+        {
+            Assert.Equal("past_due", (await db.Subscriptions.SingleAsync()).Status);
+            Assert.Equal(Pro, await db.Users.Select(u => u.PlanId).SingleAsync()); // still paid for
+            await db.Subscriptions.ExecuteUpdateAsync(s => s.SetProperty(x => x.CurrentPeriodEnd, DateTimeOffset.UtcNow.AddDays(-3)));
+        }
+
+        await using var scope = api.Services.CreateAsyncScope();
+        Assert.Equal(1, await scope.ServiceProvider.GetRequiredService<SubscriptionExpiry>().RunAsync(CancellationToken.None));
+
+        await using var check = api.NewContext();
+        Assert.Equal(Free, await check.Users.Select(u => u.PlanId).SingleAsync());
+        Assert.Equal("expired", (await check.Subscriptions.SingleAsync()).Status);
+    }
+
+    [Fact]
+    public async Task A_cancelled_plan_ends_when_its_paid_period_does_and_not_before()
+    {
+        await using var api = new ApiFactory(await pg.CreateDatabaseAsync());
+        var id = await SignInAsync(api, "asha");
+        await PostWebhookAsync(api.CreateClient(), Event("subscription.charged", "sub_1", id.ToString()), "evt_1");
+        await PostWebhookAsync(api.CreateClient(), Event("subscription.cancelled", "sub_1", id.ToString(), paymentId: null, status: "cancelled"), "evt_2");
+
+        await using var scope = api.Services.CreateAsyncScope();
+        var expiry = scope.ServiceProvider.GetRequiredService<SubscriptionExpiry>();
+        Assert.Equal(0, await expiry.RunAsync(CancellationToken.None)); // paid until the end of the month
+        await using (var db = api.NewContext())
+        {
+            Assert.Equal("cancelled", (await db.Subscriptions.SingleAsync()).Status);
+            await db.Subscriptions.ExecuteUpdateAsync(s => s.SetProperty(x => x.CurrentPeriodEnd, DateTimeOffset.UtcNow.AddMinutes(-1)));
+        }
+        Assert.Equal(1, await expiry.RunAsync(CancellationToken.None));
+        await using var check = api.NewContext();
+        Assert.Equal(Free, await check.Users.Select(u => u.PlanId).SingleAsync());
+    }
+
+    [Fact]
+    public async Task An_admin_changing_the_plan_still_switches_off_the_extra_alert_times()
+    {
+        await using var api = new ApiFactory(await pg.CreateDatabaseAsync());
+        var userId = await SignInAsync(api, "asha");
+        await using (var db = api.NewContext())
+        {
+            await db.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.PlanId, Pro));
+            db.NotificationSchedules.AddRange(
+                new NotificationSchedule { UserId = userId, SlotType = "morning", LocalTime = new TimeOnly(7, 30) },
+                new NotificationSchedule { UserId = userId, SlotType = "evening", LocalTime = new TimeOnly(18, 30) });
+            await db.SaveChangesAsync();
+        }
+        var admin = await api.SignedInClientAsync("owner");
+
+        var response = await admin.PutAsJsonAsync($"/api/admin/users/{userId}", new { plan = "free" });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        await using var check = api.NewContext();
+        Assert.Equal(["morning"], await check.NotificationSchedules.Where(s => s.IsEnabled).Select(s => s.SlotType).ToListAsync());
+    }
+}

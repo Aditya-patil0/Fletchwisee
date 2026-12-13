@@ -1,7 +1,9 @@
 using JobAlert.Api.Controllers;
 using JobAlert.Core.Entities;
 using JobAlert.Infrastructure.Persistence;
+using JobAlert.Infrastructure.Billing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace JobAlert.Api.Profile;
 
@@ -9,7 +11,7 @@ namespace JobAlert.Api.Profile;
 /// Loads the whole dashboard with at most five queries, however much data the user has. All of them use an
 /// index and read only the columns that are shown.
 /// </summary>
-public class DashboardReader(AppDbContext db, PhoneProtector phones)
+public class DashboardReader(AppDbContext db, PhoneProtector phones, IOptions<RazorpayOptions> razorpay)
 {
     private const int MaxJobs = 100;
     private const int MaxMarkedJobs = 200;
@@ -21,6 +23,7 @@ public class DashboardReader(AppDbContext db, PhoneProtector phones)
 
     public async Task<Dashboard> GetAsync(Guid userId, CancellationToken ct)
     {
+        var now = DateTimeOffset.UtcNow;
         // The collections are tiny (2 roles, 4 company types), so one joined query beats three separate ones.
         var row = await (
             from u in db.Users.AsNoTracking()
@@ -40,6 +43,12 @@ public class DashboardReader(AppDbContext db, PhoneProtector phones)
                          where ur.UserId == u.Id
                          orderby ur.IsPrimary descending
                          select new { r.Id, r.Name }).ToList(),
+                // The paid plan that is running, in the same statement.
+                Subscription = (from s in db.Subscriptions
+                                join sp in db.Plans on s.PlanId equals sp.Id
+                                where s.UserId == u.Id && s.Status != "expired" && s.CurrentPeriodEnd > now
+                                orderby s.CurrentPeriodEnd descending
+                                select new { sp.Code, s.Status, s.CurrentPeriodEnd, s.CancelAtPeriodEnd }).FirstOrDefault(),
                 CompanyTypes = (from ut in db.UserCompanyTypes
                                 join t in db.CompanyTypes on ut.CompanyTypeId equals t.Id
                                 where ut.UserId == u.Id
@@ -60,7 +69,11 @@ public class DashboardReader(AppDbContext db, PhoneProtector phones)
                 row.Roles[0].Name, row.Roles.ElementAtOrDefault(1)?.Name, preferences.WorkModes, preferences.PreferredLocations),
             preferences?.Experience is null ? null : new SkillDetails(
                 preferences.Skills, preferences.Experience, row.CompanyTypes.Select(t => t.Code).ToArray(), preferences.DreamCompanies, preferences.Qualification ?? ""),
-            row.AlertsEnabled, roleNames, [], false, []);
+            row.AlertsEnabled, roleNames, [], false, [],
+            new BillingDetails(
+                razorpay.Value.AvailablePlans,
+                row.Subscription is null ? null : new SubscriptionDetails(
+                    row.Subscription.Code, row.Subscription.Status, row.Subscription.CurrentPeriodEnd, row.Subscription.CancelAtPeriodEnd)));
         if (!row.User.OnboardingCompleted || preferences is null) return dashboard;
 
         // One more than is shown, to know whether there are more without counting them all.

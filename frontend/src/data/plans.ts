@@ -47,7 +47,7 @@ export const PLANS: Record<PlanId, Plan> = {
     features: [
       { label: '3 alerts / day' },
       { label: 'All matching jobs' },
-      { label: 'Email + WhatsApp + SMS' },
+      { label: 'Email alerts' },
     ],
     limits: { priceInr: 200, alertsPerDay: 3, jobsPerEmail: null, onDemand: false },
   },

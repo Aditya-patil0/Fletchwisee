@@ -1,0 +1,272 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using JobAlert.Api.Admin;
+using JobAlert.Core.Billing;
+using JobAlert.Core.Entities;
+using JobAlert.Infrastructure.Billing;
+using JobAlert.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using Npgsql;
+
+namespace JobAlert.Api.Billing;
+
+/// <summary>What the browser needs to open Razorpay's checkout.</summary>
+public record SubscribeResult(string KeyId, string SubscriptionId);
+
+public enum WebhookOutcome { Done, BadSignature, NotConfigured }
+
+/// <summary>
+/// Paid plans through Razorpay subscriptions. Starting a payment and cancelling are user actions. A plan changes only
+/// when Razorpay's webhook says a payment happened: the browser's "paid" message is never trusted.
+/// </summary>
+public sealed class BillingService(
+    AppDbContext db,
+    IPaymentProvider provider,
+    IOptions<RazorpayOptions> options,
+    PlanChanger planChanger,
+    ILogger<BillingService> logger)
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private static readonly string[] LiveStatuses = ["active", "past_due"];
+
+    private RazorpayOptions Settings => options.Value;
+
+    public async Task<Outcome<SubscribeResult>> SubscribeAsync(Guid userId, string? planCode, CancellationToken ct)
+    {
+        if (!Settings.IsConfigured)
+            return Outcome<SubscribeResult>.Fail(StatusCodes.Status503ServiceUnavailable, "Payments are not set up yet.");
+        var code = planCode?.Trim().ToLowerInvariant();
+        if (code is null || !Settings.AvailablePlans.Contains(code))
+            return Outcome<SubscribeResult>.Fail(StatusCodes.Status400BadRequest, "That plan cannot be bought yet.");
+
+        var now = DateTimeOffset.UtcNow;
+        var running = await db.Subscriptions.AsNoTracking()
+            .Where(s => s.UserId == userId && (LiveStatuses.Contains(s.Status) || s.Status == "cancelled") && s.CurrentPeriodEnd > now)
+            .OrderByDescending(s => s.CurrentPeriodEnd).FirstOrDefaultAsync(ct);
+        if (running is not null)
+            return Outcome<SubscribeResult>.Fail(StatusCodes.Status409Conflict,
+                $"You already have a paid plan, which runs until {running.CurrentPeriodEnd:d MMM yyyy}. You can choose another one after that.");
+
+        try
+        {
+            var id = await provider.CreateSubscriptionAsync(Settings.Plans[code], userId, code, ct);
+            return Outcome<SubscribeResult>.Ok(new SubscribeResult(Settings.KeyId, id));
+        }
+        catch (PaymentProviderException ex)
+        {
+            logger.LogError(ex, "Could not create a subscription for user {UserId}", userId);
+            return Outcome<SubscribeResult>.Fail(StatusCodes.Status502BadGateway, "Could not start the payment. Please try again.");
+        }
+    }
+
+    /// <summary>Stops renewal. The plan stays until the end of the period that was paid for.</summary>
+    public async Task<Outcome<bool>> CancelAsync(Guid userId, CancellationToken ct)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var subscription = await db.Subscriptions
+            .Where(s => s.UserId == userId && LiveStatuses.Contains(s.Status) && !s.CancelAtPeriodEnd && s.CurrentPeriodEnd > now)
+            .OrderByDescending(s => s.CurrentPeriodEnd).FirstOrDefaultAsync(ct);
+        if (subscription is null)
+            return Outcome<bool>.Fail(StatusCodes.Status404NotFound, "You have no paid plan to cancel.");
+
+        try
+        {
+            await provider.CancelAtPeriodEndAsync(subscription.ProviderSubscriptionId, ct);
+        }
+        catch (PaymentProviderException ex)
+        {
+            logger.LogError(ex, "Could not cancel subscription {SubscriptionId}", subscription.ProviderSubscriptionId);
+            return Outcome<bool>.Fail(StatusCodes.Status502BadGateway, "Could not cancel just now. Please try again.");
+        }
+
+        subscription.CancelAtPeriodEnd = true;
+        subscription.UpdatedAt = now;
+        db.AuditLogs.Add(new AuditLog
+        {
+            ActorUserId = userId, Action = "billing.cancel", EntityType = "user", EntityId = userId.ToString(),
+            AfterJson = JsonSerializer.Serialize(new { cancelAtPeriodEnd = true, subscription.CurrentPeriodEnd }, Json),
+        });
+        await db.SaveChangesAsync(ct);
+        return Outcome<bool>.Ok(true);
+    }
+
+    /// <summary>The signature Razorpay puts in X-Razorpay-Signature: HMAC SHA256 of the body, in hex.</summary>
+    public static string Sign(string body, string secret) =>
+        Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), Encoding.UTF8.GetBytes(body))).ToLowerInvariant();
+
+    public async Task<WebhookOutcome> HandleWebhookAsync(string body, string? signature, string? eventId, CancellationToken ct)
+    {
+        if (!Settings.IsConfigured) return WebhookOutcome.NotConfigured;
+        var expected = Encoding.ASCII.GetBytes(Sign(body, Settings.WebhookSecret));
+        var given = Encoding.ASCII.GetBytes((signature ?? "").Trim().ToLowerInvariant());
+        if (!CryptographicOperations.FixedTimeEquals(expected, given)) return WebhookOutcome.BadSignature;
+
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(body);
+        }
+        catch (JsonException)
+        {
+            return WebhookOutcome.Done; // signed but not something we know
+        }
+
+        using (document)
+        {
+            try
+            {
+                // The event id is remembered only when the event changed something. One that was ignored, for example
+                // for a plan that is not set up yet, can then be delivered again and handled once that is fixed.
+                var changed = await ApplyEventAsync(document.RootElement, body, ct);
+                if (changed)
+                {
+                    if (!string.IsNullOrWhiteSpace(eventId))
+                        db.WebhookEvents.Add(new WebhookEvent { Id = eventId.Trim(), ReceivedAt = DateTimeOffset.UtcNow });
+                    await db.SaveChangesAsync(ct);
+                }
+            }
+            catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+            {
+                // The same event, or the same payment, came twice at once. The first one did the work.
+                db.ChangeTracker.Clear();
+                logger.LogInformation("Razorpay event {EventId} was already handled", eventId);
+            }
+        }
+        return WebhookOutcome.Done;
+    }
+
+    private async Task<bool> ApplyEventAsync(JsonElement root, string body, CancellationToken ct)
+    {
+        var name = Text(root, "event");
+        var subscription = Find(root, "payload", "subscription", "entity");
+        var payment = Find(root, "payload", "payment", "entity");
+        if (subscription is null) return false;
+        var subscriptionId = Text(subscription.Value, "id");
+        if (subscriptionId is null) return false;
+
+        switch (name)
+        {
+            case "subscription.activated" or "subscription.charged":
+                return await PaidAsync(subscription.Value, subscriptionId, payment, body, ct);
+            case "subscription.halted" or "subscription.pending":
+                return await SetStatusAsync(subscriptionId, "past_due", subscription.Value, ct);
+            case "subscription.cancelled" or "subscription.completed":
+                return await SetStatusAsync(subscriptionId, "cancelled", subscription.Value, ct);
+            default:
+                return false;
+        }
+    }
+
+    private async Task<bool> PaidAsync(JsonElement subscription, string subscriptionId, JsonElement? payment, string body, CancellationToken ct)
+    {
+        var notes = Find(subscription, "notes");
+        var planCode = Settings.CodeOf(Text(subscription, "plan_id")) ?? (notes is { } n ? Text(n, "plan_code") : null);
+        var plan = planCode is null ? null : await db.Plans.AsNoTracking().SingleOrDefaultAsync(p => p.Code == planCode && p.IsActive, ct);
+        if (plan is null)
+        {
+            logger.LogWarning("Razorpay subscription {SubscriptionId} is for a plan we do not know", subscriptionId);
+            return false;
+        }
+
+        var email = payment is { } p0 ? Text(p0, "email")?.Trim().ToLowerInvariant() : null;
+        var user = await FindUserAsync(notes, email, ct);
+        var amount = payment is { } p1 ? Number(p1, "amount") : null;
+        // The amount must be the plan's price, or the payment is left for an admin to look at.
+        var mismatch = amount is not null && amount != plan.PriceInr * 100L;
+        if (mismatch) logger.LogWarning("Payment for subscription {SubscriptionId} is {Amount} paise, not the plan's price", subscriptionId, amount);
+        var apply = user is not null && !mismatch;
+
+        var now = DateTimeOffset.UtcNow;
+        Subscription? record = null;
+        if (apply)
+        {
+            record = await db.Subscriptions.SingleOrDefaultAsync(s => s.ProviderSubscriptionId == subscriptionId, ct);
+            var start = Unix(subscription, "current_start") ?? now;
+            var end = Unix(subscription, "current_end") ?? start.AddDays(31);
+            if (record is null)
+            {
+                record = new Subscription
+                {
+                    Id = Guid.NewGuid(), UserId = user!.Id, PlanId = plan.Id, ProviderSubscriptionId = subscriptionId,
+                    Status = "active", CurrentPeriodStart = start, CurrentPeriodEnd = end, CreatedAt = now, UpdatedAt = now,
+                };
+                db.Subscriptions.Add(record);
+            }
+            else
+            {
+                record.Status = "active";
+                record.PlanId = plan.Id;
+                if (end > record.CurrentPeriodEnd) record.CurrentPeriodEnd = end;
+                if (start > record.CurrentPeriodStart) record.CurrentPeriodStart = start;
+                record.UpdatedAt = now;
+            }
+        }
+
+        if (payment is { } pay && Text(pay, "id") is { } paymentId
+            && !await db.Payments.AnyAsync(x => x.ProviderPaymentId == paymentId, ct))
+        {
+            db.Payments.Add(new Payment
+            {
+                Id = Guid.NewGuid(), SubscriptionId = record?.Id, UserId = user?.Id, ProviderPaymentId = paymentId,
+                ProviderSubscriptionId = subscriptionId, Email = email, AmountPaise = (int)(amount ?? 0),
+                Currency = Text(pay, "currency") ?? "INR", Status = apply ? "captured" : "review",
+                PaidAt = Unix(pay, "created_at") ?? now, RawPayload = body, CreatedAt = now,
+            });
+        }
+
+        if (apply && user!.PlanId != plan.Id)
+        {
+            var plans = await db.Plans.AsNoTracking().ToDictionaryAsync(x => x.Id, x => x.Code, ct);
+            var before = JsonSerializer.Serialize(new { user.Email, user.FullName, Plan = plans[user.PlanId], user.Role, user.IsActive }, Json);
+            await planChanger.ApplyAsync(user, plan, ct);
+            db.AuditLogs.Add(new AuditLog
+            {
+                Action = "billing.activate", EntityType = "user", EntityId = user.Id.ToString(), BeforeJson = before,
+                AfterJson = JsonSerializer.Serialize(new { user.Email, user.FullName, Plan = plan.Code, user.Role, user.IsActive }, Json),
+            });
+        }
+        return true;
+    }
+
+    private async Task<bool> SetStatusAsync(string subscriptionId, string status, JsonElement fromProvider, CancellationToken ct)
+    {
+        var record = await db.Subscriptions.SingleOrDefaultAsync(s => s.ProviderSubscriptionId == subscriptionId, ct);
+        if (record is null || record.Status == "expired") return false;
+        record.Status = status;
+        if (status == "cancelled") record.CancelAtPeriodEnd = true;
+        if (Unix(fromProvider, "current_end") is { } end && end > record.CurrentPeriodEnd) record.CurrentPeriodEnd = end;
+        record.UpdatedAt = DateTimeOffset.UtcNow;
+        return true;
+    }
+
+    /// <summary>The user named in the subscription's notes. Without one (a link made in the Razorpay dashboard), the payer's email.</summary>
+    private async Task<User?> FindUserAsync(JsonElement? notes, string? email, CancellationToken ct)
+    {
+        if (notes is { } n && Text(n, "user_id") is { } text && Guid.TryParse(text, out var id))
+            return await db.Users.SingleOrDefaultAsync(u => u.Id == id && u.IsActive, ct);
+        return email is null ? null : await db.Users.SingleOrDefaultAsync(u => u.Email == email && u.IsActive, ct);
+    }
+
+    private static JsonElement? Find(JsonElement element, params string[] path)
+    {
+        foreach (var name in path)
+        {
+            if (element.ValueKind != JsonValueKind.Object || !element.TryGetProperty(name, out element)) return null;
+        }
+        return element.ValueKind == JsonValueKind.Object ? element : null;
+    }
+
+    private static string? Text(JsonElement element, string name) =>
+        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString() : null;
+
+    private static long? Number(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var number)
+            ? number : null;
+
+    private static DateTimeOffset? Unix(JsonElement element, string name) =>
+        Number(element, name) is { } seconds and > 0 ? DateTimeOffset.FromUnixTimeSeconds(seconds) : null;
+}

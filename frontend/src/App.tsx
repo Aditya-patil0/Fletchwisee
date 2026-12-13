@@ -15,6 +15,7 @@ import {
   deleteAccount,
   getDashboard,
   markJob,
+  NO_BILLING,
   saveDetails,
   setAlertsEnabled as saveAlertsEnabled,
   type Dashboard,
@@ -127,14 +128,29 @@ const DEFAULT_SKILLS_COMPANIES: SkillsCompaniesData = {
 };
 
 /** The parts of the dashboard that are not answers of the user. */
-type DashboardLists = Pick<Dashboard, 'roles' | 'jobs' | 'hasMoreJobs' | 'recentAlerts'>;
+type DashboardLists = Pick<
+  Dashboard,
+  'roles' | 'jobs' | 'hasMoreJobs' | 'recentAlerts' | 'billing'
+>;
 
-const NO_LISTS: DashboardLists = { roles: [], jobs: [], hasMoreJobs: false, recentAlerts: [] };
+const NO_LISTS: DashboardLists = {
+  roles: [],
+  jobs: [],
+  hasMoreJobs: false,
+  recentAlerts: [],
+  billing: NO_BILLING,
+};
 
 // Used by the development-only button on the sign-in screen. Has no session in the API.
 const SAMPLE_USER = { email: 'sample@example.com', fullName: 'Sample User' };
 const SAMPLE_LISTS: DashboardLists = import.meta.env.DEV
-  ? { ...NO_LISTS, roles: SAMPLE_ROLES, jobs: SAMPLE_JOBS }
+  ? {
+      ...NO_LISTS,
+      roles: SAMPLE_ROLES,
+      jobs: SAMPLE_JOBS,
+      // Lets the sample user open the payment page. Paying needs the API, so it fails here.
+      billing: { availablePlans: ['pro'], subscription: null },
+    }
   : NO_LISTS; // leaves the sample jobs out of a production build
 
 /** The starting answers of step 2, without roles that an admin removed. */
@@ -276,6 +292,13 @@ export default function App() {
     const { user } = dashboard;
     if (!user.hasPassword && !hasSkippedPassword(user.id)) setPasswordOffer(dashboard);
     else openAccount(dashboard);
+  };
+
+  /** A plan was bought or cancelled: the new dashboard replaces the old one, without resetting the page. */
+  const handleBillingChange = ({ user, saved, ...newLists }: Dashboard) => {
+    setAccount(user);
+    setLists(newLists);
+    setSelectedPlan(saved.selectedPlan ?? null);
   };
 
   const finishSessionCheck = useEffectEvent((dashboard: Dashboard | null) => {
@@ -494,6 +517,8 @@ export default function App() {
           jobs={lists.jobs}
           hasMoreJobs={lists.hasMoreJobs}
           recentAlerts={lists.recentAlerts}
+          billing={lists.billing}
+          onBillingChange={handleBillingChange}
           profile={profile}
           jobPreferences={jobPreferences}
           skillsCompanies={skillsCompanies}

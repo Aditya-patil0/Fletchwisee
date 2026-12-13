@@ -3,6 +3,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import type { CurrentUser } from '../api/auth';
+import { NO_BILLING } from '../api/dashboard';
 import { SAMPLE_JOBS, type DashboardJob } from '../data/dashboardJobs';
 import { DashboardView } from './DashboardView';
 
@@ -63,6 +64,8 @@ function renderDashboard(changes: Partial<Props> = {}) {
       jobs={SAMPLE_JOBS}
       hasMoreJobs={false}
       recentAlerts={[]}
+      billing={NO_BILLING}
+      onBillingChange={vi.fn()}
       profile={{
         fullName: 'Asha Rao',
         email: 'asha@example.com',

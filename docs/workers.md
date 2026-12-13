@@ -24,7 +24,7 @@ Greenhouse --> [W1 FETCH] --> jobs, job_roles, fetch_runs, companies
 | W1 | Fetch | `Fetch/FetchWorker` | `BackgroundService` | Checks every minute, fetches at 3 slot times | Jobs in, role matches stored, slots planned |
 | W2 | Prepare | `Prepare/PrepareWorker` | `BackgroundService` | Every 1 minute | Match jobs to each due user, create the email record |
 | W3 | Send | `Send/SendWorker` | `BackgroundService` | Every 150 seconds (2.5 min), one batch per run | Send via Brevo SMTP, retry, record the result |
-| W4 | Housekeeping | not created | `BackgroundService` | Daily, later, not v1 | Expire subscriptions, trim logs |
+| W4 | Billing expiry | `Billing/BillingExpiryWorker` | `BackgroundService` | Every hour | Ends paid plans whose period is over (see below). Trimming logs is not built |
 
 Workers never call each other. They only read and write tables.
 
@@ -232,6 +232,10 @@ The bounce and complaint webhook is an API endpoint, not a worker. It sets `emai
 **Brevo notes.** SMTP login is the account email or an `ID@smtp-brevo.com` address, never the relay host name. The sending domain must be authenticated (SPF, DKIM, DMARC). It is not confirmed that the relay keeps our Message-ID; check this before building the bounce webhook, which looks deliveries up by it.
 
 **Code.** `Send/SendWorker` (timer only), `Send/SendProcessor` (one run, testable), `Send/MessageIdFactory`, `JobAlert.Infrastructure/Email/SmtpEmailSender` and `SmtpErrorMapper`, `JobAlert.Core/Email/IEmailSender`.
+
+## W4: Billing expiry
+
+Every hour `BillingExpiryWorker` runs `SubscriptionExpiry` (Infrastructure/Billing), in its own scope, catching all exceptions. It sets a subscription to `expired` and the user back to Free (`PlanChanger`, which also switches off alert times the Free plan does not allow) when a cancelled subscription's paid period has ended, or an active or past-due one is 2 days past its end without a renewal. A webhook normally does this first; the worker catches a lost one. It reads and writes tables only, like the other workers.
 
 ## Email templates (W3 step 3)
 

@@ -1,5 +1,6 @@
 using JobAlert.Api.Admin;
 using JobAlert.Api.Auth;
+using JobAlert.Api.Billing;
 using JobAlert.Api.Profile;
 using JobAlert.Infrastructure;
 using JobAlert.Workers;
@@ -11,6 +12,7 @@ builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddSignIn(builder.Configuration);
 builder.Services.AddProfile(builder.Configuration);
 builder.Services.AddAdmin();
+builder.Services.AddBilling();
 
 if (builder.Configuration.GetValue<bool>("Workers:Enabled"))
 {

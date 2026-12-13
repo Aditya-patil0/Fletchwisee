@@ -16,7 +16,16 @@ public record Dashboard(
     IReadOnlyList<string> Roles,
     IReadOnlyList<DashboardJob> Jobs,
     bool HasMoreJobs,
-    IReadOnlyList<RecentAlert> RecentAlerts);
+    IReadOnlyList<RecentAlert> RecentAlerts,
+    BillingDetails Billing);
+
+/// <param name="AvailablePlans">Plan codes that can be bought now. Empty while payments are not set up.</param>
+/// <param name="Subscription">The paid plan that is running, or null.</param>
+public record BillingDetails(IReadOnlyList<string> AvailablePlans, SubscriptionDetails? Subscription);
+
+/// <param name="Plan">Plan code: pro or premium.</param>
+/// <param name="Status">active, past_due or cancelled. A cancelled plan runs to the end of the paid period.</param>
+public record SubscriptionDetails(string Plan, string Status, DateTimeOffset PeriodEnd, bool CancelAtPeriodEnd);
 
 /// <param name="Phone">With country code, for example +919000000000. Null if it cannot be read any more.</param>
 /// <param name="PhoneCountry">Two letters. Needed because some countries share a code.</param>
