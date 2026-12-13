@@ -233,7 +233,7 @@ A new user starts with sample answers from the design already filled in for ever
 
 Prices, limits and features are in `data/plans.ts`, which this step and the dashboard's plan tab both use. They match the `plans` table today (see [schema.md](schema.md#1-plans)); change both together, or load them from the API. A feature with `needsResume` shows only while resumes are switched on.
 
-**WhatsApp and SMS.** The Pro card lists them, but the backend sends email only. Build them, or change the text, before selling Pro.
+**WhatsApp and SMS.** The backend sends email only. The plan cards say "Email alerts", and the alerts step shows WhatsApp and SMS as "Coming soon".
 
 ## Alerts step
 
