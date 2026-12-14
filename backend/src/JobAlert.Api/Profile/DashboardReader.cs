@@ -50,6 +50,10 @@ public class DashboardReader(AppDbContext db, PhoneProtector phones, IOptions<Ra
                                 where s.UserId == u.Id && s.Status != "expired" && s.CurrentPeriodEnd > now
                                 orderby s.CurrentPeriodEnd descending
                                 select new { sp.Code, s.Status, s.CurrentPeriodEnd, s.CancelAtPeriodEnd }).FirstOrDefault(),
+                // The plans, in the same statement: three small rows.
+                Plans = db.Plans.Where(p => p.IsActive).OrderBy(p => p.PriceInr).ThenBy(p => p.Id)
+                    .Select(p => new PlanDetails(p.Code, p.Name, p.PriceInr, p.MaxSlotsPerDay, p.MaxJobsPerEmail, p.AllowsOnDemand))
+                    .ToList(),
                 CompanyTypes = (from ut in db.UserCompanyTypes
                                 join t in db.CompanyTypes on ut.CompanyTypeId equals t.Id
                                 where ut.UserId == u.Id
@@ -74,7 +78,8 @@ public class DashboardReader(AppDbContext db, PhoneProtector phones, IOptions<Ra
             new BillingDetails(
                 razorpay.Value.AvailablePlans,
                 row.Subscription is null ? null : new SubscriptionDetails(
-                    row.Subscription.Code, row.Subscription.Status, row.Subscription.CurrentPeriodEnd, row.Subscription.CancelAtPeriodEnd)));
+                    row.Subscription.Code, row.Subscription.Status, row.Subscription.CurrentPeriodEnd, row.Subscription.CancelAtPeriodEnd),
+                row.Plans));
         if (!row.User.OnboardingCompleted || preferences is null) return dashboard;
 
         // One more than is shown, to know whether there are more without counting them all.

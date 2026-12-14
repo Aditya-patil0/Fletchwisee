@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { getHealth, getPayments, type Page, type Payment } from '../api/admin';
 import { errorMessage } from '../api/client';
-import { PLANS } from '../data/plans';
+import { usePlans } from '../data/plans';
 import { formatInr } from '../lib/chart';
 import { getAdminStyles, type Theme } from '../lib/theme';
 import { FilterChips, Pagination } from './AdminControls';
@@ -24,6 +24,7 @@ function formatPaise(paise: number): string {
 
 /** The plans with their limits and users, and every payment Razorpay reported. Read-only. */
 export function AdminBillingTab({ theme }: AdminBillingTabProps) {
+  const plans = usePlans();
   const { panel, mutedText, divide } = getAdminStyles(theme);
   // The number of users on each plan comes with the health report.
   const [usersByPlan, setUsersByPlan] = useState<Record<string, number> | null>(null);
@@ -57,7 +58,7 @@ export function AdminBillingTab({ theme }: AdminBillingTabProps) {
         </p>
       )}
       <div className="grid grid-cols-1 gap-3.5 md:grid-cols-3">
-        {Object.values(PLANS).map(({ id, name, limits }) => {
+        {Object.values(plans).map(({ id, name, limits }) => {
           const rows = [
             ['Alerts a day', String(limits.alertsPerDay)],
             ['Jobs per email', limits.jobsPerEmail === null ? 'All' : String(limits.jobsPerEmail)],

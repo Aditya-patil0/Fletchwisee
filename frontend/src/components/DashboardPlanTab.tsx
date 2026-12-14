@@ -3,7 +3,7 @@ import { Check } from 'lucide-react';
 import { cancelSubscription } from '../api/billing';
 import { errorMessage } from '../api/client';
 import type { Billing, Dashboard } from '../api/dashboard';
-import { getPlanFeatures, PLANS } from '../data/plans';
+import { getPlanFeatures, usePlans } from '../data/plans';
 import { getDashboardStyles, type Theme } from '../lib/theme';
 import { CheckoutPage } from './CheckoutPage';
 import type { PlanId } from './ChoosePlanStep';
@@ -30,6 +30,7 @@ export function DashboardPlanTab({
   billing,
   onBillingChange,
 }: DashboardPlanTabProps) {
+  const plans = usePlans();
   const isLight = theme === 'light';
   const { panel, mutedText } = getDashboardStyles(theme);
   const [checkoutPlan, setCheckoutPlan] = useState<PlanId | null>(null);
@@ -47,7 +48,7 @@ export function DashboardPlanTab({
     return (
       <CheckoutPage
         theme={theme}
-        plan={PLANS[checkoutPlan]}
+        plan={plans[checkoutPlan]}
         email={email}
         fullName={fullName}
         onActivated={onBillingChange}
@@ -79,15 +80,12 @@ export function DashboardPlanTab({
       </div>
 
       {subscription && (
-        <p
-          role="status"
-          className={`rounded-[12px] border px-4 py-3 text-[13px] ${panel}`}
-        >
+        <p role="status" className={`rounded-[12px] border px-4 py-3 text-[13px] ${panel}`}>
           {subscription.status === 'past_due'
-            ? `Your last payment did not go through. Your ${PLANS[subscription.plan as PlanId]?.name ?? ''} plan ends on ${formatDate(subscription.periodEnd)} unless it does.`
+            ? `Your last payment did not go through. Your ${plans[subscription.plan as PlanId]?.name ?? ''} plan ends on ${formatDate(subscription.periodEnd)} unless it does.`
             : isEnding
-              ? `Your ${PLANS[subscription.plan as PlanId]?.name ?? ''} plan will not renew. It stays active until ${formatDate(subscription.periodEnd)}.`
-              : `Your ${PLANS[subscription.plan as PlanId]?.name ?? ''} plan renews on ${formatDate(subscription.periodEnd)}.`}
+              ? `Your ${plans[subscription.plan as PlanId]?.name ?? ''} plan will not renew. It stays active until ${formatDate(subscription.periodEnd)}.`
+              : `Your ${plans[subscription.plan as PlanId]?.name ?? ''} plan renews on ${formatDate(subscription.periodEnd)}.`}
         </p>
       )}
       {error && (
@@ -97,7 +95,7 @@ export function DashboardPlanTab({
       )}
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-        {Object.values(PLANS).map((item) => {
+        {Object.values(plans).map((item) => {
           const { id, name, price, period, tagline } = item;
           const isCurrent = plan === id;
           const isForSale = id !== 'free' && billing.availablePlans.includes(id);
@@ -158,7 +156,8 @@ export function DashboardPlanTab({
                   {confirmingCancel ? (
                     <div className="flex flex-col gap-2">
                       <p className={`text-[12px] ${mutedText}`}>
-                        Your plan stays until {formatDate(subscription.periodEnd)}. No refund for this period.
+                        Your plan stays until {formatDate(subscription.periodEnd)}. No refund for
+                        this period.
                       </p>
                       <div className="flex gap-2">
                         <button

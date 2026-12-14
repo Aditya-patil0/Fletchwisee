@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react';
 import type { PlanId } from '../components/ChoosePlanStep';
 import { isResumeEnabled } from '../lib/features';
 
@@ -9,6 +10,18 @@ export interface PlanFeature {
   comingSoon?: boolean;
 }
 
+/** One row of the `plans` table, as the dashboard gives it (`billing.plans`). */
+export interface PlanLimits {
+  code: string;
+  name: string;
+  priceInr: number;
+  /** `max_slots_per_day`. */
+  alertsPerDay: number;
+  /** `max_jobs_per_email`; null means all jobs. */
+  jobsPerEmail: number | null;
+  onDemand: boolean;
+}
+
 export interface Plan {
   id: PlanId;
   name: string;
@@ -16,55 +29,139 @@ export interface Plan {
   period: string;
   tagline: string;
   features: PlanFeature[];
-  /** The plan's row in the `plans` table, for the admin's billing tab. */
-  limits: {
-    priceInr: number;
-    /** `max_slots_per_day`. */
-    alertsPerDay: number;
-    /** `max_jobs_per_email`; null means all jobs. */
-    jobsPerEmail: number | null;
-    onDemand: boolean;
+  limits: Omit<PlanLimits, 'code' | 'name'>;
+}
+
+const PLAN_IDS: PlanId[] = ['free', 'pro', 'premium'];
+
+/**
+ * Prices and limits used only until the first dashboard answer arrives; after that every screen shows the `plans`
+ * table. Nothing about plans is on screen before sign-in, so these are not normally seen.
+ */
+const DEFAULT_LIMITS: Record<PlanId, PlanLimits> = {
+  free: {
+    code: 'free',
+    name: 'Free',
+    priceInr: 0,
+    alertsPerDay: 1,
+    jobsPerEmail: 3,
+    onDemand: false,
+  },
+  pro: {
+    code: 'pro',
+    name: 'Pro',
+    priceInr: 399,
+    alertsPerDay: 3,
+    jobsPerEmail: null,
+    onDemand: false,
+  },
+  premium: {
+    code: 'premium',
+    name: 'Premium',
+    priceInr: 799,
+    alertsPerDay: 3,
+    jobsPerEmail: null,
+    onDemand: true,
+  },
+};
+
+/** The words of each plan, which the table does not hold. */
+const COPY: Record<PlanId, { tagline: string; period: string; extra: PlanFeature[] }> = {
+  free: {
+    tagline: 'For casual job seekers',
+    period: '/ forever',
+    extra: [{ label: 'Email only' }],
+  },
+  pro: {
+    tagline: 'Best for active job hunters',
+    period: '/ month',
+    extra: [{ label: 'Email alerts' }],
+  },
+  premium: {
+    tagline: 'For maximum speed & insights',
+    period: '/ month',
+    extra: [{ label: 'Resume fit insights', needsResume: true, comingSoon: true }],
+  },
+};
+
+/** One plan as the screens show it, built from its row in the `plans` table. */
+function toPlan(id: PlanId, row: PlanLimits): Plan {
+  const copy = COPY[id];
+  const features: PlanFeature[] =
+    id === 'premium'
+      ? [{ label: 'Everything in Pro' }]
+      : [
+          { label: `${row.alertsPerDay} ${row.alertsPerDay === 1 ? 'alert' : 'alerts'} / day` },
+          {
+            label:
+              row.jobsPerEmail === null
+                ? 'All matching jobs'
+                : `${row.jobsPerEmail} jobs per email`,
+          },
+        ];
+  if (row.onDemand) features.push({ label: 'On-demand alerts' });
+  return {
+    id,
+    name: row.name,
+    price: `₹${row.priceInr.toLocaleString('en-IN')}`,
+    period: copy.period,
+    tagline: copy.tagline,
+    features: [...features, ...copy.extra],
+    limits: {
+      priceInr: row.priceInr,
+      alertsPerDay: row.alertsPerDay,
+      jobsPerEmail: row.jobsPerEmail,
+      onDemand: row.onDemand,
+    },
   };
 }
 
-/** The plans as shown to users. Prices and limits must match the `plans` table. See docs/frontend.md. */
-export const PLANS: Record<PlanId, Plan> = {
-  free: {
-    id: 'free',
-    name: 'Free',
-    price: '₹0',
-    period: '/ forever',
-    tagline: 'For casual job seekers',
-    features: [{ label: '1 alert / day' }, { label: '3 jobs per email' }, { label: 'Email only' }],
-    limits: { priceInr: 0, alertsPerDay: 1, jobsPerEmail: 3, onDemand: false },
-  },
-  pro: {
-    id: 'pro',
-    name: 'Pro',
-    price: '₹399',
-    period: '/ month',
-    tagline: 'Best for active job hunters',
-    features: [
-      { label: '3 alerts / day' },
-      { label: 'All matching jobs' },
-      { label: 'Email alerts' },
-    ],
-    limits: { priceInr: 399, alertsPerDay: 3, jobsPerEmail: null, onDemand: false },
-  },
-  premium: {
-    id: 'premium',
-    name: 'Premium',
-    price: '₹799',
-    period: '/ month',
-    tagline: 'For maximum speed & insights',
-    features: [
-      { label: 'Everything in Pro' },
-      { label: 'On-demand alerts' },
-      { label: 'Resume fit insights', needsResume: true, comingSoon: true },
-    ],
-    limits: { priceInr: 799, alertsPerDay: 3, jobsPerEmail: null, onDemand: true },
-  },
-};
+function build(rows: Record<PlanId, PlanLimits>): Record<PlanId, Plan> {
+  return Object.fromEntries(PLAN_IDS.map((id) => [id, toPlan(id, rows[id])])) as Record<
+    PlanId,
+    Plan
+  >;
+}
+
+let current = build(DEFAULT_LIMITS);
+const listeners = new Set<() => void>();
+
+/**
+ * Takes the plans from a dashboard answer. A plan missing from it keeps its last values. Called by `readDashboard`,
+ * so every screen follows the table after sign-in and after each save.
+ */
+export function setPlanLimits(rows: PlanLimits[] | undefined): void {
+  if (!rows || rows.length === 0) return;
+  const byId = Object.fromEntries(
+    PLAN_IDS.map((id) => [
+      id,
+      rows.find((row) => row.code === id) ?? {
+        code: id,
+        name: current[id].name,
+        ...current[id].limits,
+      },
+    ])
+  ) as Record<PlanId, PlanLimits>;
+  current = build(byId);
+  listeners.forEach((listener) => listener());
+}
+
+/** The three plans, kept up to date with the `plans` table. */
+export function usePlans(): Record<PlanId, Plan> {
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    () => current
+  );
+}
+
+/** For tests: back to the values used before any dashboard answer. */
+export function resetPlans(): void {
+  current = build(DEFAULT_LIMITS);
+  listeners.forEach((listener) => listener());
+}
 
 /** The plan's features, without those that are switched off. */
 export function getPlanFeatures(plan: Plan): PlanFeature[] {
