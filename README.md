@@ -59,6 +59,8 @@ Podman works too: run `podman machine start` once, then `podman compose up --bui
 
 Only the `frontend` container is published to the host (port 80). The backend is reachable only through nginx (`/api/` is proxied to `backend:8080`), and PostgreSQL port 5432 is **not** published. Database data lives in the named volume `pgdata`.
 
+Before taking live payments, set `Business__Name`, `Business__Email`, `Business__Phone` and `Business__Address` in `.env` and rebuild: they appear on the policy pages at `/legal/terms`, `/legal/privacy`, `/legal/refunds` and `/legal/contact`, which Razorpay checks.
+
 `.env` is gitignored. Backend settings use ASP.NET Core's double-underscore form (for example `ConnectionStrings__Default`, `Workers__Enabled`). The workers are registered only when `Workers__Enabled=true`.
 
 ## Workers

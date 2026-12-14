@@ -1,4 +1,5 @@
 import React, {
+  Fragment,
   lazy,
   Suspense,
   useEffect,
@@ -29,7 +30,7 @@ import {
   TargetFeatureIcon,
 } from './components/Icons';
 import { LeftPanelRings, RightCanvasRings } from './components/BackgroundRings';
-import { LegalModal, type LegalModalType } from './components/LegalModal';
+import { LegalPage } from './components/LegalPage';
 import { AlertsStep, type AlertSlot, type AlertsPreferencesData } from './components/AlertsStep';
 import { AllSetStep } from './components/AllSetStep';
 import { CelebrationCanvas } from './components/CelebrationCanvas';
@@ -58,6 +59,9 @@ import {
   stepFromPath,
   stepPath,
   UNSUBSCRIBE_PATH,
+  LEGAL_PAGES,
+  legalPageFromPath,
+  legalPath,
   usePath,
 } from './lib/navigation';
 import {
@@ -145,6 +149,14 @@ const NO_LISTS: DashboardLists = {
   billing: NO_BILLING,
 };
 
+/** The footer's short names of the policy pages. */
+const FOOTER_LABELS = {
+  terms: 'Terms',
+  privacy: 'Privacy',
+  refunds: 'Refunds',
+  contact: 'Contact',
+} as const;
+
 // Used by the development-only button on the sign-in screen. Has no session in the API.
 const SAMPLE_USER = { email: 'sample@example.com', fullName: 'Sample User' };
 const SAMPLE_LISTS: DashboardLists = import.meta.env.DEV
@@ -198,7 +210,6 @@ export default function App() {
   const [maxCompletedStep, setMaxCompletedStep] = useState(-1);
   const [isSaving, setIsSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const [legalModal, setLegalModal] = useState<LegalModalType>(null);
   const dismissRef = useRef<number | null>(null);
   const savingRef = useRef(false);
   // Changes with every sign-in and sign-out, so a late answer cannot end up with the wrong user.
@@ -218,7 +229,9 @@ export default function App() {
   const isSignedIn = profile.email !== '';
   // The unsubscribe link from an email opens for everyone, also while someone is signed in.
   const showUnsubscribe = path.split('?')[0] === UNSUBSCRIBE_PATH;
-  const showAuth = !isSignedIn || showUnsubscribe;
+  // The policy pages also open for everyone, signed in or not.
+  const legalPage = legalPageFromPath(path);
+  const showAuth = !isSignedIn || showUnsubscribe || legalPage !== null;
   const pagePath = !showAuth && !showAdmin ? allowedPath(path, maxCompletedStep) : path;
   const onboardingStep = showAuth ? -1 : stepFromPath(pagePath); // -1: not in onboarding
   const showDashboard = !showAuth && !showAdmin && onboardingStep === -1;
@@ -684,23 +697,25 @@ export default function App() {
                     <span aria-hidden="true" className="opacity-60">
                       ·
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => setLegalModal('terms')}
-                      className="cursor-pointer transition-colors duration-150 hover:text-[#B9B0CE] focus-visible:outline-none focus-visible:text-white focus-visible:underline"
-                    >
-                      Terms
-                    </button>
-                    <span aria-hidden="true" className="opacity-60">
-                      ·
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setLegalModal('privacy')}
-                      className="cursor-pointer transition-colors duration-150 hover:text-[#B9B0CE] focus-visible:outline-none focus-visible:text-white focus-visible:underline"
-                    >
-                      Privacy
-                    </button>
+                    {LEGAL_PAGES.map((page, index) => (
+                      <Fragment key={page}>
+                        {index > 0 && (
+                          <span aria-hidden="true" className="opacity-60">
+                            ·
+                          </span>
+                        )}
+                        <a
+                          href={legalPath(page)}
+                          onClick={(event) => {
+                            event.preventDefault();
+                            navigate(legalPath(page));
+                          }}
+                          className="transition-colors duration-150 hover:text-[#B9B0CE] focus-visible:outline-none focus-visible:text-white focus-visible:underline"
+                        >
+                          {FOOTER_LABELS[page]}
+                        </a>
+                      </Fragment>
+                    ))}
                   </div>
                 </footer>
               </motion.div>
@@ -745,6 +760,8 @@ export default function App() {
                     aria-label="Loading"
                     className="h-7 w-7 animate-spin text-[#8B6BFF]"
                   />
+                ) : legalPage ? (
+                  <LegalPage page={legalPage} onClose={() => navigate('/')} />
                 ) : showUnsubscribe ? (
                   <UnsubscribeCard onDone={() => navigate('/', { replace: true })} />
                 ) : (
@@ -827,8 +844,6 @@ export default function App() {
 
           <Toast message={notice} onDismiss={() => setNotice(null)} />
         </main>
-
-        <LegalModal type={legalModal} onClose={() => setLegalModal(null)} />
       </div>
     </MotionConfig>
   );
