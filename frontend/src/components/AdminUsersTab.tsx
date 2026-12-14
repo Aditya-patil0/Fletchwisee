@@ -3,6 +3,7 @@ import { Loader2 } from 'lucide-react';
 import {
   getUser,
   getUsers,
+  resendEmail,
   updateUser,
   type AdminUser,
   type AdminUserDetails,
@@ -281,6 +282,21 @@ function UserPanel({ theme, id, onClose, onChanged }: UserPanelProps) {
     };
   }, [id]);
 
+  /** A fresh email for the slot of a failed one, prepared by the workers within a few minutes. */
+  const sendAgain = async (emailId: number) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const { message } = await resendEmail(emailId);
+      const loaded = await getUser(id); // a failed email of today is replaced, so the list changes
+      setDetails(loaded);
+      onChanged(loaded, message);
+    } catch (reason) {
+      setError(errorMessage(reason));
+    }
+    setBusy(false);
+  };
+
   const change = async (values: UserChange, message: string) => {
     setBusy(true);
     setError(null);
@@ -418,6 +434,17 @@ function UserPanel({ theme, id, onClose, onChanged }: UserPanelProps) {
                 </span>
                 {failed && email.error && (
                   <span className={`block break-words ${mutedText}`}>{email.error}</span>
+                )}
+                {email.status === 'failed' && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    aria-label={`Send the ${email.slot} email again`}
+                    onClick={() => void sendAgain(email.id)}
+                    className={`mt-1 h-7 cursor-pointer rounded-[7px] border px-2.5 text-[12px] font-semibold disabled:cursor-default disabled:opacity-60 ${button}`}
+                  >
+                    Send again
+                  </button>
                 )}
               </li>
             );

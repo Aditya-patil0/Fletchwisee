@@ -92,6 +92,27 @@ describe('AdminDashboardView', () => {
       expect(screen.getByRole('dialog')).toHaveTextContent('All companies failed')
     })
 
+    it('runs the slot of a failed run again, and shows why the API refused', async () => {
+      const run = apiRun({ id: 7, status: 'failed', errorSummary: 'All companies failed' })
+      const { onNotify } = renderAdmin('/admin', { health: apiHealth({ lastRun: run, recentRuns: [run] }) })
+      api.state.fetchRefusal = 'A fetch is running now. Try again when it has finished.'
+      fireEvent.click(await screen.findByRole('button', { name: /View the run of/ }))
+      fireEvent.click(screen.getByRole('button', { name: 'Run the morning fetch again' }))
+      expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent('A fetch is running now.')
+
+      api.state.fetchRefusal = null
+      fireEvent.click(screen.getByRole('button', { name: 'Run the morning fetch again' }))
+      await waitFor(() => expect(onNotify).toHaveBeenCalledWith('The morning fetch has started.'))
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      expect(api.state.calls).toContain('POST /api/admin/fetch-runs')
+    })
+
+    it('offers to run again only for a failed run', async () => {
+      renderAdmin('/admin')
+      fireEvent.click((await screen.findAllByRole('button', { name: /View the run of/ }))[0])
+      expect(screen.queryByRole('button', { name: /fetch again/ })).not.toBeInTheDocument()
+    })
+
     it('opens the failing companies', async () => {
       renderAdmin()
       fireEvent.click(await screen.findByRole('button', { name: 'Open failing companies' }))
@@ -340,6 +361,16 @@ describe('AdminDashboardView', () => {
       expect(panel).toHaveTextContent('7:30 AM, 6:30 PM')
       expect(panel).toHaveTextContent('Mailbox unavailable')
       expect(panel).not.toHaveTextContent(/phone/i)
+    })
+
+    it('sends a failed email again, and only a failed one', async () => {
+      const { onNotify } = renderAdmin('/admin/users')
+      fireEvent.click(await screen.findByRole('button', { name: 'Priya Sharma' }))
+      const panel = await screen.findByRole('complementary', { name: 'Priya Sharma' })
+      fireEvent.click(await within(panel).findByRole('button', { name: 'Send the morning email again' }))
+      await waitFor(() => expect(onNotify).toHaveBeenCalledWith('The morning email will be prepared and sent within a few minutes.'))
+      expect(api.state.calls).toContain('POST /api/admin/emails/2/resend')
+      expect(within(panel).queryByRole('button', { name: 'Send the evening email again' })).not.toBeInTheDocument()
     })
 
     it('explains an account made when passwords existed', async () => {

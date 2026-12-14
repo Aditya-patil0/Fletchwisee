@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Info, Loader2, XCircle } from 'lucide-react';
-import { getHealth, type FetchRun, type Health } from '../api/admin';
+import { getHealth, runFetch, type FetchRun, type Health } from '../api/admin';
 import { errorMessage } from '../api/client';
 import { describeActivity } from '../lib/adminActivity';
 import { getAdminStyles, type Theme } from '../lib/theme';
@@ -12,6 +12,7 @@ interface AdminHealthTabProps {
   onOpenFailingCompanies: () => void;
   onOpenFailedEmails: () => void;
   onOpenActivity: () => void;
+  onNotify: (message: string) => void;
 }
 
 // Days covered by each period, as the API counts them.
@@ -80,12 +81,34 @@ export function AdminHealthTab({
   onOpenFailingCompanies,
   onOpenFailedEmails,
   onOpenActivity,
+  onNotify,
 }: AdminHealthTabProps) {
   const { panel, mutedText, button, divide } = getAdminStyles(theme);
   const [period, setPeriod] = useState<Period>('Today');
   const [health, setHealth] = useState<Health | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [openRun, setOpenRun] = useState<FetchRun | null>(null);
+  const [runError, setRunError] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
+
+  const closeRun = () => {
+    setOpenRun(null);
+    setRunError(null);
+  };
+
+  /** Runs the slot of a failed run again. The run takes minutes, so this only says that it started. */
+  const handleRunAgain = async (run: FetchRun) => {
+    setStarting(true);
+    setRunError(null);
+    try {
+      const { message } = await runFetch(run.slot);
+      closeRun();
+      onNotify(message);
+    } catch (reason) {
+      setRunError(errorMessage(reason));
+    }
+    setStarting(false);
+  };
 
   useEffect(() => {
     let ignore = false;
@@ -403,11 +426,7 @@ export function AdminHealthTab({
       </section>
 
       {openRun && (
-        <Dialog
-          labelledBy="run-heading"
-          onClose={() => setOpenRun(null)}
-          className="max-w-[440px] p-6"
-        >
+        <Dialog labelledBy="run-heading" onClose={closeRun} className="max-w-[440px] p-6">
           <h2 id="run-heading" className="text-[17px] font-bold">
             {describeRun(openRun)} run
           </h2>
@@ -431,10 +450,25 @@ export function AdminHealthTab({
             <dt className="text-[#5E5878]">Errors</dt>
             <dd className="font-semibold break-words">{openRun.errorSummary ?? 'None'}</dd>
           </dl>
-          <div className="mt-5 flex justify-end">
+          {runError && (
+            <p role="alert" className="mt-4 text-[12.5px] font-medium break-words text-[#DC2626]">
+              {runError}
+            </p>
+          )}
+          <div className="mt-5 flex justify-end gap-2">
+            {openRun.status === 'failed' && (
+              <button
+                type="button"
+                disabled={starting}
+                onClick={() => void handleRunAgain(openRun)}
+                className="h-9 cursor-pointer rounded-[9px] border border-[#D9D4EC] px-4 text-[13px] font-semibold text-[#1F1A33] hover:bg-[#F3F0FB] disabled:cursor-default disabled:opacity-60"
+              >
+                {starting ? 'Starting…' : `Run the ${openRun.slot} fetch again`}
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => setOpenRun(null)}
+              onClick={closeRun}
               className="h-9 cursor-pointer rounded-[9px] bg-[#2563EB] px-4 text-[13px] font-semibold text-white hover:bg-[#1D4ED8]"
             >
               Close

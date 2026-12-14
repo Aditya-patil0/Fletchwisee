@@ -62,6 +62,7 @@ docs/                               design docs
 - Done: the Brevo webhook (`POST /api/webhooks/brevo?key=`, `BrevoEvents`): bounces mark the email, spam complaints and Brevo unsubscribes also unsubscribe the user. Off without `Email__WebhookKey`.
 - Done: rate limits (`Auth/RateLimits.cs`): 300 a minute per user or address, 20 for sign-in and unsubscribe per address, 10 board checks per admin; health checks and the webhook are exempt. Add `[EnableRateLimiting(...)]` to any new endpoint that calls an outside service or works without a session.
 - Done: admin alerts by email (`Workers/Alerts/AdminAlerts`), from the fetch worker when a company reaches the failure limit, every company failed, or a run crashed. Once per problem, never stops the run.
+- Done: admin repair actions (`AdminActions`): run a fetch slot again (`Workers/Fetch/ManualFetch`, same lock) and prepare a failed email again through the normal queue. Both audited; refusals give the reason.
 
 - Not started: our own receipt email, a rate limit on `POST /api/billing/subscribe`, an admin payments list.
 

@@ -18,6 +18,9 @@ const ACTIONS: Record<string, (name: string, change?: ActivityChange) => string>
   'user.admin-revoke': (name) => `Removed admin access from ${name}`,
   'user.disable': (name) => `Disabled ${name}`,
   'user.enable': (name) => `Enabled ${name}`,
+  'fetch.run': (name) => `Ran the ${name} again`,
+  'email.resend': (name, change) =>
+    `Sent ${name} the ${typeof change?.after?.slot === 'string' ? `${change.after.slot} ` : ''}email again`,
 };
 
 /** "Edited company Stripe". Falls back to the raw action and id for anything unknown. */

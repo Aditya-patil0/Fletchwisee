@@ -11,6 +11,7 @@ public static class AdminSetup
         services.AddScoped<UserAdmin>();
         services.AddScoped<ActivityAdmin>();
         services.AddScoped<InsightsAdmin>();
+        services.AddScoped<AdminActions>();
         return services;
     }
 }

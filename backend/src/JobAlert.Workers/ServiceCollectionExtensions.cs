@@ -30,6 +30,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IEmailTemplateRenderer, EmailTemplateRenderer>();
         services.AddScoped<AdminAlerts>();
         services.AddScoped<FetchProcessor>();
+        services.AddSingleton<ManualFetch>();
         services.AddScoped<PrepareProcessor>();
         services.AddScoped<SendProcessor>();
 
