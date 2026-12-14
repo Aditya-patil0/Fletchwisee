@@ -178,6 +178,23 @@ describe('App', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Asha – 2 jobs matched')
   })
 
+  it('lets a Pro user choose more alert times and keeps what the API saved', async () => {
+    window.history.replaceState(null, '', '/dashboard/alerts')
+    const pro = { ...FINISHED, user: { ...FINISHED.user, plan: 'pro' }, alertSlots: ['morning'] }
+    answers['/api/auth/google'] = () => Response.json(pro)
+    answers['/api/me/details'] = (body) =>
+      Response.json({ ...pro, alertSlots: JSON.parse(body!).alertSlots })
+    render(<App />)
+    await signIn()
+    expect(await screen.findByText('1 of 3 chosen')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('checkbox', { name: /Evening/ }))
+    expect(await screen.findByText('2 of 3 chosen')).toBeInTheDocument()
+    expect(lastBody()).toEqual({ alertSlots: ['morning', 'evening'] })
+    expect(screen.getByRole('checkbox', { name: /Evening/ })).toBeChecked()
+    expect(screen.getByText('Your alert times are saved.')).toBeInTheDocument()
+  })
+
   it('opens the page in the address after sign-in, and follows the Back button', async () => {
     window.history.replaceState(null, '', '/dashboard/jobs')
     answers['/api/auth/google'] = () => Response.json(FINISHED)

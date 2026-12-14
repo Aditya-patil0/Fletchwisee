@@ -22,6 +22,8 @@ import { JobFilterBar } from './JobFilterBar';
 import type { JobPreferencesData } from './JobPreferencesStep';
 import type { UserProfileData } from './PersonalDetailsCard';
 import type { ResumeFileData, SkillsCompaniesData } from './SkillsCompaniesStep';
+import type { AlertSlot } from './AlertsStep';
+import { usePlans } from '../data/plans';
 
 /** What the user noted about a job. */
 export type JobMarks = Pick<DashboardJob, 'isSaved' | 'isApplied'>;
@@ -46,6 +48,11 @@ interface DashboardViewProps {
   skillsCompanies: SkillsCompaniesData;
   plan: PlanId;
   alertsEnabled: boolean;
+  /** The alert times that are switched on. */
+  alertSlots: AlertSlot[];
+  /** True while answers are being saved. */
+  isSaving: boolean;
+  onAlertSlotsChange: (slots: AlertSlot[]) => void;
   onJobMarksChange: (job: DashboardJob, marks: JobMarks) => void;
   onResumeChange: (resume: ResumeFileData | null) => void;
   onAlertsEnabledChange: (enabled: boolean) => void;
@@ -91,6 +98,9 @@ export function DashboardView({
   skillsCompanies,
   plan,
   alertsEnabled,
+  alertSlots,
+  isSaving,
+  onAlertSlotsChange,
   onJobMarksChange,
   onResumeChange,
   onAlertsEnabledChange,
@@ -100,6 +110,7 @@ export function DashboardView({
   onNotify,
   onRefresh,
 }: DashboardViewProps) {
+  const plans = usePlans();
   const isLight = theme === 'light';
   const activeTab = dashboardTabFromPath(usePath());
   const setActiveTab = (tab: DashboardTab) => navigate(dashboardPath(tab));
@@ -473,6 +484,10 @@ export function DashboardView({
               enabled={alertsEnabled}
               recentAlerts={recentAlerts}
               onEnabledChange={onAlertsEnabledChange}
+              slots={alertSlots}
+              maxSlots={plans[plan].limits.alertsPerDay}
+              isSaving={isSaving}
+              onSlotsChange={onAlertSlotsChange}
             />
           )}
 

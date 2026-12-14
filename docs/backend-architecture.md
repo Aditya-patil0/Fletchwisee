@@ -138,11 +138,11 @@ Paid plans use Razorpay Subscriptions, monthly. Code: `JobAlert.Api/Billing/Bill
 
 Code is in `JobAlert.Api/Profile/`. The app makes one call to open, and one for each change.
 
-- **One call.** `GET /api/dashboard` returns the user, the saved answers, the list of roles, the jobs, the recent alerts and the billing state (plans that can be bought, the running paid plan, and `plans`: every active plan with its price and limits, read in the same statement as the user). Signing in returns the same, so it needs no second call.
+- **One call.** `GET /api/dashboard` returns the user, the saved answers, the list of roles, the jobs, the recent alerts, `alertSlots` (the alert times switched on, earliest first), and the billing state (plans that can be bought, the running paid plan, and `plans`: every active plan with its price and limits, read in the same statement as the user). Signing in returns the same, so it needs no second call.
 - **At most six queries,** however much data there is: one for the session and five in `DashboardReader`. A test counts them. With 60,000 jobs the answer takes about 0.1 to 0.2 seconds.
 - **Which jobs.** Active, first seen in the last 30 days, and matching the user's roles, company types, work modes and cities. Remote jobs match every city. The newest 100 are sent, and `hasMoreJobs` tells whether there are more. Saved and applied jobs are always included, up to 200.
 - **Same rules as the emails.** The prepare worker must match jobs in the same way. Change both together.
-- **Saving.** `PUT /api/me/details` takes any of the four parts and leaves the others as they are. Saving `alertSlots` is the last onboarding step: it creates the `notification_schedule` rows (07:30, 13:30, 18:30), limited by the plan, and sets `onboarding_completed`.
+- **Saving.** `PUT /api/me/details` takes any of the four parts and leaves the others as they are. Saving `alertSlots` is the last onboarding step: it creates the `notification_schedule` rows (07:30, 13:30, 18:30), limited by the plan, and sets `onboarding_completed`. After onboarding the Alerts tab saves `alertSlots` again to change the times: rows are switched on or off, and a time switched off while it waits to be prepared (`pending`) goes back to `idle`, so it does not send.
 - **Phone numbers** are encrypted with AES-256-GCM, tied to the user's id. A number that cannot be read is logged and returned as null, so the user enters it again.
 - **Deleting the account** deletes the `users` row. The other tables follow by cascade.
 

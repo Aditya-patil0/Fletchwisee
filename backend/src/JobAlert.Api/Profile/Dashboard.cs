@@ -7,12 +7,14 @@ namespace JobAlert.Api.Profile;
 /// <param name="Roles">Names of the roles the user can choose from.</param>
 /// <param name="Jobs">Empty until onboarding is complete.</param>
 /// <param name="HasMoreJobs">True if more jobs match than are included.</param>
+/// <param name="AlertSlots">The alert times that are switched on (morning, afternoon, evening), earliest first.</param>
 public record Dashboard(
     CurrentUser User,
     ProfileDetails? Profile,
     PreferenceDetails? Preferences,
     SkillDetails? Skills,
     bool AlertsEnabled,
+    IReadOnlyList<string> AlertSlots,
     IReadOnlyList<string> Roles,
     IReadOnlyList<DashboardJob> Jobs,
     bool HasMoreJobs,

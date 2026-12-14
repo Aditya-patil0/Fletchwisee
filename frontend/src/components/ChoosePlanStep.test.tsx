@@ -33,9 +33,9 @@ describe('ChoosePlanStep', () => {
     expect(onSelectPlan).toHaveBeenCalledWith('free')
   })
 
-  it('does not let anyone choose a paid plan', () => {
+  it('sends paid plans to the dashboard instead of choosing them here', () => {
     const { onSelectPlan } = setup()
-    const buttons = screen.getAllByRole('button', { name: 'Coming soon' })
+    const buttons = screen.getAllByRole('button', { name: 'Upgrade from your dashboard' })
     expect(buttons).toHaveLength(2)
     buttons.forEach((button) => {
       expect(button).toBeDisabled()

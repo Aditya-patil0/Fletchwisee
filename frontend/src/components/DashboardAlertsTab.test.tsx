@@ -1,10 +1,16 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { RecentAlert } from '../api/dashboard';
+import type { AlertSlot } from './AlertsStep';
 import { DashboardAlertsTab } from './DashboardAlertsTab';
 
-function renderTab(enabled: boolean, recentAlerts: RecentAlert[] = []) {
+function renderTab(
+  enabled: boolean,
+  recentAlerts: RecentAlert[] = [],
+  { slots = ['morning'], maxSlots = 1 }: { slots?: AlertSlot[]; maxSlots?: number } = {}
+) {
   const onEnabledChange = vi.fn();
+  const onSlotsChange = vi.fn();
   render(
     <DashboardAlertsTab
       theme="dark"
@@ -12,9 +18,13 @@ function renderTab(enabled: boolean, recentAlerts: RecentAlert[] = []) {
       enabled={enabled}
       recentAlerts={recentAlerts}
       onEnabledChange={onEnabledChange}
+      slots={slots}
+      maxSlots={maxSlots}
+      isSaving={false}
+      onSlotsChange={onSlotsChange}
     />
   );
-  return onEnabledChange;
+  return Object.assign(onEnabledChange, { onSlotsChange });
 }
 
 describe('DashboardAlertsTab', () => {
@@ -52,5 +62,23 @@ describe('DashboardAlertsTab', () => {
     const included = screen.getAllByRole('checkbox', { checked: true });
     expect(included.map((option) => option.textContent)).toEqual(['Email', 'Morning7:30 AM']);
     expect(screen.getAllByRole('checkbox', { checked: false })).toHaveLength(4);
+    expect(screen.getByText('Pro and Premium include 3 times a day')).toBeInTheDocument();
+  });
+
+  it('lets a paid plan choose its alert times, earliest first', () => {
+    const { onSlotsChange } = renderTab(true, [], { slots: ['evening'], maxSlots: 3 });
+    expect(screen.getByText('1 of 3 chosen')).toBeInTheDocument();
+    // The only time cannot be switched off.
+    expect(screen.getByRole('checkbox', { name: /Evening/ })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: /Morning/ }));
+    expect(onSlotsChange).toHaveBeenCalledWith(['morning', 'evening']);
+  });
+
+  it('allows no more times than the plan includes', () => {
+    const { onSlotsChange } = renderTab(true, [], { slots: ['morning', 'afternoon'], maxSlots: 2 });
+    expect(screen.getByRole('checkbox', { name: /Evening/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: /Afternoon/ }));
+    expect(onSlotsChange).toHaveBeenCalledWith(['morning']);
   });
 });
