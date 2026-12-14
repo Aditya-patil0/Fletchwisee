@@ -126,9 +126,17 @@ public class ApiFactory(string connectionString, string environment = "Developme
 
         public List<string> EndedNow { get; } = [];
 
+        /// <summary>When set, ending a subscription now is refused, and this is what the provider reports about it.</summary>
+        public string? StatusWhenEndingRefused { get; set; }
+
+        public Task<string> GetStatusAsync(string subscriptionId, CancellationToken cancellationToken) =>
+            StatusWhenEndingRefused is { } status && !Fails
+                ? Task.FromResult(status)
+                : throw new PaymentProviderException("down");
+
         public Task CancelNowAsync(string subscriptionId, CancellationToken cancellationToken)
         {
-            if (Fails) throw new PaymentProviderException("down");
+            if (Fails || StatusWhenEndingRefused is not null) throw new PaymentProviderException("down");
             EndedNow.Add(subscriptionId);
             return Task.CompletedTask;
         }

@@ -51,11 +51,23 @@ public sealed class RazorpayClient : IPaymentProvider
         using var _ = await PostAsync($"subscriptions/{Uri.EscapeDataString(subscriptionId)}/cancel", new { cancel_at_cycle_end = 0 }, cancellationToken);
     }
 
-    private async Task<JsonDocument> PostAsync(string path, object body, CancellationToken cancellationToken)
+    public async Task<string> GetStatusAsync(string subscriptionId, CancellationToken cancellationToken)
+    {
+        using var document = await SendAsync(
+            () => _http.GetAsync($"subscriptions/{Uri.EscapeDataString(subscriptionId)}", cancellationToken), cancellationToken);
+        return document.RootElement.TryGetProperty("status", out var status) && status.GetString() is { Length: > 0 } value
+            ? value
+            : throw new PaymentProviderException("Razorpay answered without a subscription status.");
+    }
+
+    private Task<JsonDocument> PostAsync(string path, object body, CancellationToken cancellationToken) =>
+        SendAsync(() => _http.PostAsJsonAsync(path, body, cancellationToken), cancellationToken);
+
+    private static async Task<JsonDocument> SendAsync(Func<Task<HttpResponseMessage>> request, CancellationToken cancellationToken)
     {
         try
         {
-            using var response = await _http.PostAsJsonAsync(path, body, cancellationToken);
+            using var response = await request();
             var text = await response.Content.ReadAsStringAsync(cancellationToken);
             if (!response.IsSuccessStatusCode)
                 throw new PaymentProviderException($"Razorpay answered {(int)response.StatusCode}: {Shorten(text)}");

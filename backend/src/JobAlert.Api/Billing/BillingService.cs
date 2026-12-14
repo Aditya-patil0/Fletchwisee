@@ -32,6 +32,9 @@ public sealed class BillingService(
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly string[] LiveStatuses = ["active", "past_due"];
 
+    /// <summary>Razorpay statuses of a subscription that nothing more is charged for.</summary>
+    private static readonly string[] OverAtProvider = ["cancelled", "completed", "expired"];
+
     private RazorpayOptions Settings => options.Value;
 
     public async Task<Outcome<SubscribeResult>> SubscribeAsync(Guid userId, string? planCode, CancellationToken ct)
@@ -112,8 +115,14 @@ public sealed class BillingService(
             }
             catch (PaymentProviderException ex)
             {
-                logger.LogError(ex, "Could not end subscription {SubscriptionId} before deleting its user", subscription.ProviderSubscriptionId);
-                return "We could not cancel your paid plan just now, so your account is not deleted yet. Please try again in a few minutes.";
+                // Razorpay may refuse because the subscription is already over, while our row still says it runs (a
+                // webhook that was lost or late). Then there is nothing left to cancel, and the user must not be stuck.
+                if (!await IsOverAtProviderAsync(subscription.ProviderSubscriptionId, ct))
+                {
+                    logger.LogError(ex, "Could not end subscription {SubscriptionId} before deleting its user", subscription.ProviderSubscriptionId);
+                    return "We could not cancel your paid plan just now, so your account is not deleted yet. Please try again in a few minutes.";
+                }
+                logger.LogWarning(ex, "Subscription {SubscriptionId} was already over at the provider", subscription.ProviderSubscriptionId);
             }
             subscription.Status = "cancelled";
             subscription.CancelAtPeriodEnd = true;
@@ -122,6 +131,21 @@ public sealed class BillingService(
             logger.LogInformation("Ended subscription {SubscriptionId} because its user deletes their account", subscription.ProviderSubscriptionId);
         }
         return null;
+    }
+
+    /// <summary>True only when the provider itself says the subscription is over. Any doubt, such as a failed call, is false.</summary>
+    private async Task<bool> IsOverAtProviderAsync(string subscriptionId, CancellationToken ct)
+    {
+        try
+        {
+            var status = await provider.GetStatusAsync(subscriptionId, ct);
+            return OverAtProvider.Contains(status, StringComparer.OrdinalIgnoreCase);
+        }
+        catch (PaymentProviderException ex)
+        {
+            logger.LogError(ex, "Could not read the status of subscription {SubscriptionId}", subscriptionId);
+            return false;
+        }
     }
 
     /// <summary>The signature Razorpay puts in X-Razorpay-Signature: HMAC SHA256 of the body, in hex.</summary>

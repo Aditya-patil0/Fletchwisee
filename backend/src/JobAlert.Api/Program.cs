@@ -15,6 +15,7 @@ builder.Services.AddProfile(builder.Configuration);
 builder.Services.AddAdmin();
 builder.Services.AddBilling();
 builder.Services.AddScoped<JobAlert.Api.Email.BrevoEvents>(); // the Brevo webhook
+builder.Services.AddSingleton<JobAlert.Api.Monitoring.DatabaseHealth>(); // behind /api/health, kept for a few seconds
 
 if (builder.Configuration.GetValue<bool>("Workers:Enabled"))
 {
@@ -33,8 +34,8 @@ app.MapControllers();
 app.MapGet("/health", () => Results.Ok(new { status = "healthy" })).AllowAnonymous();
 // Reachable through the nginx /api/ proxy, for an outside uptime monitor. Also checks the database, so the monitor
 // sees "down" (503) when the API runs but cannot reach Postgres.
-app.MapGet("/api/health", async (JobAlert.Infrastructure.Persistence.AppDbContext db, CancellationToken ct) =>
-        await db.Database.CanConnectAsync(ct)
+app.MapGet("/api/health", async (JobAlert.Api.Monitoring.DatabaseHealth database, CancellationToken ct) =>
+        await database.IsHealthyAsync(ct)
             ? Results.Ok(new { status = "healthy" })
             : Results.Json(new { status = "database unreachable" }, statusCode: StatusCodes.Status503ServiceUnavailable))
     .AllowAnonymous();
