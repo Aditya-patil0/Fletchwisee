@@ -69,7 +69,7 @@ dotnet ef migrations has-pending-model-changes --project src/JobAlert.Infrastruc
 |---------|--------|
 | `ConnectionStrings:Default` | `ConnectionStrings__Default` |
 | `App:PublicUrl` | `App__PublicUrl`. The address users open, for example `https://fletchwise.example`. The unsubscribe link in every email starts with it; without it the send worker sends nothing |
-| `RateLimits` | `appsettings.json`: `PerMinute` 300 (every request, per user or per address without a session), `SignInPerMinute` 20 (Google sign-in and unsubscribe, per address), `SlugChecksPerMinute` 10 (the admin board check). See [Rate limits](#rate-limits) |
+| `RateLimits` | `appsettings.json`: `PerMinute` 300 (every request, per user or per address without a session), `SignInPerMinute` 20 (Google sign-in and unsubscribe, per address), `SlugChecksPerMinute` 10 (the admin board check), `SubscribesPerMinute` 5 (starting a paid plan, per user). See [Rate limits](#rate-limits) |
 | `Proxy:TrustedNetworks` | `Proxy__TrustedNetworks`, comma-separated networks such as `172.16.0.0/12`. Only proxies there may name the client's address. Empty means only this computer. docker-compose sets the private networks, because nginx connects from one |
 | `Proxy:Hops` | `Proxy__Hops`, 1. The number of proxies in front of the API. With a load balancer before nginx: 2, and add its network |
 | `Google:ClientId` | `Google__ClientId`. Until it is real, sign-in returns 503. Docker also builds it into the frontend, so rebuild after changing it |
@@ -106,13 +106,14 @@ Google only. Password sign-in existed for a while and was removed (migration `Re
 
 | Limit | Counts per | Default a minute | Applies to |
 |---|---|---|---|
-| `PerMinute` | signed-in user, or client address without a session | 300 | every request except `/health`, `/api/health` and the Brevo webhook |
+| `PerMinute` | signed-in user, or client address without a session | 300 | every request except `/health`, `/api/health` and the Brevo and Razorpay webhooks |
 | `SignInPerMinute` | client address | 20 | `POST /api/auth/google`, `POST /api/unsubscribe`, which need no session |
 | `SlugChecksPerMinute` | admin | 10 | `POST /api/admin/companies/check-slug`, which calls Greenhouse each time |
+| `SubscribesPerMinute` | user | 5 | `POST /api/billing/subscribe`, which creates a Razorpay subscription each time |
 
 - **Per user, not per address,** once signed in, so people behind one office or mobile network address do not share a limit. The limiter runs after authentication for this.
 - **In memory.** The counts are per instance and start again on a restart. With several instances, each allows the full amount.
-- **Exempt:** health checks, which monitors call all the time, and the Brevo webhook, which has its own key and sends bursts when many emails bounce.
+- **Exempt:** health checks, which monitors call all the time, the Brevo webhook, which has its own key and sends bursts when many emails bounce, and the Razorpay webhook, which is proven by its signature.
 
 To get a client id: Google Cloud console, APIs & Services, Credentials, Create OAuth client ID, type "Web application". Add the site's address as an authorized JavaScript origin (`http://localhost` and `http://localhost:5173` for local work). No client secret is needed.
 

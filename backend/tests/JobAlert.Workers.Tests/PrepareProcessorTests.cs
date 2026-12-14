@@ -176,7 +176,7 @@ public class PrepareProcessorTests(PostgresFixture pg) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Free_plan_gets_four_jobs_and_the_full_count()
+    public async Task Free_plan_gets_three_jobs_and_the_full_count()
     {
         var user = await AddUserAsync(Free);
         var jobs = new List<long>();
@@ -184,9 +184,9 @@ public class PrepareProcessorTests(PostgresFixture pg) : IAsyncLifetime
 
         await RunAsync();
 
-        Assert.Equal(jobs.Take(4), await SentJobsAsync(user.Id));
+        Assert.Equal(jobs.Take(3), await SentJobsAsync(user.Id));
         var email = await _db.EmailDeliveries.SingleAsync();
-        Assert.Equal((4, 6), (email.JobCount, email.TotalMatches));
+        Assert.Equal((3, 6), (email.JobCount, email.TotalMatches));
     }
 
     [Fact]
