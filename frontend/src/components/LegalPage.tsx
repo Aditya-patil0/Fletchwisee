@@ -94,7 +94,8 @@ function Terms() {
         <p>
           You can delete your account at any time from the Profile tab. This removes everything we
           hold about you, including our copy of your payments; Razorpay keeps its own records of
-          them. Deleting your account does not cancel a paid plan: cancel it on the Plan tab first.
+          them. Deleting your account also ends a paid plan at once, so nothing more is charged; the
+          period already paid for is not refunded.
         </p>
       </Section>
       <Section title="Changes and law">

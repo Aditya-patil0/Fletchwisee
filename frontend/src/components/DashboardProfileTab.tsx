@@ -263,7 +263,8 @@ export function DashboardProfileTab({
           </h2>
           <p className="mt-2 text-[13.5px] leading-relaxed text-[#5C6375]">
             Your account, profile, preferences, saved jobs and alert history will be deleted, and
-            you will be signed out. This cannot be undone.
+            you will be signed out. A paid plan ends now, without a refund for the current month.
+            This cannot be undone.
           </p>
           <div className="mt-5 flex justify-end gap-2">
             <button

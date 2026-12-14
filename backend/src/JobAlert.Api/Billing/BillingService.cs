@@ -93,6 +93,37 @@ public sealed class BillingService(
         return Outcome<bool>.Ok(true);
     }
 
+    /// <summary>
+    /// Before an account is deleted: ends every subscription of the user that Razorpay could still charge, now, so a
+    /// deleted user is never charged again. Each one ended is saved at once, so a retry after a failure skips it.
+    /// Returns a message for the user if one could not be ended; the account must then not be deleted.
+    /// </summary>
+    public async Task<string?> EndSubscriptionsForDeletionAsync(Guid userId, CancellationToken ct)
+    {
+        // Every one Razorpay may still charge, also a renewal being retried after its period ended.
+        var subscriptions = await db.Subscriptions
+            .Where(s => s.UserId == userId && LiveStatuses.Contains(s.Status))
+            .ToListAsync(ct);
+        foreach (var subscription in subscriptions)
+        {
+            try
+            {
+                await provider.CancelNowAsync(subscription.ProviderSubscriptionId, ct);
+            }
+            catch (PaymentProviderException ex)
+            {
+                logger.LogError(ex, "Could not end subscription {SubscriptionId} before deleting its user", subscription.ProviderSubscriptionId);
+                return "We could not cancel your paid plan just now, so your account is not deleted yet. Please try again in a few minutes.";
+            }
+            subscription.Status = "cancelled";
+            subscription.CancelAtPeriodEnd = true;
+            subscription.UpdatedAt = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync(ct);
+            logger.LogInformation("Ended subscription {SubscriptionId} because its user deletes their account", subscription.ProviderSubscriptionId);
+        }
+        return null;
+    }
+
     /// <summary>The signature Razorpay puts in X-Razorpay-Signature: HMAC SHA256 of the body, in hex.</summary>
     public static string Sign(string body, string secret) =>
         Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), Encoding.UTF8.GetBytes(body))).ToLowerInvariant();

@@ -159,7 +159,7 @@ Google is the only way to sign in. The first sign-in also creates the account.
 - **Client id.** `VITE_GOOGLE_CLIENT_ID`, the same id as the API's `Google__ClientId`. It is public. Vite builds it into the page, so a new id needs a new build. Docker takes it from the root `.env`; for `npm run dev`, copy `frontend/.env.example` to `frontend/.env.local`. Without it Google draws no button, so the card shows a greyed-out "Sign in with Google" button and says that sign-in is not set up. How to get one: [backend-architecture.md](backend-architecture.md#sign-in).
 - **The button is Google's.** Google does not give an ID token to a custom button, so its look can only be changed a little.
 - **Sample user.** "Continue as sample user" opens the app without Google or the API, with made-up jobs. It exists only in local development. The answers are kept in this browser, under `fletchwise_sample_v1`.
-- **API errors.** The messages for 400, 401, 403, 404, 409, 429 and 503 come from the API. Anything else shows a general message.
+- **API errors.** The messages for 400, 401, 403, 404, 409, 429, 502 and 503 come from the API (502 is the API's own answer when Razorpay cannot be reached; a 502 page from nginx has no message and gets the general one). Anything else shows a general message.
 
 ## Switching features on
 
@@ -280,7 +280,7 @@ Shows the chosen role, work mode, locations and plan, and the time of the first 
 - **Saving.** Saved jobs and the alert switch are saved at once; there is no save button.
 - **Editing answers.** The profile cards open the onboarding forms for steps 1 to 3 in a dialog, so the rules are the same in both places. The dialog closes only with Cancel or Save, so a stray click does not lose edits. The sign-in email cannot be changed.
 - **Downloading data.** Makes `fletchwise-data.json` in the browser with the profile, answers, plan and alert setting. It never includes the resume file.
-- **Deleting the account.** After a confirmation, the API deletes the user with everything that belongs to it, and the user is signed out. This cannot be undone.
+- **Deleting the account.** After a confirmation, which says that a paid plan ends without a refund for the current month, the API ends the plan at Razorpay, deletes the user with everything that belongs to it, and the user is signed out. This cannot be undone. If Razorpay cannot be reached, the API's reason is shown and nothing is deleted.
 - **Theme.** Light or dark, saved in localStorage under `fletchwise_theme_v1`. Sign-in and onboarding are always dark.
 
 ## Admin dashboard

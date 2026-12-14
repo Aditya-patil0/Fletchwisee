@@ -59,6 +59,7 @@ docs/                               design docs
 - Done: admin users and activity APIs (`UserAdmin`, `ActivityAdmin`). An admin cannot lock themselves out; the phone number never leaves the API.
 - Done: admin payments list (`PaymentAdmin`, `GET /api/admin/payments`), newest first with the user and plan, filtered by status; shown under Plans & billing.
 - Done: plans from the database. `GET /api/dashboard` returns `billing.plans` (price and limits of every active plan); the frontend reads them with `usePlans()` (`data/plans.ts`), so a plan is changed in the `plans` table only.
+- Done: deleting an account ends its Razorpay subscription first (`BillingService.EndSubscriptionsForDeletionAsync`, `CancelNowAsync`); nothing is deleted if Razorpay refuses.
 - Done: policy pages (`LegalPage`, `/legal/terms|privacy|refunds|contact`) for Razorpay, linked from the sign-in footer and the payment page. Business details from `Business__*` in `.env` (`lib/business.ts`).
 - Done: on-demand emails for Premium (`OnDemandAlerts`, `POST /api/me/alerts/now`): sets the user's `on_demand` schedule row to pending, and W2 and W3 send it like a slot. One a day; nothing is sent without new jobs. The Alerts tab has the button.
 - Done: alert times for paid plans. The dashboard returns `alertSlots`; the Alerts tab lets a plan with more times a day choose them (saved through `PUT /api/me/details`). Switching off a pending time sets it idle.

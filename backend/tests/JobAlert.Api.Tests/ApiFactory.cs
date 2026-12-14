@@ -123,6 +123,15 @@ public class ApiFactory(string connectionString, string environment = "Developme
             Cancelled.Add(subscriptionId);
             return Task.CompletedTask;
         }
+
+        public List<string> EndedNow { get; } = [];
+
+        public Task CancelNowAsync(string subscriptionId, CancellationToken cancellationToken)
+        {
+            if (Fails) throw new PaymentProviderException("down");
+            EndedNow.Add(subscriptionId);
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class FakeBoards(Dictionary<string, int> boards) : IJobSource
