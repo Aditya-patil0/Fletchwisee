@@ -31,7 +31,7 @@ backend/
   tests/
     JobAlert.Core.Tests     xUnit placeholder test
     JobAlert.Api.Tests      xUnit tests of the endpoints (needs Docker)
-frontend/                   Vite React-TS app, Dockerfile, nginx.conf
+frontend/                   Vite React-TS app, Dockerfile, nginx.conf, security-headers.conf
   src/{api,auth,pages,components,data,lib,test}
 docs/                       design documents: backend-architecture.md, frontend.md, schema.md, workers.md, flows.md
 .claude/CLAUDE.md           briefing for Claude Code, links to the docs above

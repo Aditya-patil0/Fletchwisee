@@ -35,6 +35,7 @@ docs/                               design docs
 - Never edit a committed migration. Add a new one with `dotnet ef migrations add <Name> --project src/JobAlert.Infrastructure --startup-project src/JobAlert.Api` from `backend/`. If it changes a CHECK over existing rows, convert the data in the migration and make `Down` reverse it.
 - Workers never call each other; they communicate only through tables (Queue 1 `notification_schedule`, Queue 2 `email_deliveries`). Each loop iteration creates its own DI scope and DbContext and catches all exceptions.
 - DB tests use Testcontainers PostgreSQL, never the EF in-memory provider.
+- nginx sends a Content-Security-Policy (`frontend/security-headers.conf`). A new outside script, font, frame or API is blocked until its address is added there; see [frontend.md](../docs/frontend.md#security-headers).
 
 ## Naming traps
 

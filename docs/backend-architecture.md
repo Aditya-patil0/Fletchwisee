@@ -201,4 +201,4 @@ Code is in `JobAlert.Api/Profile/`. The app makes one call to open, and one for 
 
 ## Docker
 
-`docker-compose.yml` has three services: `frontend` (nginx on port 80, proxies `/api/` to the backend and compresses the answers), `backend` (port 8080, not published) and `db` (Postgres 16, port not published, named volume `pgdata`).
+`docker-compose.yml` has three services: `frontend` (nginx on port 80, proxies `/api/` to the backend, compresses the answers and adds the security headers described in [frontend.md](frontend.md#security-headers)), `backend` (port 8080, not published) and `db` (Postgres 16, port not published, named volume `pgdata`).
