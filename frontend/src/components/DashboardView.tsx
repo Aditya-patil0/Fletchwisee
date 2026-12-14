@@ -31,7 +31,7 @@ export type JobMarks = Pick<DashboardJob, 'isSaved' | 'isApplied'>;
 interface DashboardViewProps {
   theme: Theme;
   onToggleTheme: (next: Theme) => void;
-  /** The user as the API knows them, or null for the sample user. */
+  /** The user as the API knows them, or null before it has loaded. */
   account: CurrentUser | null;
   /** Names of the roles the user can choose from. */
   roles: string[];
@@ -65,7 +65,7 @@ interface DashboardViewProps {
   onDeleteAccount: () => Promise<void>;
   onLogout: () => void;
   onNotify: (message: string) => void;
-  /** Loads the jobs again. Left out for the sample user. */
+  /** Loads the jobs again. */
   onRefresh?: () => Promise<void>;
 }
 
@@ -86,7 +86,7 @@ function getTimeGreeting(): string {
 
 /**
  * User dashboard: home, all jobs, saved or applied jobs, resume, alerts, plan and profile.
- * The parent owns the data. The sample user gets made-up jobs, which are labelled.
+ * The parent owns the data, which comes from the API.
  */
 export function DashboardView({
   theme,
@@ -287,17 +287,6 @@ export function DashboardView({
                 className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`}
               />
             </button>
-          )}
-          {showsJobs && !account && (
-            <span
-              className={`shrink-0 rounded-full border px-3 py-1 text-[11.5px] font-semibold ${
-                isLight
-                  ? 'border-[#FCD34D] bg-[#FEF3C7] text-[#92400E]'
-                  : 'border-[#F59E0B]/35 bg-[#3D250E] text-[#FBBF24]'
-              }`}
-            >
-              Sample jobs
-            </span>
           )}
         </div>
 

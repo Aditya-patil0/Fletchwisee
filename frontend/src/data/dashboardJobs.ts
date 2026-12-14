@@ -43,7 +43,7 @@ const toDashboardJobs = (jobs: SampleJob[]): DashboardJob[] =>
   jobs.map((job) => ({ ...job, isMatch: true, isSaved: false, isApplied: false }));
 
 /**
- * SAMPLE jobs from the design, not real openings. Only the sample user sees them.
+ * SAMPLE jobs from the design, not real openings. Only tests use them; the app shows real jobs.
  * Marked as pure, so that a production build can leave them out.
  */
 export const SAMPLE_JOBS = /* @__PURE__ */ toDashboardJobs([

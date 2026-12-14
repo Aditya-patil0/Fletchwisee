@@ -64,7 +64,7 @@ frontend/
     api/admin.ts             admin API calls: health, companies, roles, users, activity
     api/unsubscribe.ts       stops the alert emails with the token from an email link
     auth/google.ts           loads Google's script and draws its button
-    lib/onboarding.ts        which step is done, and the sample user's answers (localStorage)
+    lib/onboarding.ts        which onboarding step is done
     lib/photo.ts             makes a chosen photo small
     lib/timeAgo.ts           "2h ago"
     lib/theme.ts             light or dark choice (localStorage), shared dashboard styles
@@ -77,10 +77,10 @@ frontend/
     lib/navigation.ts        page addresses, and which page a user may open
     lib/chart.ts             chart colours, axis values, money and percentages
     lib/pagination.ts        page count and range for lists
-    data/dashboardJobs.ts    what a job card shows, and SAMPLE jobs for the sample user
+    data/dashboardJobs.ts    what a job card shows, and SAMPLE jobs for tests
     data/alertOptions.ts     alert channels and times, and what Free includes
     data/plans.ts            the three plans: words in code, prices and limits from the dashboard (`usePlans`)
-    data/roles.ts            SAMPLE roles for the sample user
+    data/roles.ts            SAMPLE roles for tests
     data/skillsAndCompanies.ts  skills, experience, company and qualification lists
     data/locations.ts        dial codes, Indian states, built-in cities, city search
     test/apiDashboard.ts     answers of the API for tests
@@ -158,7 +158,6 @@ Google is the only way to sign in. The first sign-in also creates the account.
 
 - **Client id.** `VITE_GOOGLE_CLIENT_ID`, the same id as the API's `Google__ClientId`. It is public. Vite builds it into the page, so a new id needs a new build. Docker takes it from the root `.env`; for `npm run dev`, copy `frontend/.env.example` to `frontend/.env.local`. Without it Google draws no button, so the card shows a greyed-out "Sign in with Google" button and says that sign-in is not set up. How to get one: [backend-architecture.md](backend-architecture.md#sign-in).
 - **The button is Google's.** Google does not give an ID token to a custom button, so its look can only be changed a little.
-- **Sample user.** "Continue as sample user" opens the app without Google or the API, with made-up jobs. It exists only in local development. The answers are kept in this browser, under `fletchwise_sample_v1`.
 - **API errors.** The messages for 400, 401, 403, 404, 409, 429, 502 and 503 come from the API (502 is the API's own answer when Razorpay cannot be reached; a 502 page from nginx has no message and gets the general one). Anything else shows a general message.
 
 ## Switching features on
@@ -267,8 +266,8 @@ Shows the chosen role, work mode, locations and plan, and the time of the first 
 - **New jobs.** The fetch worker adds jobs three times a day. They show up when the user clicks the refresh button next to the search box (it says how many are new), or comes back to the browser tab after more than 2 minutes. There is no polling while the tab stays open. A refresh waits for saved and applied marks that are still being sent, and is dropped if a mark changes while it loads, so it never undoes a click.
 - **Jobs.** The newest 100 that match the preferences. If there are more, the count shows "100+". The API decides which jobs match; see [backend-architecture.md](backend-architecture.md#dashboard-and-profile).
 - **Saved and applied jobs** stay in their lists when they no longer match, for example after a change of role.
-- **Parts a job may not have.** Match score, salary, skills and experience are known for the sample jobs only, so cards and filters leave them out. A filter offers only values that at least one job has.
-- **Sample jobs.** Only the sample user sees the 12 made-up jobs, with a "Sample jobs" label. A production build does not contain them.
+- **Parts a job may not have.** Match score, salary, skills and experience are not in the API data yet, so cards and filters leave them out. A filter offers only values that at least one job has.
+- **No made-up jobs.** The app shows only jobs from the API. The 12 sample jobs in `data/dashboardJobs.ts` are test data.
 - **Applying.** "View and apply" opens the company's page in a new tab. "Mark applied" only records it; nothing is sent to the company.
 - **Search and filters.** They look through the loaded jobs, so nothing older than the newest 100. They combine, and stay in place between Home and Jobs. Searching from any other tab opens Jobs.
 - **Profile completeness.** Worked out from the onboarding answers in `lib/profileCompleteness.ts`: 45 to start with, up to 100. The resume adds the most, 15. While it is switched off, the other answers are scaled up so that 100 can still be reached.

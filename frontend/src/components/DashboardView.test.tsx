@@ -43,7 +43,7 @@ function Harness(props: Props) {
   );
 }
 
-/** Without changes: the sample user. */
+/** Without changes: a dashboard with the sample test jobs and no account. */
 function renderDashboard(changes: Partial<Props> = {}) {
   const handlers = {
     onToggleTheme: vi.fn(),
@@ -111,11 +111,11 @@ function openTab(name: RegExp) {
 const card = (name: RegExp) => screen.getByRole('article', { name });
 
 describe('DashboardView', () => {
-  it('greets the user and shows the first six jobs, marked as samples', () => {
+  it('greets the user and shows the first six jobs, with no sample label', () => {
     renderDashboard();
 
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Asha – 12 jobs matched');
-    expect(screen.getByText('Sample jobs')).toBeInTheDocument();
+    expect(screen.queryByText('Sample jobs')).not.toBeInTheDocument();
     expect(screen.getAllByRole('article')).toHaveLength(6);
   });
 

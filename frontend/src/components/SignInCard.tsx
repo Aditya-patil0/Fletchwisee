@@ -9,11 +9,10 @@ interface SignInCardProps {
   /** Gets the whole dashboard, which the API returns with the session. */
   onSignedIn: (dashboard: Dashboard) => void;
   /** Opens the app without Google or the API. Only shown in local development. */
-  onUseSampleUser: () => void;
 }
 
 /** Sign-in with Google, the only way to sign in. The first sign-in also creates the account. */
-export function SignInCard({ onSignedIn, onUseSampleUser }: SignInCardProps) {
+export function SignInCard({ onSignedIn }: SignInCardProps) {
   const buttonRef = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string | null>(
     isGoogleConfigured ? null : 'Google sign-in is not set up yet.'
@@ -107,15 +106,6 @@ export function SignInCard({ onSignedIn, onUseSampleUser }: SignInCardProps) {
           </p>
         )}
 
-        {import.meta.env.DEV && (
-          <button
-            type="button"
-            onClick={onUseSampleUser}
-            className="mt-5 h-[40px] w-full cursor-pointer rounded-[9px] border border-dashed border-[#BFC6D4] text-[13px] font-semibold text-[#545A68] transition-colors hover:bg-[#F9FAFC] focus-visible:ring-2 focus-visible:ring-[#7C5CFF] focus-visible:outline-none"
-          >
-            Continue as sample user (development only)
-          </button>
-        )}
       </section>
 
       <div className="mt-0.5 flex items-center justify-center gap-2 text-[12.5px] text-[#A89FC0]">

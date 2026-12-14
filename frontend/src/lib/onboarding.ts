@@ -23,34 +23,3 @@ export function getMaxCompletedStep(saved: OnboardingRecord): number {
   if (saved.preferences) return 1;
   return saved.profile ? 0 : -1;
 }
-
-/*
- * The sample user exists in local development only and has no account, so this browser keeps their
- * answers. Everyone else's are saved by the API.
- */
-const SAMPLE_KEY = 'fletchwise_sample_v1';
-
-export function loadSampleAnswers(): OnboardingRecord {
-  try {
-    return JSON.parse(window.localStorage.getItem(SAMPLE_KEY) ?? '{}') as OnboardingRecord;
-  } catch {
-    return {}; // storage blocked or data unreadable: start again
-  }
-}
-
-export function saveSampleAnswers(changes: OnboardingRecord): void {
-  try {
-    const answers = { ...loadSampleAnswers(), ...changes };
-    window.localStorage.setItem(SAMPLE_KEY, JSON.stringify(answers));
-  } catch {
-    // Storage is blocked. The answers still work until the page is reloaded.
-  }
-}
-
-export function deleteSampleAnswers(): void {
-  try {
-    window.localStorage.removeItem(SAMPLE_KEY);
-  } catch {
-    // Storage is blocked, so there is nothing to delete.
-  }
-}

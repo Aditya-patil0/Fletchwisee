@@ -115,11 +115,8 @@ public sealed class HealthMonitor(
 
         var sent = new List<string>();
         foreach (var p in problems)
-            if (await ClaimAsync(p.Key, p.Subject, now, ct))
-            {
-                await alerts.SendAsync(p.Subject, p.Lines, ct);
+            if (await ClaimAsync(p.Key, p.Subject, now, ct) && await SendOrReleaseAsync(p.Key, p.Subject, p.Lines, ct))
                 sent.Add(p.Key);
-            }
 
         // 6. The daily report, once a day after its time.
         if (TimeOnly.TryParseExact(o.DailyReportTime, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var reportAt)
@@ -129,11 +126,8 @@ public sealed class HealthMonitor(
             if (!await db.AdminAlerts.AnyAsync(a => a.Key == key, ct))
             {
                 var (subject, lines) = await DailyReportAsync(today, dayStart, now, slotTimes, ct);
-                if (await ClaimAsync(key, subject, now, ct))
-                {
-                    await alerts.SendAsync(subject, lines, ct);
+                if (await ClaimAsync(key, subject, now, ct) && await SendOrReleaseAsync(key, subject, lines, ct))
                     sent.Add(key);
-                }
             }
         }
         return sent;
@@ -215,6 +209,19 @@ public sealed class HealthMonitor(
             return $"{Get("sent")} sent, {Get("ready") + Get("sending")} waiting, {Get("failed")} failed, "
                 + $"{Get("bounced") + Get("complained")} bounced or marked as spam.";
         }
+    }
+
+    /// <summary>
+    /// Emails a claimed alert. When it reached no admin (the provider is down, email is not set up, or there is no
+    /// admin), the claim is removed, so the next check tries again instead of losing the alert.
+    /// </summary>
+    private async Task<bool> SendOrReleaseAsync(string key, string subject, IReadOnlyList<string> lines, CancellationToken ct)
+    {
+        if (await alerts.SendAsync(subject, lines, ct) > 0) return true;
+        await db.AdminAlerts.Where(a => a.Key == key).ExecuteDeleteAsync(ct);
+        db.ChangeTracker.Clear();
+        logger.LogWarning("Admin alert {Key} reached no admin; it is tried again on the next check", key);
+        return false;
     }
 
     /// <summary>Stores the alert's key. False when it is already stored, so the alert was emailed before.</summary>
