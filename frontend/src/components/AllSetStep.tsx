@@ -14,6 +14,8 @@ interface AllSetStepProps {
   alertSlots: AlertSlot[];
   /** Plays the looping check mark, stars and arrow animations. */
   celebrating: boolean;
+  /** A paid plan chosen in onboarding: the button leads to its payment page instead of the dashboard. */
+  paidChoice?: PlanId | null;
   onOpenDashboard: () => void;
 }
 
@@ -41,6 +43,7 @@ export function AllSetStep({
   plan,
   alertSlots,
   celebrating,
+  paidChoice = null,
   onOpenDashboard,
 }: AllSetStepProps) {
   const cleanName = firstName.trim() || 'there';
@@ -330,7 +333,11 @@ export function AllSetStep({
           onClick={onOpenDashboard}
           className="group inline-flex h-[46px] cursor-pointer items-center justify-center gap-2 rounded-[10px] bg-[#2563EB] px-7 text-[14.5px] font-semibold text-white shadow-[0_6px_20px_rgba(37,99,235,0.38)] transition-all duration-150 hover:bg-[#1D4ED8] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2 whitespace-nowrap"
         >
-          <span>Open my dashboard</span>
+          <span>
+            {paidChoice
+              ? `Continue to pay for ${paidChoice === 'pro' ? 'Pro' : 'Premium'}`
+              : 'Open my dashboard'}
+          </span>
           <motion.span
             aria-hidden="true"
             className="inline-flex items-center"
@@ -341,6 +348,13 @@ export function AllSetStep({
           </motion.span>
         </button>
       </div>
+
+      {paidChoice && (
+        <p className="mt-3 text-[12.5px] text-[#9B92B2]">
+          You get Free alerts until the payment goes through. You can also pay later from the Plan
+          tab.
+        </p>
+      )}
 
       {/* Footer Settings Note */}
       <p className="mt-5 text-[13px] text-[#7A8193]">

@@ -73,6 +73,7 @@ docs/                               design docs
 
 - Done: payment receipts (`Workers/Billing/PaymentReceipts`, run every minute by `ReceiptWorker`): one email per captured payment, claimed through `payments.receipt_sent_at` so it is never sent twice.
 - Done: data cleanup (`Workers/Housekeeping/DataCleanup`, once a day by `CleanupWorker`): deletes closed jobs after 30 days, finished emails after 180, fetch runs after 90, activity after 365, webhook ids after 30; payments, users and saved jobs are never deleted. Keep periods are in `Cleanup`.
+- Done: paid plan choice in onboarding: Pro or Premium can be chosen on the plan step; the All set step leads to that plan's payment page (`/dashboard/plan`). The account stays on Free until Razorpay confirms the payment.
 - Done: admin monitoring (`Workers/Alerts/HealthMonitor`, every 5 minutes by `MonitorWorker`, W7): emails the admins once per problem (key stored in `admin_alerts`) when a slot's fetch did not run, a run is stuck, alerts or emails wait too long, many emails fail, or the API has many server errors (`ApiErrorMiddleware` records them in `ApiErrorLog`); a daily report on the three slots at 21:00. `/api/health` checks the database, for an outside uptime monitor.
 - Not started: a rate limit on `POST /api/billing/subscribe`.
 

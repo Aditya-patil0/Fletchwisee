@@ -23,7 +23,7 @@ The React app in `frontend/`: what is built, how it is organised, and what is st
 | Onboarding 1: personal details | `PersonalDetailsCard`, `OnboardingSidebar` | Built, connected to the API |
 | Onboarding 2: job preferences | `JobPreferencesStep` | Built, connected to the API |
 | Onboarding 3: skills and companies | `SkillsCompaniesStep` | Built, connected to the API. The resume is [switched off](#switching-features-on) |
-| Onboarding 4: choose plan | `ChoosePlanStep` | Built. Only Free can be chosen, so there is nothing to save |
+| Onboarding 4: choose plan | `ChoosePlanStep` | Built. Free, Pro or Premium; a paid plan is paid for after the last step, so nothing is saved here |
 | Onboarding 5: alerts | `AlertsStep` | Built, connected to the API. Free plan options only |
 | Onboarding 6: all set | `AllSetStep`, `CelebrationCanvas` | Built |
 | Dashboard: home, jobs, saved | `DashboardView`, `DashboardSidebar`, `JobCard`, `JobFilterBar`, `JobDetailsModal` | Built, connected to the API. Shows the jobs the fetch worker stored |
@@ -231,14 +231,13 @@ A new user starts with sample answers from the design already filled in for ever
 | Plan | Price | Can be chosen |
 |---|---|---|
 | Free | ₹0 | Yes |
-| Pro | ₹399 a month (from the `plans` table) | No: "Upgrade from your dashboard" |
-| Premium | ₹799 a month (from the `plans` table) | No: "Upgrade from your dashboard" |
+| Pro | ₹399 a month (from the `plans` table) | "Choose Pro", when `billing.availablePlans` has it; otherwise "Not available yet" |
+| Premium | ₹799 a month (from the `plans` table) | "Choose Premium", the same way |
 
-**Paid plans are bought after onboarding**, from the dashboard's Plan tab (our payment page, Razorpay for the payment). Onboarding always finishes on Free, so this step only points there.
+**A paid plan is paid for after onboarding.** Choosing Pro or Premium only records the wish (App state `planChoice`, also kept in `sessionStorage` under `fletchwise.planChoice` so a reload keeps it). Every account finishes onboarding on Free. On the All set step the button reads "Continue to pay for Pro" and opens `/dashboard/plan` with that plan's payment page already open (`DashboardPlanTab` `checkoutPlan`, used once). Closing it without paying leaves the user on Free; they can pay later from the Plan tab. Nothing is sent to the API for this step.
 
 Prices and limits come from the `plans` table (see [schema.md](schema.md#1-plans)): every dashboard answer carries `billing.plans`, `readDashboard` hands them to `data/plans.ts`, and this step, the plan tab, the payment page and the admin billing tab read them with `usePlans()`. Changing a price or limit in the table is all it takes; the screens follow on the next dashboard answer. `data/plans.ts` holds only the words (tagline, period, extra features) and the values used before the first answer, which no screen shows before sign-in. The limit features ("1 alert / day", "3 jobs per email", "All matching jobs", "On-demand alerts") are written from the numbers. A feature with `needsResume` shows only while resumes are switched on.
 
-**WhatsApp and SMS.** The backend sends email only. The plan cards say "Email alerts", and the alerts step shows WhatsApp and SMS as "Coming soon".
 
 ## Alerts step
 
@@ -251,7 +250,7 @@ Only the Free plan can be chosen, so there is nothing to change on this screen y
 
 ## All set step
 
-Shows the chosen role, work mode, locations and plan, and the time of the first alert. Alerts are sent once the fetch and prepare workers exist.
+Shows the chosen role, work mode, locations and plan, and the time of the first alert. The plan badge is the plan the account has now (Free until a payment goes through). With a paid plan chosen, the button is "Continue to pay for …" and a note says Free alerts run until the payment goes through.
 
 ## Dashboard
 

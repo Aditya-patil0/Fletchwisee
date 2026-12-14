@@ -141,6 +141,13 @@ type DashboardLists = Pick<
 /** How long the user must be away before coming back loads the jobs again. */
 const REFRESH_AFTER_MS = 2 * 60_000;
 
+/** A paid plan chosen in onboarding, kept for this tab until the payment page opens, so a reload keeps it. */
+const PLAN_CHOICE_KEY = 'fletchwise.planChoice';
+const readPaidChoice = (): PlanId | null => {
+  const value = sessionStorage.getItem(PLAN_CHOICE_KEY);
+  return value === 'pro' || value === 'premium' ? value : null;
+};
+
 const NO_LISTS: DashboardLists = {
   roles: [],
   jobs: [],
@@ -204,6 +211,10 @@ export default function App() {
   const [skillsCompanies, setSkillsCompanies] =
     useState<SkillsCompaniesData>(DEFAULT_SKILLS_COMPANIES);
   const [selectedPlan, setSelectedPlan] = useState<PlanId | null>(null);
+  // The plan picked in onboarding. A paid one is only a wish until the payment page after the last step.
+  const [planChoice, setPlanChoice] = useState<PlanId | null>(null);
+  // The paid plan whose payment page the Plan tab opens once, right after onboarding.
+  const [checkoutAfterOnboarding, setCheckoutAfterOnboarding] = useState<PlanId | null>(null);
   const [alertsEnabled, setAlertsEnabled] = useState(true);
   const [alertSlots, setAlertSlots] = useState<AlertSlot[]>(FREE_PLAN_ALERTS.slots);
   // Highest completed step; -1 means none. Controls which steps and pages open.
@@ -296,6 +307,7 @@ export default function App() {
     );
     setSkillsCompanies(saved.skillsCompanies ?? DEFAULT_SKILLS_COMPANIES);
     setSelectedPlan(saved.selectedPlan ?? null);
+    setPlanChoice(readPaidChoice() ?? saved.selectedPlan ?? null);
     setAlertsEnabled(saved.alertsEnabled ?? true);
     setAlertSlots(saved.alerts?.slots ?? FREE_PLAN_ALERTS.slots);
     setMaxCompletedStep(getMaxCompletedStep(saved));
@@ -391,10 +403,18 @@ export default function App() {
     if (await save({ skillsCompanies: completed })) goToStep(3);
   };
 
-  // Not sent to the API: only Free can be chosen, which every account starts with.
+  // A paid plan chosen in onboarding that can be bought now: the last step leads to its payment page.
+  const paidChoice =
+    planChoice && planChoice !== 'free' && lists.billing.availablePlans.includes(planChoice)
+      ? planChoice
+      : null;
+
+  // Not sent to the API: every account starts on Free, and a paid plan starts only when its payment goes through.
   const handlePlanSelect = (plan: PlanId) => {
-    setSelectedPlan(plan);
-    if (!account) saveSampleAnswers({ selectedPlan: plan });
+    setPlanChoice(plan);
+    if (plan === 'free') sessionStorage.removeItem(PLAN_CHOICE_KEY);
+    else sessionStorage.setItem(PLAN_CHOICE_KEY, plan);
+    if (!account) saveSampleAnswers({ selectedPlan: 'free' });
     setMaxCompletedStep((prev) => Math.max(prev, 3));
     goToStep(4);
   };
@@ -600,6 +620,8 @@ export default function App() {
           recentAlerts={lists.recentAlerts}
           billing={lists.billing}
           onBillingChange={handleBillingChange}
+          checkoutPlan={checkoutAfterOnboarding}
+          onCheckoutOpened={() => setCheckoutAfterOnboarding(null)}
           profile={profile}
           jobPreferences={jobPreferences}
           skillsCompanies={skillsCompanies}
@@ -814,7 +836,8 @@ export default function App() {
                 {onboardingStep === 3 && (
                   <ChoosePlanStep
                     firstName={firstName}
-                    selectedPlan={selectedPlan}
+                    selectedPlan={planChoice}
+                    availablePlans={lists.billing.availablePlans}
                     onSelectPlan={handlePlanSelect}
                     onBack={() => goToStep(2)}
                   />
@@ -836,7 +859,16 @@ export default function App() {
                     plan={selectedPlan ?? 'free'}
                     alertSlots={['morning']}
                     celebrating={isCelebrating}
-                    onOpenDashboard={() => navigate('/dashboard')}
+                    paidChoice={paidChoice}
+                    onOpenDashboard={() => {
+                      sessionStorage.removeItem(PLAN_CHOICE_KEY);
+                      if (paidChoice) {
+                        setCheckoutAfterOnboarding(paidChoice);
+                        navigate('/dashboard/plan');
+                      } else {
+                        navigate('/dashboard');
+                      }
+                    }}
                   />
                 )}
               </motion.section>

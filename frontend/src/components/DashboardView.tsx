@@ -43,6 +43,9 @@ interface DashboardViewProps {
   billing: Billing;
   /** Called with the new dashboard after a plan was bought or cancelled. */
   onBillingChange: (dashboard: Dashboard) => void;
+  /** A paid plan whose payment page the Plan tab opens once, right after onboarding. */
+  checkoutPlan?: PlanId | null;
+  onCheckoutOpened?: () => void;
   profile: UserProfileData;
   jobPreferences: JobPreferencesData;
   skillsCompanies: SkillsCompaniesData;
@@ -95,6 +98,8 @@ export function DashboardView({
   recentAlerts,
   billing,
   onBillingChange,
+  checkoutPlan = null,
+  onCheckoutOpened,
   profile,
   jobPreferences,
   skillsCompanies,
@@ -504,6 +509,8 @@ export function DashboardView({
               fullName={profile.fullName}
               billing={billing}
               onBillingChange={onBillingChange}
+              checkoutPlan={checkoutPlan}
+              onCheckoutOpened={onCheckoutOpened}
             />
           )}
 

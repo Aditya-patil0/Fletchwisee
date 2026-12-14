@@ -293,7 +293,7 @@ sequenceDiagram
 
 ### Buying a paid plan
 
-Built. The browser never changes the plan: Razorpay's webhook does, and the page waits until the dashboard shows it.
+Built. The browser never changes the plan: Razorpay's webhook does, and the page waits until the dashboard shows it. The payment page opens from "Upgrade to Pro" on the Plan tab, or straight after onboarding when Pro or Premium was chosen on the plan step.
 
 ```mermaid
 sequenceDiagram
