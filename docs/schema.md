@@ -1,6 +1,6 @@
 # Database schema
 
-PostgreSQL 16, accessed only through EF Core (Npgsql). 20 tables, created by 14 migrations. This is the v2 schema for the 3-worker flow.
+PostgreSQL 16, accessed only through EF Core (Npgsql). 20 tables, created by 15 migrations. This is the v2 schema for the 3-worker flow.
 
 Flow diagrams are in [flows.md](flows.md).
 
@@ -24,7 +24,7 @@ Source of truth in code: entities in `backend/src/JobAlert.Core/Entities/`, mapp
 | 1 | plans | InitCore | Lookup (seed) | Plan limits: slots per day, jobs per email |
 | 2 | company_types | InitCore, ProfileAndDashboard | Lookup (seed) | service, product, startup, gcc |
 | 3 | roles | InitCore | Lookup (admin) | Job roles with title keywords for matching |
-| 4 | users | InitCore, PasswordSignIn, ProfileAndDashboard, RemovePasswordSignIn | Identity | One row per user, who signs in with Google |
+| 4 | users | InitCore, PasswordSignIn, ProfileAndDashboard, RemovePasswordSignIn, ClearGoogleIdPlaceholders | Identity | One row per user, who signs in with Google |
 | 5 | user_preferences | InitCore, ProfileAndDashboard | Preferences | Filters, skills and experience, 1:1 with users |
 | 6 | user_roles | InitCore, ProfileAndDashboard | Preferences (join) | Roles each user follows |
 | 7 | user_company_types | InitCore | Preferences (join) | Company types each user follows |
@@ -56,6 +56,7 @@ Source of truth in code: entities in `backend/src/JobAlert.Core/Entities/`, mapp
 | `RemovePasswordSignIn` | `users`: drops `username`, `password_hash` and `password_changed_at` with their index and checks. `google_sub` stays nullable for accounts made with a password, which get their Google id at the next Google sign-in. `Down` adds the columns back empty and gives accounts without a Google id a placeholder, so they cannot sign in |
 | `UpdatePlanPrices` | `plans`: Pro from 200 to 399 and Premium from 1000 to 799 (data only, no schema change). `Down` puts the old prices back |
 | `UpdateFreeJobsPerEmail` | `plans`: Free from 4 to 3 jobs per email (data only, no schema change). `Down` puts 4 back |
+| `ClearGoogleIdPlaceholders` | `users`: sets `google_sub` back to NULL where an undo of `RemovePasswordSignIn` left the placeholder `none-<id>`, so the owner is linked to Google by email at the next sign-in (data only). `Down` does nothing |
 | `PaymentReceiptSentAt` | `payments.receipt_sent_at` (nullable). Payments already stored are set to their `created_at`, so nobody gets a late receipt. `Down` drops the column |
 | `AdminAlerts` | Creates `admin_alerts` with a unique index on `key` and an index on `sent_at`. `Down` drops it |
 | `AllowOnDemandSlot` | `notification_schedule.slot_type` also allows `on_demand`. `Down` deletes the on-demand rows first (their emails keep their slot type), then puts the old rule back |

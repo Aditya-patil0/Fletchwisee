@@ -499,6 +499,7 @@ export default function App() {
     setLists(newLists);
     setAlertsEnabled(saved.alertsEnabled ?? true); // an unsubscribe from an email turns them off
     setAlertSlots(saved.alerts?.slots ?? FREE_PLAN_ALERTS.slots); // a smaller plan switches times off
+    setSelectedPlan(saved.selectedPlan ?? null); // a plan paid for meanwhile shows at once
     return newLists.jobs.filter((job) => !known.has(job.id)).length;
   };
 
