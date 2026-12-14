@@ -329,7 +329,7 @@ nginx adds these to every answer, pages and API alike. They are in `frontend/sec
 
 | Header | Value and why |
 |---|---|
-| `Content-Security-Policy` | Only our own scripts run, plus Google sign-in (`accounts.google.com/gsi`) and Razorpay checkout (`*.razorpay.com`). Fonts come from Google Fonts. Any https image is allowed, for Google profile photos. `style-src` allows inline styles, which React uses. `frame-ancestors 'none'`: no site may frame ours |
+| `Content-Security-Policy` | Only our own scripts run, plus Google sign-in (`accounts.google.com/gsi`) and Razorpay checkout (`*.razorpay.com`). Fonts come from Google Fonts. The city search may call Photon and Open-Meteo (`connect-src`); without them the browser would block it and only the built-in cities would show. Any https image is allowed, for Google profile photos. `style-src` allows inline styles, which React uses. `frame-ancestors 'none'`: no site may frame ours |
 | `X-Frame-Options` | `DENY`, the same for older browsers |
 | `X-Content-Type-Options` | `nosniff` |
 | `Referrer-Policy` | `strict-origin-when-cross-origin`: other sites never see a path such as an unsubscribe link |
