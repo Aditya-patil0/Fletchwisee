@@ -144,7 +144,7 @@ Code is in `JobAlert.Api/Profile/`. The app makes one call to open, and one for 
 - **Same rules as the emails.** The prepare worker must match jobs in the same way. Change both together.
 - **Saving.** `PUT /api/me/details` takes any of the four parts and leaves the others as they are. Saving `alertSlots` is the last onboarding step: it creates the `notification_schedule` rows (07:30, 13:30, 18:30), limited by the plan, and sets `onboarding_completed`. After onboarding the Alerts tab saves `alertSlots` again to change the times: rows are switched on or off, and a time switched off while it waits to be prepared (`pending`) goes back to `idle`, so it does not send.
 - **Phone numbers** are encrypted with AES-256-GCM, tied to the user's id. A number that cannot be read is logged and returned as null, so the user enters it again.
-- **Deleting the account** first ends, at Razorpay and at once (`IPaymentProvider.CancelNowAsync`, `cancel_at_cycle_end = 0`), every subscription of the user that is `active` or `past_due`, so a deleted user is never charged again; nothing is refunded. Each ended one is saved as `cancelled` at once, so a retry skips it. If Razorpay refuses or cannot be reached, nothing is deleted and the API answers 502 with the reason. Then it deletes the `users` row; the other tables follow by cascade, payments included.
+- **Deleting the account** first ends, at Razorpay and at once (`IPaymentProvider.CancelNowAsync`, `cancel_at_cycle_end = 0`), every subscription of the user that is `active` or `past_due`, so a deleted user is never charged again; nothing is refunded. Each ended one is saved as `cancelled` at once, so a retry skips it. If Razorpay refuses, the API asks it for the subscription's status (`IPaymentProvider.GetStatusAsync`): one that is already `cancelled`, `completed` or `expired` there is over (our row is stale because a webhook was lost or late), so it is marked `cancelled` and the deletion goes on. If the status is anything else, or cannot be read, nothing is deleted and the API answers 502 with the reason. Then it deletes the `users` row; the other tables follow by cascade, payments included.
 
 ## Planned abstractions (not created yet)
 
@@ -158,7 +158,7 @@ Code is in `JobAlert.Api/Profile/`. The app makes one call to open, and one for 
 
 | Route | Status |
 |-------|--------|
-| `GET /health`, `GET /api/health` | Done, returns `{ "status": "healthy" }` |
+| `GET /health`, `GET /api/health` | Done, returns `{ "status": "healthy" }`. `/health` only says the process runs. `/api/health` also checks the database and answers 503 `database unreachable` when it cannot be reached. It needs no session and is not rate limited, so it never opens a connection per request: `DatabaseHealth` (`Monitoring/`) keeps the answer for 5 seconds, calls that arrive together share one check, and a check that takes more than 3 seconds counts as down |
 | `POST /api/auth/google` | Done. Body `{ "credential": "<Google ID token>" }`. Sets the session cookie and returns the dashboard. 401 invalid token, 403 disabled user, 409 email in use, 503 Google not set up or not reachable |
 | `POST /api/auth/logout` | Done. Clears the cookie, 204 |
 | `GET /api/dashboard` | Done. Everything the app shows; see [Dashboard and profile](#dashboard-and-profile). 401 without a session |

@@ -20,6 +20,14 @@ public interface IPaymentProvider
     /// </summary>
     /// <exception cref="PaymentProviderException">The provider refused or could not be reached.</exception>
     Task CancelNowAsync(string subscriptionId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The subscription's status at the provider, in the provider's words (for Razorpay: created, authenticated, active,
+    /// pending, halted, cancelled, completed, expired, paused). Used to tell a subscription that is already over from one
+    /// that could not be reached.
+    /// </summary>
+    /// <exception cref="PaymentProviderException">The provider refused or could not be reached.</exception>
+    Task<string> GetStatusAsync(string subscriptionId, CancellationToken cancellationToken);
 }
 
 public class PaymentProviderException(string message, Exception? inner = null) : Exception(message, inner);

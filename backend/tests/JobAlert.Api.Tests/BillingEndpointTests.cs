@@ -264,6 +264,39 @@ public class BillingEndpointTests(PostgresFixture pg)
             Assert.False(await db.Users.AnyAsync(u => u.Id == id));
     }
 
+    [Theory]
+    [InlineData("cancelled")]
+    [InlineData("completed")]
+    [InlineData("expired")]
+    public async Task Deleting_an_account_works_when_razorpay_already_ended_the_plan(string providerStatus)
+    {
+        await using var api = new ApiFactory(await pg.CreateDatabaseAsync());
+        var id = await SignInAsync(api, "asha");
+        var client = await api.SignedInClientAsync("asha");
+        await PostWebhookAsync(api.CreateClient(), Event("subscription.charged", "sub_1", id.ToString()), "evt_1");
+
+        // The webhook that ended it was lost, so our row still says active. Razorpay refuses to end it again.
+        api.Payments.StatusWhenEndingRefused = providerStatus;
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync("/api/me")).StatusCode);
+        await using var db = api.NewContext();
+        Assert.False(await db.Users.AnyAsync(u => u.Id == id));
+    }
+
+    [Fact]
+    public async Task Deleting_an_account_is_still_refused_when_razorpay_says_the_plan_runs()
+    {
+        await using var api = new ApiFactory(await pg.CreateDatabaseAsync());
+        var id = await SignInAsync(api, "asha");
+        var client = await api.SignedInClientAsync("asha");
+        await PostWebhookAsync(api.CreateClient(), Event("subscription.charged", "sub_1", id.ToString()), "evt_1");
+
+        // Ending it failed and it is still active there, so it could still be charged: nothing is deleted.
+        api.Payments.StatusWhenEndingRefused = "active";
+        Assert.Equal(HttpStatusCode.BadGateway, (await client.DeleteAsync("/api/me")).StatusCode);
+        await using var db = api.NewContext();
+        Assert.True(await db.Users.AnyAsync(u => u.Id == id));
+    }
+
     [Fact]
     public async Task Deleting_an_account_without_a_paid_plan_does_not_call_razorpay()
     {
