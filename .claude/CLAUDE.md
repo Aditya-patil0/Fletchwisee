@@ -57,6 +57,7 @@ docs/                               design docs
 - Switched off: the resume features, with `VITE_RESUME_ENABLED` (`src/lib/features.ts`). Put new on/off settings there too.
 - Done: admin companies, roles and health APIs (`JobAlert.Api/Admin/`, `Admin*Controller`): companies list, add, edit, delete, reset failures, check slug; roles with keyword editing that rebuilds the matches of the last 48 h; a health report with an attention list. Every change is audited in `audit_log`. `JobRoleMatcher` (`Infrastructure/Jobs`) holds the role-match SQL.
 - Done: admin users and activity APIs (`UserAdmin`, `ActivityAdmin`). An admin cannot lock themselves out; the phone number never leaves the API.
+- Done: admin payments list (`PaymentAdmin`, `GET /api/admin/payments`), newest first with the user and plan, filtered by status; shown under Plans & billing.
 - Done: billing with Razorpay Subscriptions (`JobAlert.Api/Billing/`, `BillingController`, `Infrastructure/Billing/`, `BillingExpiryWorker`, our own payment page `CheckoutPage`). The webhook gives and ends plans, never the browser. Plans are bought only when their Razorpay plan id is set (`Razorpay__Plans__pro`, `__premium`), so leave premium empty until on-demand alerts exist. Details in the Billing section of backend-architecture.md.
 - Done: unsubscribe. `UnsubscribeLinks` (Infrastructure/Email) signs the user id; the link is in every email footer and the `List-Unsubscribe` headers; `POST /api/unsubscribe` (no session) and the `/unsubscribe` page. Switching alerts back on resubscribes. The send worker sends nothing without `App:PublicUrl`.
 - Done: the Brevo webhook (`POST /api/webhooks/brevo?key=`, `BrevoEvents`): bounces mark the email, spam complaints and Brevo unsubscribes also unsubscribe the user. Off without `Email__WebhookKey`.
@@ -64,7 +65,7 @@ docs/                               design docs
 - Done: admin alerts by email (`Workers/Alerts/AdminAlerts`), from the fetch worker when a company reaches the failure limit, every company failed, or a run crashed. Once per problem, never stops the run.
 - Done: admin repair actions (`AdminActions`): run a fetch slot again (`Workers/Fetch/ManualFetch`, same lock) and prepare a failed email again through the normal queue. Both audited; refusals give the reason.
 
-- Not started: our own receipt email, a rate limit on `POST /api/billing/subscribe`, an admin payments list.
+- Not started: our own receipt email, a rate limit on `POST /api/billing/subscribe`.
 
 ## Commands
 

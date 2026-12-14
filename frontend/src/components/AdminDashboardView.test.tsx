@@ -316,9 +316,30 @@ describe('AdminDashboardView', () => {
 
   it('shows the plans with the number of users from the API', async () => {
     renderAdmin('/admin/billing')
-    expect(screen.getByText(/Billing is coming soon/)).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Premium' })).toHaveTextContent('₹799')
     await waitFor(() => expect(screen.getByRole('region', { name: 'Free' })).toHaveTextContent('Users7'))
+  })
+
+  it('lists payments newest first and filters the ones to review on the server', async () => {
+    renderAdmin('/admin/billing')
+    const payments = await screen.findByRole('region', { name: 'Payments' })
+    await waitFor(() => expect(within(payments).getAllByRole('listitem')).toHaveLength(2))
+    const [paid, review] = within(payments).getAllByRole('listitem')
+    expect(paid).toHaveTextContent('Priya Sharma')
+    expect(paid).toHaveTextContent('priya@example.com · pro plan · pay_1')
+    expect(paid).toHaveTextContent('₹399')
+    expect(review).toHaveTextContent('Not matched to a userTo review')
+    expect(review).toHaveTextContent('stranger@example.com · pay_2')
+    expect(payments).toHaveTextContent('Showing 1–2 of 2 payments')
+
+    click('To review')
+    await waitFor(() => expect(within(payments).getAllByRole('listitem')).toHaveLength(1))
+    expect(api.state.calls).toContain('GET /api/admin/payments?status=review&page=1&pageSize=20')
+  })
+
+  it('says when there are no payments yet', async () => {
+    renderAdmin('/admin/billing', { payments: [] })
+    expect(await screen.findByText('No payments yet.')).toBeInTheDocument()
   })
 
   describe('users', () => {
