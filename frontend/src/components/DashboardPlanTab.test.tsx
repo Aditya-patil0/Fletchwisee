@@ -51,6 +51,16 @@ describe('DashboardPlanTab', () => {
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
+  it('never says "Coming soon" for a plan the user already has the features of', () => {
+    renderTab({ plan: 'premium' });
+
+    expect(planCard('Premium').getByText('Current plan')).toBeInTheDocument();
+    expect(planCard('Free').getByText('Included in your plan')).toBeInTheDocument();
+    expect(planCard('Pro').getByText('Included in your plan')).toBeInTheDocument();
+    expect(screen.queryByText('Coming soon')).not.toBeInTheDocument();
+    expect(screen.queryByText('Paid plans are coming soon.')).not.toBeInTheDocument();
+  });
+
   it('offers only the plans that can be bought', () => {
     renderTab({ billing: PRO_ONLY });
 
