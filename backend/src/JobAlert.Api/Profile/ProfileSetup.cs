@@ -12,6 +12,7 @@ public static class ProfileSetup
         services.AddSingleton<PhoneProtector>();
         services.AddScoped<DashboardReader>();
         services.AddScoped<ProfileWriter>();
+        services.AddScoped<OnDemandAlerts>();
         return services;
     }
 }

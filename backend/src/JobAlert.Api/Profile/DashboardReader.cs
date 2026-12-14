@@ -39,7 +39,7 @@ public class DashboardReader(AppDbContext db, PhoneProtector phones, IOptions<Ra
                 // Unsubscribing from an email stops the alerts too, so the switch shows them as off.
                 AlertsEnabled = u.AlertsEnabled && u.UnsubscribedAt == null,
                 // The times that are switched on, earliest first, in the same statement.
-                AlertSlots = db.NotificationSchedules.Where(s => s.UserId == u.Id && s.IsEnabled)
+                AlertSlots = db.NotificationSchedules.Where(s => s.UserId == u.Id && s.IsEnabled && s.SlotType != NotificationSchedule.OnDemand)
                     .OrderBy(s => s.LocalTime).Select(s => s.SlotType).ToList(),
                 Preferences = p,
                 Roles = (from ur in db.UserRoles

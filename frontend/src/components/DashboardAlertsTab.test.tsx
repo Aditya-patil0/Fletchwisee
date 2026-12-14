@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { RecentAlert } from '../api/dashboard';
 import type { AlertSlot } from './AlertsStep';
@@ -7,10 +7,15 @@ import { DashboardAlertsTab } from './DashboardAlertsTab';
 function renderTab(
   enabled: boolean,
   recentAlerts: RecentAlert[] = [],
-  { slots = ['morning'], maxSlots = 1 }: { slots?: AlertSlot[]; maxSlots?: number } = {}
+  {
+    slots = ['morning'],
+    maxSlots = 1,
+    onDemand = false,
+  }: { slots?: AlertSlot[]; maxSlots?: number; onDemand?: boolean } = {}
 ) {
   const onEnabledChange = vi.fn();
   const onSlotsChange = vi.fn();
+  const onSendNow = vi.fn(() => Promise.resolve());
   render(
     <DashboardAlertsTab
       theme="dark"
@@ -22,9 +27,11 @@ function renderTab(
       maxSlots={maxSlots}
       isSaving={false}
       onSlotsChange={onSlotsChange}
+      onDemand={onDemand}
+      onSendNow={onSendNow}
     />
   );
-  return Object.assign(onEnabledChange, { onSlotsChange });
+  return Object.assign(onEnabledChange, { onSlotsChange, onSendNow });
 }
 
 describe('DashboardAlertsTab', () => {
@@ -73,6 +80,27 @@ describe('DashboardAlertsTab', () => {
 
     fireEvent.click(screen.getByRole('checkbox', { name: /Morning/ }));
     expect(onSlotsChange).toHaveBeenCalledWith(['morning', 'evening']);
+  });
+
+  it('lets Premium ask for an email now, and not other plans or paused alerts', async () => {
+    const { onSendNow } = renderTab(true, [], { onDemand: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Send me new jobs now' }));
+    expect(onSendNow).toHaveBeenCalledOnce();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send me new jobs now' })).toBeEnabled());
+    cleanup();
+
+    renderTab(true);
+    expect(screen.getByRole('button', { name: 'Send me new jobs now' })).toBeDisabled();
+    expect(screen.getByText('Premium can ask for an email with new jobs at any time.')).toBeInTheDocument();
+    cleanup();
+
+    renderTab(false, [], { onDemand: true });
+    expect(screen.getByRole('button', { name: 'Send me new jobs now' })).toBeDisabled();
+  });
+
+  it('names an on-demand email in the recent alerts', () => {
+    renderTab(true, [{ id: 3, slot: 'on_demand', sentAt: '2026-12-11T05:00:00Z', jobCount: 2 }]);
+    expect(screen.getAllByRole('listitem')[0].textContent).toMatch(/^On-demand email.*2 jobs$/);
   });
 
   it('allows no more times than the plan includes', () => {

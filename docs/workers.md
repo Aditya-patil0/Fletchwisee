@@ -148,6 +148,8 @@ WHERE u.id = ns.user_id
 
 **Trigger.** Once at startup, then every `Prepare:IntervalSec` (60 s). It then runs batch after batch until no row is due.
 
+**On-demand rows.** A Premium user's `on_demand` row (set to pending by `POST /api/me/alerts/now`, never by W1) is claimed and prepared like any slot: the same new-jobs rule, the email's `slot_type` is `on_demand`, and the unique (user, slot, day) key allows one a day. The jobs it sends are not sent again by a later slot. W3 writes it as "your on-demand jobs" and "... for your on-demand alert".
+
 **Data access.** EF Core LINQ only, no raw SQL. Each query loads what the whole batch needs, so the number of queries does not grow with the number of users.
 
 **Claim (Queue 1).** In one transaction:

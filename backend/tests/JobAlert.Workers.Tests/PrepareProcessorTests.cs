@@ -140,6 +140,27 @@ public class PrepareProcessorTests(PostgresFixture pg) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task An_on_demand_request_is_prepared_like_a_slot_and_a_later_slot_does_not_repeat_its_jobs()
+    {
+        var user = await AddUserAsync(slots: [NotificationSchedule.OnDemand]);
+        var job = await AddJobAsync();
+
+        Assert.Equal(new PrepareBatchResult(1, 1, 0, 0, 0, 0), await RunAsync());
+        var email = await _db.EmailDeliveries.AsNoTracking().SingleAsync();
+        Assert.Equal(NotificationSchedule.OnDemand, email.SlotType);
+        Assert.Equal([job], await SentJobsAsync(user.Id));
+
+        // The morning slot later the same day finds nothing new.
+        _db.NotificationSchedules.Add(new NotificationSchedule
+        {
+            UserId = user.Id, SlotType = "morning", LocalTime = new TimeOnly(7, 30), Status = "pending",
+            NextRunAt = DateTimeOffset.UtcNow.AddMinutes(-1), CreatedAt = Now, UpdatedAt = Now,
+        });
+        await _db.SaveChangesAsync();
+        Assert.Equal(new PrepareBatchResult(1, 0, 1, 0, 0, 0), await RunAsync());
+    }
+
+    [Fact]
     public async Task Leaves_out_jobs_that_do_not_fit_the_user()
     {
         var user = await AddUserAsync();

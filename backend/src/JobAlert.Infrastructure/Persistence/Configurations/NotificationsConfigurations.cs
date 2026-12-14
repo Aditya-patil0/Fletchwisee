@@ -14,7 +14,7 @@ internal class NotificationScheduleConfiguration : IEntityTypeConfiguration<Noti
     {
         b.ToTable("notification_schedule", t =>
         {
-            t.HasCheckConstraint("ck_notification_schedule_slot_type", "slot_type IN ('morning','afternoon','evening')");
+            t.HasCheckConstraint("ck_notification_schedule_slot_type", "slot_type IN ('morning','afternoon','evening','on_demand')");
             t.HasCheckConstraint("ck_notification_schedule_status", "status IN ('idle','pending','processing','sent','skipped','failed')");
             t.HasCheckConstraint("ck_notification_schedule_pending_next_run", "status <> 'pending' OR next_run_at IS NOT NULL");
         });

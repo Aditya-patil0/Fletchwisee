@@ -1,4 +1,5 @@
-import { Check, Clock, Lock } from 'lucide-react';
+import { useState } from 'react';
+import { Check, Clock, Loader2, Lock, Send } from 'lucide-react';
 import type { RecentAlert } from '../api/dashboard';
 import { ALERT_CHANNELS, ALERT_SLOTS, FREE_PLAN_ALERTS } from '../data/alertOptions';
 import type { AlertSlot } from './AlertsStep';
@@ -19,6 +20,10 @@ interface DashboardAlertsTabProps {
   isSaving: boolean;
   /** Saves new alert times, earliest first. */
   onSlotsChange: (slots: AlertSlot[]) => void;
+  /** True on a plan with on-demand alerts (Premium). */
+  onDemand: boolean;
+  /** Asks for an email with the new jobs now. */
+  onSendNow: () => Promise<void>;
 }
 
 const formatSentAt = (date: string) =>
@@ -43,8 +48,20 @@ export function DashboardAlertsTab({
   maxSlots,
   isSaving,
   onSlotsChange,
+  onDemand,
+  onSendNow,
 }: DashboardAlertsTabProps) {
   const canChoose = maxSlots > 1;
+  const [isSending, setIsSending] = useState(false);
+
+  const sendNow = async () => {
+    setIsSending(true);
+    try {
+      await onSendNow();
+    } finally {
+      setIsSending(false);
+    }
+  };
 
   const toggleSlot = (slot: AlertSlot) => {
     const next = slots.includes(slot) ? slots.filter((s) => s !== slot) : [...slots, slot];
@@ -175,6 +192,30 @@ export function DashboardAlertsTab({
               )}
             </div>
           </div>
+
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h3 className="text-[13px] font-bold">On-demand email</h3>
+              <p className={`mt-0.5 text-[12.5px] ${mutedText}`}>
+                {onDemand
+                  ? 'Get your new matching jobs now, without waiting for the next alert. One a day.'
+                  : 'Premium can ask for an email with new jobs at any time.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={!onDemand || !enabled || isSending}
+              onClick={sendNow}
+              className="inline-flex h-10 shrink-0 items-center gap-2 rounded-[10px] bg-[#2563EB] px-4 text-[13px] font-semibold text-white enabled:cursor-pointer enabled:hover:bg-[#1D4ED8] disabled:opacity-50"
+            >
+              {isSending ? (
+                <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
+              ) : (
+                <Send aria-hidden="true" className="h-4 w-4" />
+              )}
+              Send me new jobs now
+            </button>
+          </div>
         </section>
 
         <section className={`flex flex-col rounded-[16px] border p-5 backdrop-blur-sm ${panel}`}>
@@ -185,7 +226,10 @@ export function DashboardAlertsTab({
                 <li key={id} className="flex items-center justify-between gap-3 text-[13px]">
                   <span>
                     <span className="block font-semibold">
-                      {ALERT_SLOTS.find((option) => option.id === slot)?.label ?? slot} email
+                      {slot === 'on_demand'
+                        ? 'On-demand'
+                        : (ALERT_SLOTS.find((option) => option.id === slot)?.label ?? slot)}{' '}
+                      email
                     </span>
                     <span className={`text-[12px] tabular-nums ${mutedText}`}>
                       {formatSentAt(sentAt)}

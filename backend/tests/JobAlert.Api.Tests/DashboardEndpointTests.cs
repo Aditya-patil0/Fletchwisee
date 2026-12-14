@@ -175,6 +175,52 @@ public class DashboardEndpointTests(PostgresFixture pg)
     }
 
     [Fact]
+    public async Task Premium_asks_for_an_email_now_once_at_a_time_and_once_a_day()
+    {
+        await using var api = await NewApiAsync();
+        var client = await OnboardedClientAsync(api);
+        const string Url = "/api/me/alerts/now";
+        static async Task<string?> Title(HttpResponseMessage r) => (await r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("title").GetString();
+
+        var free = await client.PostAsync(Url, null);
+        Assert.Equal(HttpStatusCode.Forbidden, free.StatusCode);
+        Assert.Equal("On-demand alerts are part of the Premium plan.", await Title(free));
+
+        await using (var db = api.NewContext())
+            await db.Users.ExecuteUpdateAsync(s => s.SetProperty(u => u.PlanId, (short)3)); // Premium
+        var asked = await client.PostAsync(Url, null);
+        Assert.Equal(HttpStatusCode.OK, asked.StatusCode);
+        Assert.StartsWith("We are looking for new jobs", (await asked.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("message").GetString());
+        await using (var db = api.NewContext())
+        {
+            var row = await db.NotificationSchedules.SingleAsync(s => s.SlotType == "on_demand");
+            Assert.Equal(("pending", true), (row.Status, row.NextRunAt <= DateTimeOffset.UtcNow));
+        }
+        Assert.Equal("Your on-demand email is already on its way.", await Title(await client.PostAsync(Url, null)));
+
+        // It is not one of the alert times, so the Alerts tab and the plan limit do not see it.
+        Assert.Equal(["morning"], (await GetAsync(client)).GetProperty("alertSlots").EnumerateArray().Select(s => s.GetString()));
+        Assert.True((await SaveAsync(client, new { alertSlots = new[] { "morning", "afternoon", "evening" } })).IsSuccessStatusCode);
+
+        // Once today's on-demand email exists, the next one is tomorrow.
+        await using (var db = api.NewContext())
+        {
+            var row = await db.NotificationSchedules.SingleAsync(s => s.SlotType == "on_demand");
+            row.Status = "idle";
+            db.EmailDeliveries.Add(new EmailDelivery
+            {
+                UserId = row.UserId, ScheduleId = row.Id, SlotType = "on_demand", PlanCode = "premium", Status = "sent",
+                LocalDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("Asia/Kolkata")).DateTime),
+            });
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal("You already had today's on-demand email. You can ask again tomorrow.", await Title(await client.PostAsync(Url, null)));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsJsonAsync("/api/me/alerts", new { enabled = false })).StatusCode);
+        Assert.Equal("Your alerts are paused. Switch them on first.", await Title(await client.PostAsync(Url, null)));
+    }
+
+    [Fact]
     public async Task Changing_roles_replaces_the_old_ones()
     {
         await using var api = await NewApiAsync();
