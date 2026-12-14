@@ -24,8 +24,9 @@ Greenhouse --> [W1 FETCH] --> jobs, job_roles, fetch_runs, companies
 | W1 | Fetch | `Fetch/FetchWorker` | `BackgroundService` | Checks every minute, fetches at 3 slot times | Jobs in, role matches stored, slots planned |
 | W2 | Prepare | `Prepare/PrepareWorker` | `BackgroundService` | Every 1 minute | Match jobs to each due user, create the email record |
 | W3 | Send | `Send/SendWorker` | `BackgroundService` | Every 150 seconds (2.5 min), one batch per run | Send via Brevo SMTP, retry, record the result |
-| W4 | Billing expiry | `Billing/BillingExpiryWorker` | `BackgroundService` | Every hour | Ends paid plans whose period is over (see below). Trimming logs is not built |
+| W4 | Billing expiry | `Billing/BillingExpiryWorker` | `BackgroundService` | Every hour | Ends paid plans whose period is over (see below) |
 | W5 | Payment receipts | `Billing/ReceiptWorker` | `BackgroundService` | Every minute | Emails a receipt for each new captured payment (see below) |
+| W6 | Data cleanup | `Housekeeping/CleanupWorker` | `BackgroundService` | Once a day, first run 10 minutes after start | Deletes rows past their keep period (see below) |
 
 Workers never call each other. They only read and write tables.
 
@@ -41,9 +42,10 @@ Registration order (in `ServiceCollectionExtensions.AddJobAlertWorkers`): recove
 | `Prepare` | `IntervalSec` 60, `BatchSize` 50, `CutoffHours` 48, `MaxAttempts` 3, `BackoffMinutes` [1, 5, 15] |
 | `Send` | `IntervalSec` 150, `BatchSize` 20, `RatePerSec` 10, `MaxAttempts` 5, `BackoffMinutes` [1, 5, 15, 30, 60] (last value repeats), `DailyLimit` 300, `MaxAgeHours` 3 |
 | `Email` | `Provider` (Brevo), `FromAddress`, `FromName`, `MessageIdDomain`, `Smtp`: `Host` smtp-relay.brevo.com, `Port` 587, `SecureSocketOptions` StartTls, `Username`, `Password` (SMTP key), `TimeoutSec` 30. Secrets come from `Email__Smtp__Username` and `Email__Smtp__Password` |
+| `Cleanup` | `IntervalHours` 24, `BatchSize` 2000, `ClosedJobDays` 30, `EmailDays` 180, `FetchRunDays` 90, `AuditDays` 365, `WebhookEventDays` 30. 0 or less keeps that table forever |
 | `Recovery` | `StuckAfterMinutes` 15, `StaleAfterHours` 3, `OrphanRunAfterHours` 1, `MaxAttempts` 3 (schedule rows), `EmailMaxAttempts` 5 (stuck emails, keep equal to `Send:MaxAttempts`) |
 
-Options classes: `FetchOptions`, `PrepareOptions`, `SendOptions`, `RecoveryOptions`. The original plan names the recovery keys `StuckMinutes` and `StaleHours`; the repo keeps `StuckAfterMinutes` and `StaleAfterHours`.
+Options classes: `FetchOptions`, `PrepareOptions`, `SendOptions`, `RecoveryOptions`, `CleanupOptions`. The original plan names the recovery keys `StuckMinutes` and `StaleHours`; the repo keeps `StuckAfterMinutes` and `StaleAfterHours`.
 
 ## W0: Startup recovery
 
@@ -245,6 +247,20 @@ Every hour `BillingExpiryWorker` runs `SubscriptionExpiry` (Infrastructure/Billi
 ## W5: Payment receipts
 
 Every minute `ReceiptWorker` runs `PaymentReceipts` in its own scope, catching all exceptions. It reads up to 50 captured payments that have a user, no `receipt_sent_at`, and were stored in the last 2 days, oldest first, with the user, plan and subscription in one query. For each it claims the receipt (an EF Core `ExecuteUpdate` that sets `receipt_sent_at` only where it is still null), then sends one email: amount, plan, paid on, renews on, the Razorpay payment id and a link to `/dashboard/plan` (`App:PublicUrl`). A busy provider (`Transient`) releases the claim, so the next run tries again; a rejected email is not tried again. A crash between the claim and the send loses that receipt rather than risking a second one. It sends nothing while `Email:FromAddress` or `Email:MessageIdDomain` is empty. Receipts are not counted in `Send:DailyLimit` and have no unsubscribe link, because they are not alerts. A payment left for review gets no receipt.
+
+## W6: Data cleanup
+
+`CleanupWorker` waits 10 minutes after start, then runs `DataCleanup` every `Cleanup:IntervalHours` in its own scope, catching all exceptions. Each table is deleted with EF Core `ExecuteDelete` in batches of `BatchSize`, oldest ids first, until a batch comes back short, so a large backlog never holds long locks.
+
+| Table | Deleted when | Kept by default |
+|---|---|---|
+| `jobs` | closed (`is_active` false) and `last_seen_at` older than `ClosedJobDays`, and no user saved or applied to it (`user_jobs`). Its `job_roles` and `user_job_deliveries` rows go with it (cascade) | 30 days |
+| `email_deliveries` | `queued_at` older than `EmailDays` and the status is final (sent, failed, bounced, complained). Its `user_job_deliveries` go with it | 180 days |
+| `fetch_runs` | `started_at` older than `FetchRunDays` and not running | 90 days |
+| `audit_log` | `created_at` older than `AuditDays` | 365 days |
+| `webhook_events` | `received_at` older than `WebhookEventDays` | 30 days |
+
+Never deleted: users, payments, subscriptions, plans, companies, roles, open jobs, and saved or applied jobs. Deleting the "already emailed" rows is safe because the prepare worker only looks at jobs first seen in the last `Prepare:CutoffHours` (48). Insights and Health read at most 30 days. The cut-off uses the app clock; a few seconds do not matter here. Several instances may run it at once: a second run finds nothing to delete. A run that deletes anything logs one line with the counts.
 
 ## Email templates (W3 step 3)
 

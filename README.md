@@ -81,10 +81,13 @@ W0 startup recovery runs once, first: migrations, then repairs stuck rows in bot
 |---|--------|------|-----|--------|
 | W0 | `StartupRecoveryService` | once at start | migrate, repair stuck rows | migrations and statements A to F done |
 | W1 | `FetchWorker` | checks every minute, fetches at 3 slot times | jobs in, role matches stored, slots planned | done |
-| W2 | `PrepareWorker` | every 1 minute | match jobs to each due user, create the email record | stub |
+| W2 | `PrepareWorker` | every 1 minute | match jobs to each due user, create the email record | done |
 | W3 | `SendWorker` | every 150 seconds | send via Brevo SMTP, retry, record the result | done, smoke test pending |
+| W4 | `BillingExpiryWorker` | every hour | return expired paid plans to Free | done |
+| W5 | `ReceiptWorker` | every minute | email a receipt for each new payment | done |
+| W6 | `CleanupWorker` | once a day | delete old closed jobs, emails, fetch runs, activity and webhook ids | done |
 
-The detailed steps of each worker are in the XML comments on its class. Settings are in the `Fetch`, `Prepare`, `Send` and `Recovery` sections of `appsettings.json`.
+The detailed steps of each worker are in the XML comments on its class. Settings are in the `Fetch`, `Prepare`, `Send`, `Recovery` and `Cleanup` sections of `appsettings.json`.
 
 Status flow of `notification_schedule`: `idle -> pending -> processing -> idle` (back to `pending` on error, `failed` after 3 attempts).
 Status flow of `email_deliveries`: `ready -> sending -> sent -> bounced | complained` (`sending -> ready` on retry, `sending -> failed` after 5 attempts).

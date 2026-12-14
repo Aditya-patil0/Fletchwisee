@@ -72,6 +72,7 @@ docs/                               design docs
 - Done: admin repair actions (`AdminActions`): run a fetch slot again (`Workers/Fetch/ManualFetch`, same lock) and prepare a failed email again through the normal queue. Both audited; refusals give the reason.
 
 - Done: payment receipts (`Workers/Billing/PaymentReceipts`, run every minute by `ReceiptWorker`): one email per captured payment, claimed through `payments.receipt_sent_at` so it is never sent twice.
+- Done: data cleanup (`Workers/Housekeeping/DataCleanup`, once a day by `CleanupWorker`): deletes closed jobs after 30 days, finished emails after 180, fetch runs after 90, activity after 365, webhook ids after 30; payments, users and saved jobs are never deleted. Keep periods are in `Cleanup`.
 - Not started: a rate limit on `POST /api/billing/subscribe`.
 
 ## Commands
