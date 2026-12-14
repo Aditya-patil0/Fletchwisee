@@ -439,7 +439,8 @@ describe('App', () => {
     answers['/api/unsubscribe?token=abc'] = () => new Response(null, { status: 204 })
     render(<App />)
     expect(await screen.findByRole('heading', { name: 'Stop job alert emails?' })).toBeInTheDocument()
-    expect(window.location.search).toBe('') // the token does not stay in the address
+    // The token does not stay in the address. It is removed just after the first draw, so wait for it.
+    await waitFor(() => expect(window.location.search).toBe(''))
     expect(calledUrls()).not.toContain('/api/unsubscribe?token=abc') // opening the page changes nothing
 
     fireEvent.click(screen.getByRole('button', { name: 'Unsubscribe' }))
