@@ -18,6 +18,7 @@ public class RateLimitTests(PostgresFixture pg)
             builder.UseSetting("RateLimits:PerMinute", "8");
             builder.UseSetting("RateLimits:SignInPerMinute", "3");
             builder.UseSetting("RateLimits:SlugChecksPerMinute", "2");
+            builder.UseSetting("RateLimits:SubscribesPerMinute", "2");
             builder.UseSetting("Email:WebhookKey", "key");
         }
     }
@@ -72,5 +73,24 @@ public class RateLimitTests(PostgresFixture pg)
         for (var i = 0; i < 12; i++)
             Assert.Equal(HttpStatusCode.NoContent,
                 (await webhook.PostAsJsonAsync("/api/webhooks/brevo?key=key", new { @event = "delivered" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Starting_a_paid_plan_is_limited_and_the_razorpay_webhook_is_not()
+    {
+        await using var api = new LimitedApi(await pg.CreateDatabaseAsync());
+        var user = await api.SignedInClientAsync("asha");
+
+        // Every try counts, also one Razorpay never sees, so a script cannot work around the limit.
+        for (var i = 0; i < 2; i++)
+            Assert.Equal(HttpStatusCode.BadRequest, (await user.PostAsJsonAsync("/api/billing/subscribe", new { plan = "gold" })).StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests,
+            (await user.PostAsJsonAsync("/api/billing/subscribe", new { plan = "pro" })).StatusCode);
+
+        // An unsigned call is refused by the webhook itself, never by the limiter.
+        var webhook = api.CreateClient();
+        for (var i = 0; i < 12; i++)
+            Assert.Equal(HttpStatusCode.BadRequest,
+                (await webhook.PostAsJsonAsync("/api/billing/razorpay/webhook", new { @event = "subscription.charged" })).StatusCode);
     }
 }

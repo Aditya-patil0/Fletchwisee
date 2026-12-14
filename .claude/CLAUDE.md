@@ -43,7 +43,7 @@ docs/                               design docs
 
 ## Current status
 
-- Done: schema (19 tables, 12 migrations: InitCore, JobsAndCompanies, Notifications, BillingAndAudit, WorkerOutbox, PasswordSignIn, ProfileAndDashboard, RemovePasswordSignIn, BillingWebhook, UpdatePlanPrices, UpdateFreeJobsPerEmail, PaymentReceiptSentAt); recovery migrations plus statements A to C; `/health`.
+- Done: schema (19 tables, 13 migrations: InitCore, JobsAndCompanies, Notifications, BillingAndAudit, WorkerOutbox, PasswordSignIn, ProfileAndDashboard, RemovePasswordSignIn, BillingWebhook, UpdatePlanPrices, UpdateFreeJobsPerEmail, ClearGoogleIdPlaceholders, PaymentReceiptSentAt); recovery migrations plus statements A to C; `/health`.
 - Done: `SendWorker` and `SendProcessor` (W3), `IEmailSender` with the Brevo SMTP sender (MailKit), the three HTML email templates and renderer, `GET /api/admin/settings` (read-only, admins only, secrets masked).
 - Done: Google sign-in in the API (`JobAlert.Api/Auth/`): `POST /api/auth/google`, `POST /api/auth/logout`, `GET /api/me`. Session is a JWT in an httpOnly cookie. Every new endpoint needs a session unless marked `[AllowAnonymous]`; admin ones add `[Authorize(Roles = "admin")]`.
 - Google is the only sign-in. Password sign-in was built and then removed on purpose (`RemovePasswordSignIn`); do not add it back without asking. Accounts made with a password have no `google_sub` and get one at their first Google sign-in, by email.
@@ -61,7 +61,7 @@ docs/                               design docs
 - Done: billing with Razorpay Subscriptions (`JobAlert.Api/Billing/`, `BillingController`, `Infrastructure/Billing/`, `BillingExpiryWorker`, our own payment page `CheckoutPage`). The webhook gives and ends plans, never the browser. Plans are bought only when their Razorpay plan id is set (`Razorpay__Plans__pro`, `__premium`), so leave premium empty until on-demand alerts exist. Details in the Billing section of backend-architecture.md.
 - Done: unsubscribe. `UnsubscribeLinks` (Infrastructure/Email) signs the user id; the link is in every email footer and the `List-Unsubscribe` headers; `POST /api/unsubscribe` (no session) and the `/unsubscribe` page. Switching alerts back on resubscribes. The send worker sends nothing without `App:PublicUrl`.
 - Done: the Brevo webhook (`POST /api/webhooks/brevo?key=`, `BrevoEvents`): bounces mark the email, spam complaints and Brevo unsubscribes also unsubscribe the user. Off without `Email__WebhookKey`.
-- Done: rate limits (`Auth/RateLimits.cs`): 300 a minute per user or address, 20 for sign-in and unsubscribe per address, 10 board checks per admin; health checks and the webhook are exempt. Add `[EnableRateLimiting(...)]` to any new endpoint that calls an outside service or works without a session.
+- Done: rate limits (`Auth/RateLimits.cs`): 300 a minute per user or address, 20 for sign-in and unsubscribe per address, 10 board checks per admin, 5 subscription starts per user; health checks and the Brevo and Razorpay webhooks are exempt. Add `[EnableRateLimiting(...)]` to any new endpoint that calls an outside service or works without a session.
 - Done: admin alerts by email (`Workers/Alerts/AdminAlerts`), from the fetch worker when a company reaches the failure limit, every company failed, or a run crashed. Once per problem, never stops the run.
 - Done: admin repair actions (`AdminActions`): run a fetch slot again (`Workers/Fetch/ManualFetch`, same lock) and prepare a failed email again through the normal queue. Both audited; refusals give the reason.
 

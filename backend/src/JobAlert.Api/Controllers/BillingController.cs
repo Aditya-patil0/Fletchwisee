@@ -4,6 +4,7 @@ using JobAlert.Api.Billing;
 using JobAlert.Api.Profile;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace JobAlert.Api.Controllers;
 
@@ -18,6 +19,7 @@ public class BillingController(BillingService billing, DashboardReader dashboard
 
     /// <summary>Starts a monthly subscription and returns what Razorpay's checkout needs. Nothing is charged yet.</summary>
     [HttpPost("subscribe")]
+    [EnableRateLimiting(RateLimits.Subscribe)]
     public async Task<ActionResult<SubscribeResult>> Subscribe(SubscribeRequest request, CancellationToken ct) =>
         this.ToResult(await billing.SubscribeAsync(User.GetUserId(), request.Plan, ct));
 

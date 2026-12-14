@@ -18,6 +18,9 @@ public class RateLimitOptions
 
     /// <summary>The admin's Greenhouse board check, per admin, because each check calls Greenhouse.</summary>
     public int SlugChecksPerMinute { get; set; } = 10;
+
+    /// <summary>Starting a paid plan, per user, because each start creates a subscription at Razorpay.</summary>
+    public int SubscribesPerMinute { get; set; } = 5;
 }
 
 /// <summary>
@@ -32,13 +35,16 @@ public static class RateLimits
     /// <summary>For endpoints that call an outside service on each request.</summary>
     public const string SlugCheck = "slug-check";
 
+    /// <summary>For starting a paid plan, which creates a Razorpay subscription each time.</summary>
+    public const string Subscribe = "subscribe";
+
     private static readonly TimeSpan Window = TimeSpan.FromMinutes(1);
 
     public static IServiceCollection AddRateLimits(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddOptions<RateLimitOptions>()
             .Bind(configuration.GetSection(RateLimitOptions.SectionName))
-            .Validate(o => o.PerMinute > 0 && o.SignInPerMinute > 0 && o.SlugChecksPerMinute > 0,
+            .Validate(o => o.PerMinute > 0 && o.SignInPerMinute > 0 && o.SlugChecksPerMinute > 0 && o.SubscribesPerMinute > 0,
                 "RateLimits values must be at least 1.")
             .ValidateOnStart();
 
@@ -50,6 +56,7 @@ public static class RateLimits
                     : Fixed(KeyOf(context), Options(context).PerMinute));
             o.AddPolicy(SignIn, context => Fixed("ip:" + context.GetClientAddress(), Options(context).SignInPerMinute));
             o.AddPolicy(SlugCheck, context => Fixed(KeyOf(context), Options(context).SlugChecksPerMinute));
+            o.AddPolicy(Subscribe, context => Fixed(KeyOf(context), Options(context).SubscribesPerMinute));
             o.OnRejected = async (rejected, ct) =>
             {
                 rejected.HttpContext.Response.Headers.RetryAfter = ((int)Window.TotalSeconds).ToString();
@@ -64,11 +71,11 @@ public static class RateLimits
 
     /// <summary>
     /// Health checks are called by monitors all the time. The Brevo webhook has its own key, and Brevo sends bursts
-    /// when many emails bounce at once.
+    /// when many emails bounce at once. Razorpay's webhook is proven by its signature.
     /// </summary>
     private static bool IsExempt(PathString path) =>
         path.StartsWithSegments("/health") || path.StartsWithSegments("/api/health")
-        || path.StartsWithSegments("/api/webhooks");
+        || path.StartsWithSegments("/api/webhooks") || path.StartsWithSegments("/api/billing/razorpay/webhook");
 
     /// <summary>The signed-in user, so people behind one office address do not share a limit; else the address.</summary>
     private static string KeyOf(HttpContext context) =>
