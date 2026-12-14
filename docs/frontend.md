@@ -46,7 +46,7 @@ The React app in `frontend/`: what is built, how it is organised, and what is st
 
 - **Where it lives.** `lib/navigation.ts`, without a router library. Use `navigate(path)` to open a page and `usePath()` to read the address. nginx and Vite return `index.html` for every address.
 - **Signed out.** Every address shows the sign-in screen, then opens that page after sign-in. Logout returns to `/`.
-- **Not allowed yet.** A step opens once the one before it is complete, and the dashboard once all are. Other addresses lead to the step to continue with, or to the dashboard (`allowedPath`).
+- **Not allowed yet.** A step opens once the one before it is complete, and the dashboard once all are. Other addresses lead to the step to continue with, or to the dashboard (`allowedPath`). An account that had already finished onboarding when it was opened (sign-in or reload) never gets an onboarding step again: an onboarding address in the browser, for example one kept from sign-up, opens the dashboard instead (`wasOnboarded` in `App.tsx`). A user who finishes onboarding in this visit still sees the All set step.
 - **Continuing.** Each step saves its answers when it is completed, so a user who comes back, on any device, continues at the first step that is not done.
 
 ## Layout
