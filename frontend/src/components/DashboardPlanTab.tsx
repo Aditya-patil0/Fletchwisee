@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Check } from 'lucide-react';
 import { cancelSubscription } from '../api/billing';
 import { errorMessage } from '../api/client';
@@ -16,6 +16,10 @@ interface DashboardPlanTabProps {
   billing: Billing;
   /** Called with the new dashboard when a plan was bought or cancelled. */
   onBillingChange: (dashboard: Dashboard) => void;
+  /** Opens this plan's payment page at once: the paid plan chosen in onboarding. */
+  checkoutPlan?: PlanId | null;
+  /** Called when that payment page was opened, so it is not opened again. */
+  onCheckoutOpened?: () => void;
 }
 
 const formatDate = (iso: string) =>
@@ -29,11 +33,12 @@ export function DashboardPlanTab({
   fullName,
   billing,
   onBillingChange,
+  checkoutPlan: startWith = null,
+  onCheckoutOpened,
 }: DashboardPlanTabProps) {
   const plans = usePlans();
   const isLight = theme === 'light';
   const { panel, mutedText } = getDashboardStyles(theme);
-  const [checkoutPlan, setCheckoutPlan] = useState<PlanId | null>(null);
   const [isCancelling, setIsCancelling] = useState(false);
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,6 +48,13 @@ export function DashboardPlanTab({
   // Someone with a paid plan, even a cancelled one, buys again only after it ends.
   const hasPaidPlan = subscription !== null;
   const isEnding = subscription?.status === 'cancelled' || subscription?.cancelAtPeriodEnd === true;
+  // The plan chosen in onboarding opens its payment page, if it can still be bought.
+  const [checkoutPlan, setCheckoutPlan] = useState<PlanId | null>(() =>
+    startWith && !hasPaidPlan && billing.availablePlans.includes(startWith) ? startWith : null
+  );
+  useEffect(() => {
+    if (startWith) onCheckoutOpened?.();
+  }, [startWith, onCheckoutOpened]);
 
   if (checkoutPlan) {
     return (

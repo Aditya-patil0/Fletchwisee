@@ -2,13 +2,14 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { ChoosePlanStep, type PlanId } from './ChoosePlanStep'
 
-function setup(selectedPlan: PlanId | null = null, firstName = 'Asha') {
+function setup(selectedPlan: PlanId | null = null, firstName = 'Asha', availablePlans = ['pro', 'premium']) {
   const onSelectPlan = vi.fn()
   const onBack = vi.fn()
   render(
     <ChoosePlanStep
       firstName={firstName}
       selectedPlan={selectedPlan}
+      availablePlans={availablePlans}
       onSelectPlan={onSelectPlan}
       onBack={onBack}
     />,
@@ -33,15 +34,28 @@ describe('ChoosePlanStep', () => {
     expect(onSelectPlan).toHaveBeenCalledWith('free')
   })
 
-  it('sends paid plans to the dashboard instead of choosing them here', () => {
+  it('chooses a paid plan, which is paid for after the last step', () => {
     const { onSelectPlan } = setup()
-    const buttons = screen.getAllByRole('button', { name: 'Upgrade from your dashboard' })
-    expect(buttons).toHaveLength(2)
-    buttons.forEach((button) => {
-      expect(button).toBeDisabled()
-      fireEvent.click(button)
-    })
+    fireEvent.click(screen.getByRole('button', { name: 'Choose Pro' }))
+    expect(onSelectPlan).toHaveBeenCalledWith('pro')
+    fireEvent.click(screen.getByRole('button', { name: 'Choose Premium' }))
+    expect(onSelectPlan).toHaveBeenCalledWith('premium')
+    expect(screen.getByText(/pay after the last step/)).toBeInTheDocument()
+  })
+
+  it('marks a chosen paid plan as selected', () => {
+    setup('premium')
+    expect(screen.getByRole('button', { name: 'Selected Premium' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Choose Pro' })).toBeInTheDocument()
+  })
+
+  it('cannot choose a paid plan while payments for it are not set up', () => {
+    const { onSelectPlan } = setup(null, 'Asha', ['pro'])
+    const off = screen.getByRole('button', { name: 'Not available yet' })
+    expect(off).toBeDisabled()
+    fireEvent.click(off)
     expect(onSelectPlan).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Choose Pro' })).toBeEnabled()
   })
 
   it('marks the saved plan as selected', () => {

@@ -328,6 +328,37 @@ describe('App', () => {
     expect(loadTheme()).toBe('light')
   })
 
+  it('lets a paid plan be chosen in onboarding and opens its payment page at the end', async () => {
+    const start = apiDashboard({ profile: PROFILE, billing: { availablePlans: ['pro', 'premium'], subscription: null } })
+    storeDetails(start)
+    window.history.replaceState(null, '', '/onboarding/personal')
+    answers['/api/auth/google'] = () => Response.json(start)
+    render(<App />)
+    await signIn()
+    await screen.findByLabelText('Full name')
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    await screen.findByRole('heading', { name: 'What roles are you looking for?' })
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    await screen.findByRole('heading', { name: /tell us what you're great at/i })
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    await screen.findByRole('heading', { name: 'Pick how fast you want jobs, Asha' })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Choose Pro' }))
+    expect(await screen.findByRole('heading', { name: 'Where should we reach you?' })).toBeInTheDocument()
+    expect(sessionStorage.getItem('fletchwise.planChoice')).toBe('pro') // kept if the page is reloaded
+
+    fireEvent.click(screen.getByRole('button', { name: 'Finish setup' }))
+    await screen.findByRole('heading', { name: /you're all set, asha!/i })
+    expect(screen.getByText(/You get Free alerts until the payment goes through/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to pay for Pro' }))
+
+    expect(await screen.findByRole('heading', { name: 'Fletchwise Pro' })).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/dashboard/plan')
+    expect(sessionStorage.getItem('fletchwise.planChoice')).toBeNull()
+    // Nothing was paid, so the account is still on Free.
+    expect(calledUrls()).not.toContain('/api/billing/subscribe')
+  })
+
   it('keeps the form open when saving fails', async () => {
     answers['/api/auth/google'] = () => Response.json(apiDashboard({ profile: PROFILE }))
     answers['/api/me/details'] = () => Response.json({ title: 'Choose another role.' }, { status: 400 })

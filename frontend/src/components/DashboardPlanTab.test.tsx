@@ -75,7 +75,13 @@ describe('DashboardPlanTab', () => {
     const inDashboard = features();
     unmount();
     render(
-      <ChoosePlanStep firstName="" selectedPlan={null} onSelectPlan={vi.fn()} onBack={vi.fn()} />
+      <ChoosePlanStep
+        firstName=""
+        selectedPlan={null}
+        availablePlans={[]}
+        onSelectPlan={vi.fn()}
+        onBack={vi.fn()}
+      />
     );
 
     expect(features()).toEqual(inDashboard);
@@ -88,6 +94,19 @@ describe('DashboardPlanTab', () => {
     });
 
     const openCheckoutPage = () => fireEvent.click(screen.getByRole('button', { name: 'Upgrade to Pro' }));
+
+    it('opens the payment page of the plan chosen in onboarding, once', () => {
+      const onCheckoutOpened = vi.fn();
+      renderTab({ billing: PRO_ONLY, checkoutPlan: 'pro', onCheckoutOpened });
+      expect(screen.getByRole('heading', { name: 'Fletchwise Pro' })).toBeInTheDocument();
+      expect(onCheckoutOpened).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows the plans instead when the chosen plan cannot be bought', () => {
+      renderTab({ billing: PRO_ONLY, checkoutPlan: 'premium', onCheckoutOpened: vi.fn() });
+      expect(screen.queryByRole('heading', { name: 'Fletchwise Premium' })).not.toBeInTheDocument();
+      expect(screen.getByRole('article', { name: 'Pro plan' })).toBeInTheDocument();
+    });
 
     it('shows our payment page with the price and the account, and can go back', () => {
       renderTab({ billing: PRO_ONLY });

@@ -5,21 +5,58 @@ export type PlanId = 'free' | 'pro' | 'premium';
 
 interface ChoosePlanStepProps {
   firstName: string;
-  /** The saved choice, or null before one is made. */
+  /** The choice made in this onboarding, or null before one is made. */
   selectedPlan: PlanId | null;
+  /** Paid plans that can be bought now. A paid plan missing here cannot be chosen. */
+  availablePlans: string[];
   onSelectPlan: (plan: PlanId) => void;
   onBack: () => void;
 }
 
-/** Paid plans are bought from the dashboard's Plan tab once onboarding is done, so here the button only says so. */
-function UpgradeLaterButton() {
+/**
+ * Chooses a paid plan. The payment comes after the last onboarding step, so this only records the choice.
+ * Switched off, with the reason, while payments are not set up for that plan.
+ */
+function ChoosePaidButton({
+  plan,
+  available,
+  selected,
+  onSelect,
+}: {
+  plan: Plan;
+  available: boolean;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  if (!available) {
+    return (
+      <button
+        type="button"
+        disabled
+        className="mt-7 flex h-[44px] w-full cursor-not-allowed items-center justify-center rounded-[10px] border border-[#E2E6EF] bg-[#F3F4F8] px-4 text-[14px] font-semibold text-[#5F6678] whitespace-nowrap"
+      >
+        Not available yet
+      </button>
+    );
+  }
   return (
     <button
       type="button"
-      disabled
-      className="mt-7 flex h-[44px] w-full cursor-not-allowed items-center justify-center rounded-[10px] border border-[#E2E6EF] bg-[#F3F4F8] px-4 text-[14px] font-semibold text-[#5F6678] whitespace-nowrap"
+      onClick={onSelect}
+      className={`mt-7 flex h-[44px] w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] border px-4 text-[14px] font-semibold transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5B45F5] focus-visible:ring-offset-2 whitespace-nowrap ${
+        selected
+          ? 'border-[#2563EB] bg-[#EFF4FF] text-[#1D4ED8]'
+          : 'border-[#2563EB] bg-[#2563EB] text-white hover:bg-[#1D4ED8]'
+      }`}
     >
-      Upgrade from your dashboard
+      {selected ? (
+        <>
+          <Check className="h-4 w-4 stroke-[2.5]" aria-hidden="true" />
+          <span>Selected {plan.name}</span>
+        </>
+      ) : (
+        `Choose ${plan.name}`
+      )}
     </button>
   );
 }
@@ -64,10 +101,14 @@ function PlanSummary({ plan, checkClass }: { plan: Plan; checkClass: string }) {
   );
 }
 
-/** Onboarding step 4: plan choice. Only Free can be chosen; Pro and Premium are shown for information. */
+/**
+ * Onboarding step 4: plan choice. Free starts at once; Pro and Premium are paid for after the last step, so until
+ * the payment goes through the user is on Free.
+ */
 export function ChoosePlanStep({
   firstName,
   selectedPlan,
+  availablePlans,
   onSelectPlan,
   onBack,
 }: ChoosePlanStepProps) {
@@ -88,7 +129,8 @@ export function ChoosePlanStep({
           {headingText}
         </h2>
         <p className="mt-1.5 text-[14.5px] font-normal text-[#9B92B2]">
-          Start free today. You can upgrade to Pro or Premium from your dashboard later.
+          Start free, or choose Pro or Premium and pay after the last step. You can change plans
+          from your dashboard later.
         </p>
       </div>
 
@@ -129,7 +171,11 @@ export function ChoosePlanStep({
         </article>
 
         {/* 2. PRO PLAN (Most Popular — Featured Glowing Cobalt Card) */}
-        <article className="flex flex-col justify-between rounded-[16px] bg-white p-6 text-[#14171F] ring-2 ring-[#2563EB] shadow-[0_0_32px_rgba(37,99,235,0.46),0_22px_52px_-14px_rgba(6,2,18,0.68)] sm:p-7">
+        <article
+          className={`flex flex-col justify-between rounded-[16px] bg-white p-6 text-[#14171F] shadow-[0_0_32px_rgba(37,99,235,0.46),0_22px_52px_-14px_rgba(6,2,18,0.68)] sm:p-7 ${
+            selectedPlan === 'pro' ? 'ring-4 ring-[#2563EB]' : 'ring-2 ring-[#2563EB]'
+          }`}
+        >
           <div>
             <div className="flex min-h-[26px] items-center justify-between gap-2">
               <h3 className="text-[17px] font-bold text-[#14171F]">Pro</h3>
@@ -141,11 +187,20 @@ export function ChoosePlanStep({
             <PlanSummary plan={plans.pro} checkClass="text-[#2563EB]" />
           </div>
 
-          <UpgradeLaterButton />
+          <ChoosePaidButton
+            plan={plans.pro}
+            available={availablePlans.includes('pro')}
+            selected={selectedPlan === 'pro'}
+            onSelect={() => onSelectPlan('pro')}
+          />
         </article>
 
         {/* 3. PREMIUM PLAN */}
-        <article className="flex flex-col justify-between rounded-[16px] bg-white p-6 text-[#14171F] shadow-[0_20px_50px_-14px_rgba(6,2,18,0.62)] sm:p-7">
+        <article
+          className={`flex flex-col justify-between rounded-[16px] bg-white p-6 text-[#14171F] shadow-[0_20px_50px_-14px_rgba(6,2,18,0.62)] sm:p-7 ${
+            selectedPlan === 'premium' ? 'ring-2 ring-[#5B45F5]' : ''
+          }`}
+        >
           <div>
             <div className="flex min-h-[26px] items-center justify-between gap-2">
               <h3 className="text-[17px] font-bold text-[#14171F]">Premium</h3>
@@ -154,7 +209,12 @@ export function ChoosePlanStep({
             <PlanSummary plan={plans.premium} checkClass="text-[#1F2433]" />
           </div>
 
-          <UpgradeLaterButton />
+          <ChoosePaidButton
+            plan={plans.premium}
+            available={availablePlans.includes('premium')}
+            selected={selectedPlan === 'premium'}
+            onSelect={() => onSelectPlan('premium')}
+          />
         </article>
       </div>
 
