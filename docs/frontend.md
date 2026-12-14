@@ -78,7 +78,7 @@ frontend/
     lib/pagination.ts        page count and range for lists
     data/dashboardJobs.ts    what a job card shows, and SAMPLE jobs for the sample user
     data/alertOptions.ts     alert channels and times, and what Free includes
-    data/plans.ts            the three plans: prices, features and limits
+    data/plans.ts            the three plans: words in code, prices and limits from the dashboard (`usePlans`)
     data/roles.ts            SAMPLE roles for the sample user
     data/skillsAndCompanies.ts  skills, experience, company and qualification lists
     data/locations.ts        dial codes, Indian states, built-in cities, city search
@@ -228,7 +228,7 @@ A new user starts with sample answers from the design already filled in for ever
 
 **There is no checkout.** Billing is out of scope for now, so the paid plans cannot be bought and no screen asks for payment details. The original design has a demo checkout that asks for card details without taking a payment; it was left out on purpose.
 
-Prices, limits and features are in `data/plans.ts`, which this step and the dashboard's plan tab both use. They match the `plans` table today (see [schema.md](schema.md#1-plans)); change both together, or load them from the API. A feature with `needsResume` shows only while resumes are switched on.
+Prices and limits come from the `plans` table (see [schema.md](schema.md#1-plans)): every dashboard answer carries `billing.plans`, `readDashboard` hands them to `data/plans.ts`, and this step, the plan tab, the payment page and the admin billing tab read them with `usePlans()`. Changing a price or limit in the table is all it takes; the screens follow on the next dashboard answer. `data/plans.ts` holds only the words (tagline, period, extra features) and the values used before the first answer, which no screen shows before sign-in. The limit features ("1 alert / day", "3 jobs per email", "All matching jobs", "On-demand alerts") are written from the numbers. A feature with `needsResume` shows only while resumes are switched on.
 
 **WhatsApp and SMS.** The Pro card lists them, but the backend sends email only. Build them, or change the text, before selling Pro.
 
@@ -288,7 +288,7 @@ Open `/admin`, or the "Admin" button in the dashboard's sidebar. "User view" ret
 | Health | Users, plan split, emails in the chosen period and the daily limit, the last fetch run, what needs attention, the last 10 fetch runs, the last 5 admin changes. A failed run's details have "Run the … fetch again" | `GET /api/admin/health?days=1, 7 or 30`, `POST /api/admin/fetch-runs` |
 | Catalog: companies | Search, filters (type, failing, inactive), pages of 10, add, edit, a switch to stop fetching, checking a board on Greenhouse, resetting the failure count, deleting | `/api/admin/companies`, `/api/admin/company-types` |
 | Catalog: roles | Search, add, edit the title keywords, switch a role off, match recent jobs again, delete. Shows followers and the jobs matched in the last 24 hours | `/api/admin/roles` |
-| Plans & billing | The three plans, their limits and number of users. Below them every payment, newest first, 20 a page, filtered by captured or to review; a payment matched to no user shows the payer's email. Read-only | `data/plans.ts`, the user counts from the health report, and `/api/admin/payments` |
+| Plans & billing | The three plans, their limits and number of users. Below them every payment, newest first, 20 a page, filtered by captured or to review; a payment matched to no user shows the payer's email. Read-only | `usePlans()` (the `plans` table, through the dashboard), the user counts from the health report, and `/api/admin/payments` |
 | Users | Search, filters (plan, status, admins, failed email), pages of 10, and a panel with preferences, alert times and the last 10 emails. The plan can be changed, admin access given or taken, and the user disabled (after asking) or enabled. A failed email has "Send again" | `/api/admin/users`, `POST /api/admin/emails/{id}/resend` |
 | Activity log | Every admin change, newest first, 20 a page, filtered by companies, roles or users. Opening one shows the fields that changed, before and after | `/api/admin/activity` |
 | Insights | For 7, 14 or 30 days: revenue, paid users, payments to review, emails delivered, bounced or spam, average send delay, successful fetch runs, sign-ups; charts of revenue, emails and new jobs by day; the fetch runs of each slot; the top roles and companies. "Export CSV" downloads the days | `GET /api/admin/insights?days=7, 14 or 30` |

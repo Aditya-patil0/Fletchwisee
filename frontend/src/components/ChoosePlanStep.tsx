@@ -1,5 +1,5 @@
 import { ArrowLeft, Check } from 'lucide-react';
-import { getPlanFeatures, PLANS, type Plan } from '../data/plans';
+import { getPlanFeatures, usePlans, type Plan } from '../data/plans';
 
 export type PlanId = 'free' | 'pro' | 'premium';
 
@@ -71,6 +71,7 @@ export function ChoosePlanStep({
   onSelectPlan,
   onBack,
 }: ChoosePlanStepProps) {
+  const plans = usePlans();
   const cleanName = firstName.trim();
   const headingText = cleanName
     ? `Pick how fast you want jobs, ${cleanName}`
@@ -104,7 +105,7 @@ export function ChoosePlanStep({
               <h3 className="text-[17px] font-bold text-[#14171F]">Free</h3>
             </div>
 
-            <PlanSummary plan={PLANS.free} checkClass="text-[#22A055]" />
+            <PlanSummary plan={plans.free} checkClass="text-[#22A055]" />
           </div>
 
           <button
@@ -137,7 +138,7 @@ export function ChoosePlanStep({
               </span>
             </div>
 
-            <PlanSummary plan={PLANS.pro} checkClass="text-[#2563EB]" />
+            <PlanSummary plan={plans.pro} checkClass="text-[#2563EB]" />
           </div>
 
           <ComingSoonButton />
@@ -150,7 +151,7 @@ export function ChoosePlanStep({
               <h3 className="text-[17px] font-bold text-[#14171F]">Premium</h3>
             </div>
 
-            <PlanSummary plan={PLANS.premium} checkClass="text-[#1F2433]" />
+            <PlanSummary plan={plans.premium} checkClass="text-[#1F2433]" />
           </div>
 
           <ComingSoonButton />

@@ -2,6 +2,7 @@ import type { AlertSlot } from '../components/AlertsStep';
 import type { WorkMode } from '../components/JobPreferencesStep';
 import { FREE_PLAN_ALERTS } from '../data/alertOptions';
 import { COUNTRY_DIAL_CODES } from '../data/locations';
+import { setPlanLimits, type PlanLimits } from '../data/plans';
 import type { DashboardJob } from '../data/dashboardJobs';
 import { COMPANY_TYPES, type CompanyTypeId } from '../data/skillsAndCompanies';
 import { formatTimeAgo } from '../lib/timeAgo';
@@ -21,6 +22,8 @@ export interface RecentAlert {
 export interface Billing {
   /** Plans that can be bought now. Empty while payments are not set up. */
   availablePlans: string[];
+  /** Every active plan with its price and limits, from the `plans` table. Kept in `data/plans.ts`. */
+  plans?: PlanLimits[];
   subscription: {
     plan: string;
     /** A cancelled plan runs to the end of the period that was paid for. */
@@ -130,6 +133,7 @@ function toJob(job: ApiDashboard['jobs'][number]): DashboardJob {
 export async function readDashboard(response: Response): Promise<Dashboard> {
   const { user, profile, preferences, skills, alertsEnabled, jobs, ...rest } =
     (await response.json()) as ApiDashboard;
+  setPlanLimits(rest.billing?.plans);
   return {
     user,
     saved: {

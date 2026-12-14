@@ -1,5 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 import { afterEach, vi } from 'vitest'
+import { resetPlans } from '../data/plans'
 
 // jsdom has no matchMedia. Report "prefers reduced motion" so animations stay out of the tests.
 window.matchMedia = (query) =>
@@ -18,4 +19,5 @@ window.matchMedia = (query) =>
 afterEach(() => {
   window.history.replaceState(null, '', '/')
   vi.unstubAllEnvs()
+  resetPlans()
 })

@@ -21,7 +21,12 @@ public record Dashboard(
 
 /// <param name="AvailablePlans">Plan codes that can be bought now. Empty while payments are not set up.</param>
 /// <param name="Subscription">The paid plan that is running, or null.</param>
-public record BillingDetails(IReadOnlyList<string> AvailablePlans, SubscriptionDetails? Subscription);
+/// <param name="Plans">Every active plan with its price and limits, from the plans table, cheapest first.</param>
+public record BillingDetails(IReadOnlyList<string> AvailablePlans, SubscriptionDetails? Subscription, IReadOnlyList<PlanDetails> Plans);
+
+/// <summary>One row of the plans table, so the app shows the prices and limits the workers use.</summary>
+/// <param name="JobsPerEmail">Null means every matching job.</param>
+public record PlanDetails(string Code, string Name, int PriceInr, int AlertsPerDay, int? JobsPerEmail, bool OnDemand);
 
 /// <param name="Plan">Plan code: pro or premium.</param>
 /// <param name="Status">active, past_due or cancelled. A cancelled plan runs to the end of the paid period.</param>

@@ -131,6 +131,23 @@ public class DashboardEndpointTests(PostgresFixture pg)
     }
 
     [Fact]
+    public async Task Gives_the_plans_from_the_plans_table()
+    {
+        await using var api = await NewApiAsync();
+        var client = await api.SignedInClientAsync("asha");
+        static string Plans(JsonElement d) => string.Join(" | ", d.GetProperty("billing").GetProperty("plans").EnumerateArray().Select(p =>
+            $"{p.GetProperty("code").GetString()} {p.GetProperty("priceInr").GetInt32()} {p.GetProperty("alertsPerDay").GetInt32()} " +
+            $"{(p.GetProperty("jobsPerEmail").ValueKind == JsonValueKind.Null ? "all" : p.GetProperty("jobsPerEmail").GetInt32().ToString())} {p.GetProperty("onDemand").GetBoolean()}"));
+
+        Assert.Equal("free 0 1 3 False | pro 399 3 all False | premium 799 3 all True", Plans(await GetAsync(client)));
+
+        // A price changed in the table is what the app shows next.
+        await using (var db = api.NewContext())
+            await db.Plans.Where(p => p.Code == "pro").ExecuteUpdateAsync(s => s.SetProperty(p => p.PriceInr, 449));
+        Assert.StartsWith("free 0 1 3 False | pro 449 ", Plans(await GetAsync(client)));
+    }
+
+    [Fact]
     public async Task Changing_roles_replaces_the_old_ones()
     {
         await using var api = await NewApiAsync();
