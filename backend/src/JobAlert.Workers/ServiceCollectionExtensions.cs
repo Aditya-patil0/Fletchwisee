@@ -2,6 +2,7 @@ using JobAlert.Core.Email;
 using JobAlert.Workers.Billing;
 using JobAlert.Workers.Alerts;
 using JobAlert.Workers.Fetch;
+using JobAlert.Workers.Housekeeping;
 using JobAlert.Workers.Prepare;
 using JobAlert.Workers.Recovery;
 using JobAlert.Workers.Send;
@@ -25,6 +26,7 @@ public static class ServiceCollectionExtensions
         services.Configure<FetchOptions>(configuration.GetSection(FetchOptions.SectionName));
         services.Configure<PrepareOptions>(configuration.GetSection(PrepareOptions.SectionName));
         services.Configure<SendOptions>(configuration.GetSection(SendOptions.SectionName));
+        services.Configure<CleanupOptions>(configuration.GetSection(CleanupOptions.SectionName));
 
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<IEmailTemplateRenderer, EmailTemplateRenderer>();
@@ -34,6 +36,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<PrepareProcessor>();
         services.AddScoped<SendProcessor>();
         services.AddScoped<PaymentReceipts>();
+        services.AddScoped<DataCleanup>();
 
         services.AddHostedService<StartupRecoveryService>();
         services.AddHostedService<FetchWorker>();
@@ -41,6 +44,7 @@ public static class ServiceCollectionExtensions
         services.AddHostedService<SendWorker>();
         services.AddHostedService<BillingExpiryWorker>();
         services.AddHostedService<ReceiptWorker>();
+        services.AddHostedService<CleanupWorker>();
 
         return services;
     }
