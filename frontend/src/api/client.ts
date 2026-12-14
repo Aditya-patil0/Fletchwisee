@@ -1,7 +1,8 @@
 const TIMEOUT_MS = 15_000;
 
 // Problems the API explains in a way we can show to the user.
-const EXPLAINED_STATUSES = [400, 401, 403, 404, 409, 429, 503];
+// 502 is ours when Razorpay cannot be reached; a 502 page from nginx has no title, so it gets the general message.
+const EXPLAINED_STATUSES = [400, 401, 403, 404, 409, 429, 502, 503];
 
 /** Calls the API. Throws an Error with a message to show to the user. */
 export async function send(

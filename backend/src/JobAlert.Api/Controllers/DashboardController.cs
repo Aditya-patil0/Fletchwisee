@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using JobAlert.Api.Admin;
 using JobAlert.Api.Auth;
+using JobAlert.Api.Billing;
 using JobAlert.Api.Profile;
 using JobAlert.Core.Entities;
 using JobAlert.Infrastructure.Persistence;
@@ -16,7 +17,7 @@ public record JobMarksRequest([Required] bool? Saved, [Required] bool? Applied);
 /// <summary>The signed-in user's dashboard: one call to load it, and one for each change.</summary>
 [ApiController]
 public class DashboardController(
-    AppDbContext db, DashboardReader reader, ProfileWriter writer, OnDemandAlerts onDemand, SessionCookie session) : ControllerBase
+    AppDbContext db, DashboardReader reader, ProfileWriter writer, OnDemandAlerts onDemand, BillingService billing, SessionCookie session) : ControllerBase
 {
     /// <summary>Profile, preferences, jobs, saved jobs and recent alerts. 401 without a session.</summary>
     [HttpGet("api/dashboard")]
@@ -90,11 +91,17 @@ public class DashboardController(
         return NoContent();
     }
 
-    /// <summary>Deletes the account with everything that belongs to it, and signs out.</summary>
+    /// <summary>
+    /// Deletes the account with everything that belongs to it, and signs out. A paid plan is ended at Razorpay first;
+    /// 502 with the reason, and nothing deleted, if that fails.
+    /// </summary>
     [HttpDelete("api/me")]
     public async Task<IActionResult> DeleteAccount(CancellationToken ct)
     {
         var userId = User.GetUserId();
+        // A paid plan is ended at Razorpay first; otherwise it would keep charging someone who has no account.
+        if (await billing.EndSubscriptionsForDeletionAsync(userId, ct) is { } problem)
+            return Problem(statusCode: StatusCodes.Status502BadGateway, title: problem);
         await db.Users.Where(u => u.Id == userId).ExecuteDeleteAsync(ct); // the other tables follow by cascade
         session.Delete(Response);
         return NoContent();

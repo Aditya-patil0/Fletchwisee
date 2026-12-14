@@ -13,6 +13,13 @@ public interface IPaymentProvider
     /// <summary>Stops renewal at the end of the paid period. The plan stays until then.</summary>
     /// <exception cref="PaymentProviderException">The provider refused or could not be reached.</exception>
     Task CancelAtPeriodEndAsync(string subscriptionId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Ends the subscription now, so nothing more is charged, also for one whose renewal failed and is being retried.
+    /// Nothing is refunded. Used when the user deletes their account.
+    /// </summary>
+    /// <exception cref="PaymentProviderException">The provider refused or could not be reached.</exception>
+    Task CancelNowAsync(string subscriptionId, CancellationToken cancellationToken);
 }
 
 public class PaymentProviderException(string message, Exception? inner = null) : Exception(message, inner);

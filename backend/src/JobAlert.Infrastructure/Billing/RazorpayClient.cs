@@ -46,6 +46,11 @@ public sealed class RazorpayClient : IPaymentProvider
         using var _ = await PostAsync($"subscriptions/{Uri.EscapeDataString(subscriptionId)}/cancel", new { cancel_at_cycle_end = 1 }, cancellationToken);
     }
 
+    public async Task CancelNowAsync(string subscriptionId, CancellationToken cancellationToken)
+    {
+        using var _ = await PostAsync($"subscriptions/{Uri.EscapeDataString(subscriptionId)}/cancel", new { cancel_at_cycle_end = 0 }, cancellationToken);
+    }
+
     private async Task<JsonDocument> PostAsync(string path, object body, CancellationToken cancellationToken)
     {
         try

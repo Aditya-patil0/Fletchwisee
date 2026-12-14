@@ -242,6 +242,39 @@ public class BillingEndpointTests(PostgresFixture pg)
     }
 
     [Fact]
+    public async Task Deleting_an_account_ends_its_paid_plan_at_razorpay_first()
+    {
+        await using var api = new ApiFactory(await pg.CreateDatabaseAsync());
+        var id = await SignInAsync(api, "asha");
+        var client = await api.SignedInClientAsync("asha");
+        await PostWebhookAsync(api.CreateClient(), Event("subscription.charged", "sub_1", id.ToString()), "evt_1");
+
+        // Razorpay cannot be reached: nothing is deleted, and the user is told why.
+        api.Payments.Fails = true;
+        var refused = await client.DeleteAsync("/api/me");
+        Assert.Equal(HttpStatusCode.BadGateway, refused.StatusCode);
+        Assert.StartsWith("We could not cancel your paid plan", (await Json(refused)).GetProperty("title").GetString());
+        await using (var db = api.NewContext())
+            Assert.True(await db.Users.AnyAsync(u => u.Id == id));
+
+        api.Payments.Fails = false;
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync("/api/me")).StatusCode);
+        Assert.Equal(["sub_1"], api.Payments.EndedNow);
+        await using (var db = api.NewContext())
+            Assert.False(await db.Users.AnyAsync(u => u.Id == id));
+    }
+
+    [Fact]
+    public async Task Deleting_an_account_without_a_paid_plan_does_not_call_razorpay()
+    {
+        await using var api = new ApiFactory(await pg.CreateDatabaseAsync());
+        await SignInAsync(api, "asha");
+        api.Payments.Fails = true; // would refuse if it were called
+        Assert.Equal(HttpStatusCode.NoContent, (await (await api.SignedInClientAsync("asha")).DeleteAsync("/api/me")).StatusCode);
+        Assert.Empty(api.Payments.EndedNow);
+    }
+
+    [Fact]
     public async Task A_failed_renewal_is_marked_and_the_plan_ends_after_the_grace_period()
     {
         await using var api = new ApiFactory(await pg.CreateDatabaseAsync());
