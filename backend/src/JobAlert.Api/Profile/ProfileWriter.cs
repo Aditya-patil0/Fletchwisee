@@ -102,7 +102,8 @@ public partial class ProfileWriter(AppDbContext db, PhoneProtector phones)
         var allowed = await db.Plans.Where(p => p.Id == user.PlanId).Select(p => p.MaxSlotsPerDay).SingleAsync(ct);
         if (slots.Length > allowed) return "Your plan does not include this many alerts a day.";
 
-        var current = await db.NotificationSchedules.Where(s => s.UserId == user.Id).ToListAsync(ct);
+        var current = await db.NotificationSchedules
+            .Where(s => s.UserId == user.Id && s.SlotType != NotificationSchedule.OnDemand).ToListAsync(ct);
         var now = DateTimeOffset.UtcNow;
         foreach (var row in current)
         {

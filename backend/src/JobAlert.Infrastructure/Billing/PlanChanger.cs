@@ -27,7 +27,7 @@ public sealed class PlanChanger(AppDbContext db)
     /// </summary>
     private async Task LimitSlotsAsync(Guid userId, int max, CancellationToken ct)
     {
-        var enabled = (await db.NotificationSchedules.Where(s => s.UserId == userId && s.IsEnabled).ToListAsync(ct))
+        var enabled = (await db.NotificationSchedules.Where(s => s.UserId == userId && s.IsEnabled && s.SlotType != NotificationSchedule.OnDemand).ToListAsync(ct))
             .OrderBy(s => Array.IndexOf(SlotOrder, s.SlotType)).ToList();
         foreach (var slot in enabled.Skip(max))
         {

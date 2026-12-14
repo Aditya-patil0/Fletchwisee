@@ -49,12 +49,12 @@ public sealed partial class EmailTemplateRenderer : IEmailTemplateRenderer
 
         var values = new Dictionary<string, string>
         {
-            ["Subject"] = Enc(SubjectOf(shown, model.SlotType)),
+            ["Subject"] = Enc(SubjectOf(shown, LabelOf(model.SlotType))),
             ["Preheader"] = Enc(plan == "free" && more > 0
                 ? $"Top {shown} of {model.TotalMatches} matches for you"
                 : $"{shown} new {(shown == 1 ? "job matches" : "jobs match")} your roles"),
             ["FirstName"] = Enc(firstName),
-            ["SlotLabel"] = Enc(model.SlotType),
+            ["SlotLabel"] = Enc(LabelOf(model.SlotType)),
             ["JobCount"] = shown.ToString(),
             ["TotalMatches"] = model.TotalMatches.ToString(),
             ["MoreCount"] = more.ToString(),
@@ -64,9 +64,12 @@ public sealed partial class EmailTemplateRenderer : IEmailTemplateRenderer
         };
 
         var html = Fill(template, values);
-        var subject = SubjectOf(shown, model.SlotType);
+        var subject = SubjectOf(shown, LabelOf(model.SlotType));
         return new RenderedEmail(subject, html, TextBody(model, firstName, now, more));
     }
+
+    /// <summary>How a slot reads in an email: "morning", or "on-demand" for an email the user asked for.</summary>
+    private static string LabelOf(string slot) => slot == "on_demand" ? "on-demand" : slot;
 
     private static string SubjectOf(int shown, string slot) =>
         $"{shown} new {(shown == 1 ? "job" : "jobs")} for your {slot} alert";
@@ -104,7 +107,7 @@ public sealed partial class EmailTemplateRenderer : IEmailTemplateRenderer
     private static string TextBody(EmailTemplateModel m, string firstName, DateTimeOffset now, int more)
     {
         var sb = new StringBuilder();
-        sb.AppendLine($"Hi {firstName}, your {m.SlotType} jobs are here.").AppendLine();
+        sb.AppendLine($"Hi {firstName}, your {LabelOf(m.SlotType)} jobs are here.").AppendLine();
         foreach (var j in m.Jobs)
         {
             sb.AppendLine($"{j.Title} at {j.CompanyName}");

@@ -53,6 +53,8 @@ interface DashboardViewProps {
   /** True while answers are being saved. */
   isSaving: boolean;
   onAlertSlotsChange: (slots: AlertSlot[]) => void;
+  /** Asks for an email with the new jobs now (Premium). */
+  onSendAlertNow: () => Promise<void>;
   onJobMarksChange: (job: DashboardJob, marks: JobMarks) => void;
   onResumeChange: (resume: ResumeFileData | null) => void;
   onAlertsEnabledChange: (enabled: boolean) => void;
@@ -101,6 +103,7 @@ export function DashboardView({
   alertSlots,
   isSaving,
   onAlertSlotsChange,
+  onSendAlertNow,
   onJobMarksChange,
   onResumeChange,
   onAlertsEnabledChange,
@@ -488,6 +491,8 @@ export function DashboardView({
               maxSlots={plans[plan].limits.alertsPerDay}
               isSaving={isSaving}
               onSlotsChange={onAlertSlotsChange}
+              onDemand={plans[plan].limits.onDemand}
+              onSendNow={onSendAlertNow}
             />
           )}
 

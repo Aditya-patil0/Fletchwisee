@@ -13,7 +13,8 @@ import { send } from './client';
 /** An email that was sent to the user. */
 export interface RecentAlert {
   id: number;
-  slot: AlertSlot;
+  /** `on_demand` for an email the user asked for (Premium). */
+  slot: AlertSlot | 'on_demand';
   sentAt: string;
   jobCount: number;
 }
@@ -220,6 +221,17 @@ export async function saveDetails(changes: OnboardingRecord): Promise<Dashboard>
 /** Pauses or resumes all alerts. */
 export async function setAlertsEnabled(enabled: boolean): Promise<void> {
   await send('/api/me/alerts', { method: 'PUT', body: { enabled } });
+}
+
+/**
+ * Asks for an email with the new matching jobs now (Premium). Returns the API's message. The email itself is prepared
+ * and sent by the workers, usually within two minutes, and only if there are new jobs.
+ */
+export async function requestAlertNow(): Promise<string> {
+  const { message } = (await (await send('/api/me/alerts/now', { method: 'POST' })).json()) as {
+    message: string;
+  };
+  return message;
 }
 
 export async function markJob(

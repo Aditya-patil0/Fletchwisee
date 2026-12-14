@@ -195,6 +195,35 @@ describe('App', () => {
     expect(screen.getByText('Your alert times are saved.')).toBeInTheDocument()
   })
 
+  it('asks for a Premium email now and shows why it was refused', async () => {
+    window.history.replaceState(null, '', '/dashboard/alerts')
+    const premium = {
+      ...FINISHED,
+      user: { ...FINISHED.user, plan: 'premium' },
+      billing: {
+        availablePlans: [],
+        subscription: null,
+        plans: [
+          { code: 'free', name: 'Free', priceInr: 0, alertsPerDay: 1, jobsPerEmail: 3, onDemand: false },
+          { code: 'pro', name: 'Pro', priceInr: 399, alertsPerDay: 3, jobsPerEmail: null, onDemand: false },
+          { code: 'premium', name: 'Premium', priceInr: 799, alertsPerDay: 3, jobsPerEmail: null, onDemand: true },
+        ],
+      },
+    }
+    answers['/api/auth/google'] = () => Response.json(premium)
+    answers['/api/me/alerts/now'] = () => Response.json({ message: 'We are looking for new jobs for you.' })
+    render(<App />)
+    await signIn()
+    fireEvent.click(await screen.findByRole('button', { name: 'Send me new jobs now' }))
+    expect(await screen.findByText('We are looking for new jobs for you.')).toBeInTheDocument()
+
+    answers['/api/me/alerts/now'] = () =>
+      Response.json({ title: 'Your on-demand email is already on its way.' }, { status: 409 })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send me new jobs now' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: 'Send me new jobs now' }))
+    expect(await screen.findByText('Your on-demand email is already on its way.')).toBeInTheDocument()
+  })
+
   it('opens the page in the address after sign-in, and follows the Back button', async () => {
     window.history.replaceState(null, '', '/dashboard/jobs')
     answers['/api/auth/google'] = () => Response.json(FINISHED)

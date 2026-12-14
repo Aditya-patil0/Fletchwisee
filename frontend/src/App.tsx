@@ -17,6 +17,7 @@ import {
   markJob,
   NO_BILLING,
   saveDetails,
+  requestAlertNow,
   setAlertsEnabled as saveAlertsEnabled,
   type Dashboard,
 } from './api/dashboard';
@@ -429,6 +430,18 @@ export default function App() {
       showNotification('Your alert times are saved.');
   };
 
+  const handleSendAlertNow = async () => {
+    if (!account) {
+      showNotification('Sign in with Google to get on-demand emails.');
+      return;
+    }
+    try {
+      showNotification(await requestAlertNow());
+    } catch (error) {
+      showNotification(errorMessage(error));
+    }
+  };
+
   const handleJobMarksChange = (job: DashboardJob, marks: JobMarks) => {
     const showMarks = (shown: JobMarks) =>
       setLists((prev) => ({
@@ -584,6 +597,7 @@ export default function App() {
           alertSlots={alertSlots}
           isSaving={isSaving}
           onAlertSlotsChange={handleAlertSlotsChange}
+          onSendAlertNow={handleSendAlertNow}
           onDetailsChange={handleDetailsChange}
           onDeleteAccount={handleDeleteAccount}
           onLogout={handleSignOut}

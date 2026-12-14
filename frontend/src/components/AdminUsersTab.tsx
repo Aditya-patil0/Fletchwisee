@@ -414,7 +414,7 @@ function UserPanel({ theme, id, onClose, onChanged }: UserPanelProps) {
                       day: 'numeric',
                       month: 'short',
                     })}
-                    , {email.slot} · {email.jobCount} jobs
+                    , {email.slot.replace('_', '-')} · {email.jobCount} jobs
                   </span>
                   <span
                     className={`font-bold capitalize ${
@@ -439,7 +439,7 @@ function UserPanel({ theme, id, onClose, onChanged }: UserPanelProps) {
                   <button
                     type="button"
                     disabled={busy}
-                    aria-label={`Send the ${email.slot} email again`}
+                    aria-label={`Send the ${email.slot.replace('_', '-')} email again`}
                     onClick={() => void sendAgain(email.id)}
                     className={`mt-1 h-7 cursor-pointer rounded-[7px] border px-2.5 text-[12px] font-semibold disabled:cursor-default disabled:opacity-60 ${button}`}
                   >

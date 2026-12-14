@@ -1,6 +1,6 @@
 # Database schema
 
-PostgreSQL 16, accessed only through EF Core (Npgsql). 19 tables, created by 12 migrations. This is the v2 schema for the 3-worker flow.
+PostgreSQL 16, accessed only through EF Core (Npgsql). 19 tables, created by 13 migrations. This is the v2 schema for the 3-worker flow.
 
 Flow diagrams are in [flows.md](flows.md).
 
@@ -56,6 +56,7 @@ Source of truth in code: entities in `backend/src/JobAlert.Core/Entities/`, mapp
 | `UpdatePlanPrices` | `plans`: Pro from 200 to 399 and Premium from 1000 to 799 (data only, no schema change). `Down` puts the old prices back |
 | `UpdateFreeJobsPerEmail` | `plans`: Free from 4 to 3 jobs per email (data only, no schema change). `Down` puts 4 back |
 | `PaymentReceiptSentAt` | `payments.receipt_sent_at` (nullable). Payments already stored are set to their `created_at`, so nobody gets a late receipt. `Down` drops the column |
+| `AllowOnDemandSlot` | `notification_schedule.slot_type` also allows `on_demand`. `Down` deletes the on-demand rows first (their emails keep their slot type), then puts the old rule back |
 | `BillingWebhook` | `payments`: `user_id` becomes nullable (a payment nobody was matched to), adds `email` and `provider_subscription_id`. Creates `webhook_events`. `Down` deletes payments without a user |
 
 Rules: migrations are generated with `dotnet ef migrations add <Name> --project src/JobAlert.Infrastructure --startup-project src/JobAlert.Api` from `backend/`, committed, and applied by the startup recovery service (`Database.MigrateAsync()`). Never edit a migration that has already been committed; add a new one. No hand-run SQL against a shared database.
@@ -224,7 +225,7 @@ Index `(slot_type, started_at DESC)`.
 |--------|------|------|---------|-------|
 | id | bigint | N | identity | PK |
 | user_id | uuid | N | none | FK users(id) ON DELETE CASCADE |
-| slot_type | varchar(10) | N | none | CHECK in ('morning','afternoon','evening') |
+| slot_type | varchar(10) | N | none | CHECK in ('morning','afternoon','evening','on_demand'). `on_demand` is the Premium request row: one per user, set to pending by `POST /api/me/alerts/now`, never planned by W1, and left out wherever the user's alert times are counted |
 | local_time | time | N | none | The user's wanted time in their timezone |
 | is_enabled | boolean | N | true | Enabled count capped by `plans.max_slots_per_day` |
 | status | varchar(12) | N | 'idle' | CHECK in ('idle','pending','processing','sent','skipped','failed') |

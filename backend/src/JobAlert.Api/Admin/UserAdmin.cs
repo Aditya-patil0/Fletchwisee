@@ -104,7 +104,7 @@ public sealed class UserAdmin(AppDbContext db, AdminAudit audit, IOptions<AdminO
             where ut.UserId == id
             orderby t.Id
             select t.Name).ToArrayAsync(ct);
-        var slots = (await db.NotificationSchedules.AsNoTracking().Where(s => s.UserId == id)
+        var slots = (await db.NotificationSchedules.AsNoTracking().Where(s => s.UserId == id && s.SlotType != NotificationSchedule.OnDemand)
                 .Select(s => new AdminSlot(s.SlotType, s.LocalTime, s.IsEnabled, s.Status)).ToListAsync(ct))
             .OrderBy(s => Array.IndexOf(SlotOrder, s.Slot)).ToList();
         var emails = await db.EmailDeliveries.AsNoTracking().Where(e => e.UserId == id)

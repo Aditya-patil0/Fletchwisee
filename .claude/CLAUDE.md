@@ -43,7 +43,7 @@ docs/                               design docs
 
 ## Current status
 
-- Done: schema (19 tables, 12 migrations: InitCore, JobsAndCompanies, Notifications, BillingAndAudit, WorkerOutbox, PasswordSignIn, ProfileAndDashboard, RemovePasswordSignIn, BillingWebhook, UpdatePlanPrices, UpdateFreeJobsPerEmail, PaymentReceiptSentAt); recovery migrations plus statements A to C; `/health`.
+- Done: schema (19 tables, 13 migrations: InitCore, JobsAndCompanies, Notifications, BillingAndAudit, WorkerOutbox, PasswordSignIn, ProfileAndDashboard, RemovePasswordSignIn, BillingWebhook, UpdatePlanPrices, UpdateFreeJobsPerEmail, PaymentReceiptSentAt, AllowOnDemandSlot); recovery migrations plus statements A to C; `/health`.
 - Done: `SendWorker` and `SendProcessor` (W3), `IEmailSender` with the Brevo SMTP sender (MailKit), the three HTML email templates and renderer, `GET /api/admin/settings` (read-only, admins only, secrets masked).
 - Done: Google sign-in in the API (`JobAlert.Api/Auth/`): `POST /api/auth/google`, `POST /api/auth/logout`, `GET /api/me`. Session is a JWT in an httpOnly cookie. Every new endpoint needs a session unless marked `[AllowAnonymous]`; admin ones add `[Authorize(Roles = "admin")]`.
 - Google is the only sign-in. Password sign-in was built and then removed on purpose (`RemovePasswordSignIn`); do not add it back without asking. Accounts made with a password have no `google_sub` and get one at their first Google sign-in, by email.
@@ -59,6 +59,7 @@ docs/                               design docs
 - Done: admin users and activity APIs (`UserAdmin`, `ActivityAdmin`). An admin cannot lock themselves out; the phone number never leaves the API.
 - Done: admin payments list (`PaymentAdmin`, `GET /api/admin/payments`), newest first with the user and plan, filtered by status; shown under Plans & billing.
 - Done: plans from the database. `GET /api/dashboard` returns `billing.plans` (price and limits of every active plan); the frontend reads them with `usePlans()` (`data/plans.ts`), so a plan is changed in the `plans` table only.
+- Done: on-demand emails for Premium (`OnDemandAlerts`, `POST /api/me/alerts/now`): sets the user's `on_demand` schedule row to pending, and W2 and W3 send it like a slot. One a day; nothing is sent without new jobs. The Alerts tab has the button.
 - Done: alert times for paid plans. The dashboard returns `alertSlots`; the Alerts tab lets a plan with more times a day choose them (saved through `PUT /api/me/details`). Switching off a pending time sets it idle.
 - Done: billing with Razorpay Subscriptions (`JobAlert.Api/Billing/`, `BillingController`, `Infrastructure/Billing/`, `BillingExpiryWorker`, our own payment page `CheckoutPage`). The webhook gives and ends plans, never the browser. Plans are bought only when their Razorpay plan id is set (`Razorpay__Plans__pro`, `__premium`), so leave premium empty until on-demand alerts exist. Details in the Billing section of backend-architecture.md.
 - Done: unsubscribe. `UnsubscribeLinks` (Infrastructure/Email) signs the user id; the link is in every email footer and the `List-Unsubscribe` headers; `POST /api/unsubscribe` (no session) and the `/unsubscribe` page. Switching alerts back on resubscribes. The send worker sends nothing without `App:PublicUrl`.

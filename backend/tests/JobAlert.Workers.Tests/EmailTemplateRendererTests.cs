@@ -17,6 +17,16 @@ public class EmailTemplateRendererTests
         new(plan, name, "morning", total, Enumerable.Range(1, shown).Select(i => Job(i)).ToList(),
             "https://fletchwise.example/unsubscribe?token=abc");
 
+    [Fact]
+    public void An_on_demand_email_says_on_demand()
+    {
+        var mail = Renderer().Render(Model("premium", 2, 2) with { SlotType = "on_demand" });
+        Assert.Equal("2 new jobs for your on-demand alert", mail.Subject);
+        Assert.Contains("your on-demand briefing", mail.HtmlBody);
+        Assert.Contains("your on-demand jobs are here", mail.TextBody);
+        Assert.DoesNotContain("on_demand", mail.HtmlBody);
+    }
+
     [Theory]
     [InlineData("free", 4, 23)]
     [InlineData("pro", 6, 6)]

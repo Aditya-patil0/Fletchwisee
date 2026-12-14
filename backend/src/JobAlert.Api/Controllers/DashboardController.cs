@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using JobAlert.Api.Admin;
 using JobAlert.Api.Auth;
 using JobAlert.Api.Profile;
 using JobAlert.Core.Entities;
@@ -15,7 +16,7 @@ public record JobMarksRequest([Required] bool? Saved, [Required] bool? Applied);
 /// <summary>The signed-in user's dashboard: one call to load it, and one for each change.</summary>
 [ApiController]
 public class DashboardController(
-    AppDbContext db, DashboardReader reader, ProfileWriter writer, SessionCookie session) : ControllerBase
+    AppDbContext db, DashboardReader reader, ProfileWriter writer, OnDemandAlerts onDemand, SessionCookie session) : ControllerBase
 {
     /// <summary>Profile, preferences, jobs, saved jobs and recent alerts. 401 without a session.</summary>
     [HttpGet("api/dashboard")]
@@ -49,6 +50,19 @@ public class DashboardController(
             .SetProperty(u => u.UnsubscribedAt, u => enabled ? null : u.UnsubscribedAt)
             .SetProperty(u => u.UpdatedAt, DateTimeOffset.UtcNow), ct);
         return NoContent();
+    }
+
+    /// <summary>
+    /// Asks for an email with the new matching jobs now (Premium). 403 on another plan; 409 with the reason while
+    /// alerts are paused, one is already on its way, or today's was sent.
+    /// </summary>
+    [HttpPost("api/me/alerts/now")]
+    public async Task<ActionResult<ActionDone>> SendNow(CancellationToken ct)
+    {
+        var outcome = await onDemand.RequestAsync(User.GetUserId(), ct);
+        return outcome.Title is null
+            ? Ok(new ActionDone(outcome.Value!))
+            : Problem(statusCode: outcome.Status, title: outcome.Title);
     }
 
     /// <summary>Marks a job as saved, applied, both or neither.</summary>

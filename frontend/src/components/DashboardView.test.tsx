@@ -68,6 +68,7 @@ function renderDashboard(changes: Partial<Props> = {}) {
       alertSlots={['morning']}
       isSaving={false}
       onAlertSlotsChange={vi.fn()}
+      onSendAlertNow={vi.fn()}
       profile={{
         fullName: 'Asha Rao',
         email: 'asha@example.com',
