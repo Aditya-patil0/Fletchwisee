@@ -38,6 +38,9 @@ public class DashboardReader(AppDbContext db, PhoneProtector phones, IOptions<Ra
                 u.PhoneEncrypted, u.PhoneCountry, u.PhoneOnWhatsApp, u.City, u.LinkedinUrl, u.Photo,
                 // Unsubscribing from an email stops the alerts too, so the switch shows them as off.
                 AlertsEnabled = u.AlertsEnabled && u.UnsubscribedAt == null,
+                // The times that are switched on, earliest first, in the same statement.
+                AlertSlots = db.NotificationSchedules.Where(s => s.UserId == u.Id && s.IsEnabled)
+                    .OrderBy(s => s.LocalTime).Select(s => s.SlotType).ToList(),
                 Preferences = p,
                 Roles = (from ur in db.UserRoles
                          join r in db.Roles on ur.RoleId equals r.Id
@@ -74,7 +77,7 @@ public class DashboardReader(AppDbContext db, PhoneProtector phones, IOptions<Ra
                 row.Roles[0].Name, row.Roles.ElementAtOrDefault(1)?.Name, preferences.WorkModes, preferences.PreferredLocations),
             preferences?.Experience is null ? null : new SkillDetails(
                 preferences.Skills, preferences.Experience, row.CompanyTypes.Select(t => t.Code).ToArray(), preferences.DreamCompanies, preferences.Qualification ?? ""),
-            row.AlertsEnabled, roleNames, [], false, [],
+            row.AlertsEnabled, row.AlertSlots, roleNames, [], false, [],
             new BillingDetails(
                 razorpay.Value.AvailablePlans,
                 row.Subscription is null ? null : new SubscriptionDetails(

@@ -75,6 +75,8 @@ interface ApiDashboard {
     qualification: string;
   } | null;
   alertsEnabled: boolean;
+  /** The alert times that are switched on, earliest first. */
+  alertSlots?: AlertSlot[];
   roles: string[];
   jobs: {
     id: number;
@@ -131,7 +133,7 @@ function toJob(job: ApiDashboard['jobs'][number]): DashboardJob {
 
 /** Turns the answer of the API into what the screens use. */
 export async function readDashboard(response: Response): Promise<Dashboard> {
-  const { user, profile, preferences, skills, alertsEnabled, jobs, ...rest } =
+  const { user, profile, preferences, skills, alertsEnabled, alertSlots, jobs, ...rest } =
     (await response.json()) as ApiDashboard;
   setPlanLimits(rest.billing?.plans);
   return {
@@ -160,7 +162,9 @@ export async function readDashboard(response: Response): Promise<Dashboard> {
       // The API does not store resumes yet.
       skillsCompanies: skills ? { ...skills, resume: null } : undefined,
       selectedPlan: user.onboardingCompleted ? user.plan : undefined,
-      alerts: user.onboardingCompleted ? FREE_PLAN_ALERTS : undefined,
+      alerts: user.onboardingCompleted
+        ? { channels: ['email'], slots: alertSlots?.length ? alertSlots : FREE_PLAN_ALERTS.slots }
+        : undefined,
       alertsEnabled,
     },
     jobs: jobs.map(toJob),

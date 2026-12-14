@@ -148,6 +148,33 @@ public class DashboardEndpointTests(PostgresFixture pg)
     }
 
     [Fact]
+    public async Task A_paid_plan_chooses_up_to_three_alert_times()
+    {
+        await using var api = await NewApiAsync();
+        var client = await OnboardedClientAsync(api);
+        static string[] Slots(JsonElement d) => d.GetProperty("alertSlots").EnumerateArray().Select(s => s.GetString()!).ToArray();
+        Assert.Equal(["morning"], Slots(await GetAsync(client)));
+
+        await using (var db = api.NewContext())
+            await db.Users.ExecuteUpdateAsync(s => s.SetProperty(u => u.PlanId, (short)2)); // Pro
+        var saved = await SaveAsync(client, new { alertSlots = new[] { "evening", "morning", "afternoon" } });
+        Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync());
+        Assert.Equal(["morning", "afternoon", "evening"], Slots(await GetAsync(client)));
+
+        // The morning email is waiting to be prepared when the user switches it off: it must not go out.
+        await using (var db = api.NewContext())
+            await db.NotificationSchedules.Where(s => s.SlotType == "morning")
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, "pending").SetProperty(x => x.NextRunAt, DateTimeOffset.UtcNow));
+        Assert.True((await SaveAsync(client, new { alertSlots = new[] { "evening" } })).IsSuccessStatusCode);
+        Assert.Equal(["evening"], Slots(await GetAsync(client)));
+        await using (var db = api.NewContext())
+        {
+            var morning = await db.NotificationSchedules.SingleAsync(s => s.SlotType == "morning");
+            Assert.Equal((false, "idle", (DateTimeOffset?)null), (morning.IsEnabled, morning.Status, morning.NextRunAt));
+        }
+    }
+
+    [Fact]
     public async Task Changing_roles_replaces_the_old_ones()
     {
         await using var api = await NewApiAsync();

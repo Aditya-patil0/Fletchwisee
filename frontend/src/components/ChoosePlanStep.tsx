@@ -11,15 +11,15 @@ interface ChoosePlanStepProps {
   onBack: () => void;
 }
 
-/** Stands in for the buy button until billing exists. */
-function ComingSoonButton() {
+/** Paid plans are bought from the dashboard's Plan tab once onboarding is done, so here the button only says so. */
+function UpgradeLaterButton() {
   return (
     <button
       type="button"
       disabled
       className="mt-7 flex h-[44px] w-full cursor-not-allowed items-center justify-center rounded-[10px] border border-[#E2E6EF] bg-[#F3F4F8] px-4 text-[14px] font-semibold text-[#5F6678] whitespace-nowrap"
     >
-      Coming soon
+      Upgrade from your dashboard
     </button>
   );
 }
@@ -88,7 +88,7 @@ export function ChoosePlanStep({
           {headingText}
         </h2>
         <p className="mt-1.5 text-[14.5px] font-normal text-[#9B92B2]">
-          Start free today. Paid plans are coming soon.
+          Start free today. You can upgrade to Pro or Premium from your dashboard later.
         </p>
       </div>
 
@@ -141,7 +141,7 @@ export function ChoosePlanStep({
             <PlanSummary plan={plans.pro} checkClass="text-[#2563EB]" />
           </div>
 
-          <ComingSoonButton />
+          <UpgradeLaterButton />
         </article>
 
         {/* 3. PREMIUM PLAN */}
@@ -154,7 +154,7 @@ export function ChoosePlanStep({
             <PlanSummary plan={plans.premium} checkClass="text-[#1F2433]" />
           </div>
 
-          <ComingSoonButton />
+          <UpgradeLaterButton />
         </article>
       </div>
 

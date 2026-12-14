@@ -223,10 +223,10 @@ A new user starts with sample answers from the design already filled in for ever
 | Plan | Price | Can be chosen |
 |---|---|---|
 | Free | ₹0 | Yes |
-| Pro | ₹399 a month | No, marked "Coming soon" |
-| Premium | ₹799 a month | No, marked "Coming soon" |
+| Pro | ₹399 a month (from the `plans` table) | No: "Upgrade from your dashboard" |
+| Premium | ₹799 a month (from the `plans` table) | No: "Upgrade from your dashboard" |
 
-**There is no checkout.** Billing is out of scope for now, so the paid plans cannot be bought and no screen asks for payment details. The original design has a demo checkout that asks for card details without taking a payment; it was left out on purpose.
+**Paid plans are bought after onboarding**, from the dashboard's Plan tab (our payment page, Razorpay for the payment). Onboarding always finishes on Free, so this step only points there.
 
 Prices and limits come from the `plans` table (see [schema.md](schema.md#1-plans)): every dashboard answer carries `billing.plans`, `readDashboard` hands them to `data/plans.ts`, and this step, the plan tab, the payment page and the admin billing tab read them with `usePlans()`. Changing a price or limit in the table is all it takes; the screens follow on the next dashboard answer. `data/plans.ts` holds only the words (tagline, period, extra features) and the values used before the first answer, which no screen shows before sign-in. The limit features ("1 alert / day", "3 jobs per email", "All matching jobs", "On-demand alerts") are written from the numbers. A feature with `needsResume` shows only while resumes are switched on.
 
@@ -253,7 +253,7 @@ Shows the chosen role, work mode, locations and plan, and the time of the first 
 | Jobs | All matching jobs, with the same filters |
 | Saved | Two lists: saved jobs and applied jobs |
 | Resume, when switched on | The resume's name and size, with upload, replace and remove. The skills from onboarding. Tailoring is "Coming soon" |
-| Alerts | A switch to pause alerts, the channel and time Free includes, and the last 5 emails that were sent |
+| Alerts | A switch to pause alerts, the channel (email only), the alert times and the last 5 emails that were sent. Free shows its one time (morning) fixed. A plan with more times a day (`alertsPerDay` from `usePlans()`) chooses them: each time is a checkbox, saved at once through `PUT /api/me/details` (`alertSlots`, earliest first), "N of M chosen" shows the count, the last time cannot be switched off (pause alerts instead) and no more than the plan allows can be switched on. The times shown come from the dashboard's `alertSlots` |
 | Plan | The three plans, with the current one marked. "Upgrade" opens our payment page for a plan that can be bought, the renewal date, and cancelling. Others are "Coming soon" |
 | Profile | A card for each saved answer, "Download my data" and "Delete account" |
 
@@ -299,7 +299,7 @@ Open `/admin`, or the "Admin" button in the dashboard's sidebar. "User view" ret
 - **Deleting a company** asks first, because its jobs go too, also from the users' saved lists. Setting it to inactive is the usual way to stop it. A role that users follow cannot be deleted; the API says so, and the form shows it.
 - **Saving a role's keywords** matches the jobs of the last 48 hours again, and the message says how many matches were added and removed.
 - **Activity lines** read like "Edited company Stripe" or "Changed the plan of Ravi Kumar to pro" (`lib/adminActivity.ts`). The name is the one at the time of the change, so deleted things keep theirs.
-- **Users.** Billing does not exist, so changing a plan here gives it for free; a smaller plan switches off the later alert times. A disabled user is signed out at their next request and gets no more emails. An admin cannot take away their own access or disable themselves, and an address in `Admin__Emails` keeps its admin access (the API explains why). Phone numbers are never sent to the admin pages.
+- **Users.** Changing a plan here gives it without a payment (Razorpay is not involved); a smaller plan switches off the later alert times. A disabled user is signed out at their next request and gets no more emails. An admin cannot take away their own access or disable themselves, and an address in `Admin__Emails` keeps its admin access (the API explains why). Phone numbers are never sent to the admin pages.
 - **Insights days** are days in `Fetch:TimeZone` (India), so an email at 7:30 in the morning counts on that day. Revenue counts captured payments only; a payment that was not applied to a plan shows under "Payments to review".
 - **Charts** (Insights). Plain HTML, no chart library. Each has a "Table" button with every value. Colours come from `SERIES_COLORS` in `lib/chart.ts`; blue and violet must not sit next to each other, because people with red-green colour blindness cannot tell them apart.
 

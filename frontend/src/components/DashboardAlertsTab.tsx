@@ -1,6 +1,7 @@
 import { Check, Clock, Lock } from 'lucide-react';
 import type { RecentAlert } from '../api/dashboard';
 import { ALERT_CHANNELS, ALERT_SLOTS, FREE_PLAN_ALERTS } from '../data/alertOptions';
+import type { AlertSlot } from './AlertsStep';
 import { getDashboardStyles, type Theme } from '../lib/theme';
 
 interface DashboardAlertsTabProps {
@@ -10,6 +11,14 @@ interface DashboardAlertsTabProps {
   /** Emails that were sent, newest first. */
   recentAlerts: RecentAlert[];
   onEnabledChange: (enabled: boolean) => void;
+  /** The alert times that are switched on. */
+  slots: AlertSlot[];
+  /** How many times a day the plan allows. With one, the time is fixed to the morning. */
+  maxSlots: number;
+  /** True while a change is being saved. */
+  isSaving: boolean;
+  /** Saves new alert times, earliest first. */
+  onSlotsChange: (slots: AlertSlot[]) => void;
 }
 
 const formatSentAt = (date: string) =>
@@ -21,8 +30,8 @@ const formatSentAt = (date: string) =>
   });
 
 /**
- * Alerts tab: pause or resume alerts, and see what the plan includes.
- * Only the Free plan exists, so the channel and time are fixed.
+ * Alerts tab: pause or resume alerts, choose the alert times the plan allows, and see the recent emails.
+ * Email is the only channel. Free has one time, the morning; a paid plan chooses up to its number of times.
  */
 export function DashboardAlertsTab({
   theme,
@@ -30,7 +39,46 @@ export function DashboardAlertsTab({
   enabled,
   recentAlerts,
   onEnabledChange,
+  slots,
+  maxSlots,
+  isSaving,
+  onSlotsChange,
 }: DashboardAlertsTabProps) {
+  const canChoose = maxSlots > 1;
+
+  const toggleSlot = (slot: AlertSlot) => {
+    const next = slots.includes(slot) ? slots.filter((s) => s !== slot) : [...slots, slot];
+    onSlotsChange(ALERT_SLOTS.map(({ id }) => id).filter((id) => next.includes(id)));
+  };
+
+  const renderTime = (id: AlertSlot, label: string, time: string) => {
+    const isOn = slots.includes(id);
+    // The last time cannot be switched off (pause alerts instead), and no more than the plan allows on.
+    const isLocked = isSaving || (isOn ? slots.length === 1 : slots.length >= maxSlots);
+    return (
+      <button
+        key={id}
+        type="button"
+        role="checkbox"
+        aria-checked={isOn}
+        disabled={isLocked}
+        onClick={() => toggleSlot(id)}
+        className={`flex min-h-11 items-center justify-between gap-2 rounded-[10px] border px-3 py-2 text-left text-[13px] font-semibold enabled:cursor-pointer disabled:opacity-70 ${
+          isOn
+            ? 'border-[#2563EB] bg-[#2563EB]/15'
+            : isLight
+              ? 'border-[#E6E2F6] bg-white text-[#1F2433] enabled:hover:border-[#2563EB]'
+              : 'border-white/10 bg-white/[0.04] enabled:hover:border-[#3B82F6]'
+        }`}
+      >
+        <span>
+          {label}
+          <span className="block text-[12px] font-medium tabular-nums">{time}</span>
+        </span>
+        {isOn && <Check aria-hidden="true" className="h-4 w-4 text-[#3B82F6]" />}
+      </button>
+    );
+  };
   const isLight = theme === 'light';
   const { panel, mutedText } = getDashboardStyles(theme);
 
@@ -113,11 +161,17 @@ export function DashboardAlertsTab({
               <h3 id="dashboard-times-label" className="text-[13px] font-bold">
                 Delivery time
               </h3>
-              <span className={`text-[12px] ${mutedText}`}>More times coming soon</span>
+              <span className={`text-[12px] tabular-nums ${mutedText}`}>
+                {canChoose
+                  ? `${slots.length} of ${maxSlots} chosen`
+                  : 'Pro and Premium include 3 times a day'}
+              </span>
             </div>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               {ALERT_SLOTS.map(({ id, label, time }) =>
-                renderOption(id, label, FREE_PLAN_ALERTS.slots.includes(id), time)
+                canChoose
+                  ? renderTime(id, label, time)
+                  : renderOption(id, label, slots.includes(id), time)
               )}
             </div>
           </div>
@@ -137,7 +191,9 @@ export function DashboardAlertsTab({
                       {formatSentAt(sentAt)}
                     </span>
                   </span>
-                  <span className={`shrink-0 text-[12.5px] font-semibold tabular-nums ${mutedText}`}>
+                  <span
+                    className={`shrink-0 text-[12.5px] font-semibold tabular-nums ${mutedText}`}
+                  >
                     {jobCount} {jobCount === 1 ? 'job' : 'jobs'}
                   </span>
                 </li>

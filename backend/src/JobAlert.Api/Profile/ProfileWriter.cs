@@ -103,7 +103,20 @@ public partial class ProfileWriter(AppDbContext db, PhoneProtector phones)
         if (slots.Length > allowed) return "Your plan does not include this many alerts a day.";
 
         var current = await db.NotificationSchedules.Where(s => s.UserId == user.Id).ToListAsync(ct);
-        foreach (var row in current) row.IsEnabled = slots.Contains(row.SlotType);
+        var now = DateTimeOffset.UtcNow;
+        foreach (var row in current)
+        {
+            var enabled = slots.Contains(row.SlotType);
+            if (row.IsEnabled == enabled) continue;
+            row.IsEnabled = enabled;
+            row.UpdatedAt = now;
+            // A time switched off while it waits to be prepared must not still send: W2 claims pending rows.
+            if (!enabled && row.Status == "pending")
+            {
+                row.Status = "idle";
+                row.NextRunAt = null;
+            }
+        }
         db.NotificationSchedules.AddRange(slots.Except(current.Select(s => s.SlotType))
             .Select(slot => new NotificationSchedule { UserId = user.Id, SlotType = slot, LocalTime = SlotTimes[slot] }));
         return null;

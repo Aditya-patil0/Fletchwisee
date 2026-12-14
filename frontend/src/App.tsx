@@ -29,7 +29,7 @@ import {
 } from './components/Icons';
 import { LeftPanelRings, RightCanvasRings } from './components/BackgroundRings';
 import { LegalModal, type LegalModalType } from './components/LegalModal';
-import { AlertsStep, type AlertsPreferencesData } from './components/AlertsStep';
+import { AlertsStep, type AlertSlot, type AlertsPreferencesData } from './components/AlertsStep';
 import { AllSetStep } from './components/AllSetStep';
 import { CelebrationCanvas } from './components/CelebrationCanvas';
 import { ChoosePlanStep, type PlanId } from './components/ChoosePlanStep';
@@ -46,6 +46,7 @@ import {
 import { SignInCard } from './components/SignInCard';
 import { UnsubscribeCard } from './components/UnsubscribeCard';
 import { Toast } from './components/Toast';
+import { FREE_PLAN_ALERTS } from './data/alertOptions';
 import { SAMPLE_JOBS, type DashboardJob } from './data/dashboardJobs';
 import { SAMPLE_ROLES } from './data/roles';
 import {
@@ -191,6 +192,7 @@ export default function App() {
     useState<SkillsCompaniesData>(DEFAULT_SKILLS_COMPANIES);
   const [selectedPlan, setSelectedPlan] = useState<PlanId | null>(null);
   const [alertsEnabled, setAlertsEnabled] = useState(true);
+  const [alertSlots, setAlertSlots] = useState<AlertSlot[]>(FREE_PLAN_ALERTS.slots);
   // Highest completed step; -1 means none. Controls which steps and pages open.
   const [maxCompletedStep, setMaxCompletedStep] = useState(-1);
   const [isSaving, setIsSaving] = useState(false);
@@ -281,6 +283,7 @@ export default function App() {
     setSkillsCompanies(saved.skillsCompanies ?? DEFAULT_SKILLS_COMPANIES);
     setSelectedPlan(saved.selectedPlan ?? null);
     setAlertsEnabled(saved.alertsEnabled ?? true);
+    setAlertSlots(saved.alerts?.slots ?? FREE_PLAN_ALERTS.slots);
     setMaxCompletedStep(getMaxCompletedStep(saved));
   };
 
@@ -295,6 +298,7 @@ export default function App() {
     setAccount(user);
     setLists(newLists);
     setSelectedPlan(saved.selectedPlan ?? null);
+    setAlertSlots(saved.alerts?.slots ?? FREE_PLAN_ALERTS.slots);
   };
 
   const finishSessionCheck = useEffectEvent((dashboard: Dashboard | null) => {
@@ -344,6 +348,7 @@ export default function App() {
         const { resume } = changes.skillsCompanies; // the API does not store it yet
         setSkillsCompanies({ ...stored.skillsCompanies, resume });
       }
+      if (changes.alerts && stored.alerts) setAlertSlots(stored.alerts.slots);
       setMaxCompletedStep((prev) => Math.max(prev, getMaxCompletedStep(stored)));
       return true;
     } catch (error) {
@@ -419,6 +424,11 @@ export default function App() {
     );
   };
 
+  const handleAlertSlotsChange = async (slots: AlertSlot[]) => {
+    if (await save({ alerts: { channels: ['email'], slots } }))
+      showNotification('Your alert times are saved.');
+  };
+
   const handleJobMarksChange = (job: DashboardJob, marks: JobMarks) => {
     const showMarks = (shown: JobMarks) =>
       setLists((prev) => ({
@@ -462,6 +472,7 @@ export default function App() {
     setAccount(user);
     setLists(newLists);
     setAlertsEnabled(saved.alertsEnabled ?? true); // an unsubscribe from an email turns them off
+    setAlertSlots(saved.alerts?.slots ?? FREE_PLAN_ALERTS.slots); // a smaller plan switches times off
     return newLists.jobs.filter((job) => !known.has(job.id)).length;
   };
 
@@ -480,7 +491,8 @@ export default function App() {
   // Coming back to the tab after a while loads the jobs again. Jobs are fetched three times a day, so there is
   // no need to ask the API all the time.
   const refreshWhenBack = useEffectEvent(() => {
-    if (showDashboard && account && Date.now() - loadedAtRef.current > REFRESH_AFTER_MS) void refreshLists();
+    if (showDashboard && account && Date.now() - loadedAtRef.current > REFRESH_AFTER_MS)
+      void refreshLists();
   });
   useEffect(() => {
     const onVisible = () => document.visibilityState === 'visible' && refreshWhenBack();
@@ -569,6 +581,9 @@ export default function App() {
           onJobMarksChange={handleJobMarksChange}
           onResumeChange={handleResumeChange}
           onAlertsEnabledChange={handleAlertsEnabledChange}
+          alertSlots={alertSlots}
+          isSaving={isSaving}
+          onAlertSlotsChange={handleAlertSlotsChange}
           onDetailsChange={handleDetailsChange}
           onDeleteAccount={handleDeleteAccount}
           onLogout={handleSignOut}
