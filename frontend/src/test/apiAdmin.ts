@@ -296,6 +296,8 @@ export function fakeAdminApi({
     users: [...users],
     activity: [...activity],
     calls: [] as string[],
+    /** When set, the API refuses to start a fetch with this reason. */
+    fetchRefusal: null as string | null,
   };
 
   const handle = (method: string, url: URL, body: Record<string, unknown>): Response => {
@@ -402,6 +404,12 @@ export function fakeAdminApi({
       }
       return Response.json(apiUserDetails(user));
     }
+    if (path === '/api/admin/fetch-runs') {
+      if (state.fetchRefusal) return problem(409, state.fetchRefusal);
+      return Response.json({ message: `The ${String(body.slot)} fetch has started.` });
+    }
+    if (path.startsWith('/api/admin/emails/') && path.endsWith('/resend'))
+      return Response.json({ message: 'The morning email will be prepared and sent within a few minutes.' });
     if (path === '/api/admin/insights')
       return Response.json(apiInsights(Number(url.searchParams.get('days'))));
     if (path === '/api/admin/activity') {

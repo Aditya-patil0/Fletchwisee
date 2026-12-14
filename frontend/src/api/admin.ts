@@ -377,3 +377,13 @@ export interface Insights {
 export async function getInsights(days: number): Promise<Insights> {
   return (await send(`/api/admin/insights?days=${days}`, { method: 'GET' })).json();
 }
+
+/** Runs a fetch slot now, in the background. The API refuses, with the reason, when it is not allowed. */
+export async function runFetch(slot: FetchRun['slot']): Promise<{ message: string }> {
+  return (await send('/api/admin/fetch-runs', { method: 'POST', body: { slot } })).json();
+}
+
+/** Prepares a fresh email for the slot of a failed one; the old one's jobs were released when it failed. */
+export async function resendEmail(id: number): Promise<{ message: string }> {
+  return (await send(`/api/admin/emails/${id}/resend`, { method: 'POST' })).json();
+}

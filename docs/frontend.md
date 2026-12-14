@@ -285,11 +285,11 @@ Open `/admin`, or the "Admin" button in the dashboard's sidebar. "User view" ret
 
 | Tab | Shows | Data |
 |---|---|---|
-| Health | Users, plan split, emails in the chosen period and the daily limit, the last fetch run, what needs attention, the last 10 fetch runs, the last 5 admin changes | `GET /api/admin/health?days=1, 7 or 30` |
+| Health | Users, plan split, emails in the chosen period and the daily limit, the last fetch run, what needs attention, the last 10 fetch runs, the last 5 admin changes. A failed run's details have "Run the … fetch again" | `GET /api/admin/health?days=1, 7 or 30`, `POST /api/admin/fetch-runs` |
 | Catalog: companies | Search, filters (type, failing, inactive), pages of 10, add, edit, a switch to stop fetching, checking a board on Greenhouse, resetting the failure count, deleting | `/api/admin/companies`, `/api/admin/company-types` |
 | Catalog: roles | Search, add, edit the title keywords, switch a role off, match recent jobs again, delete. Shows followers and the jobs matched in the last 24 hours | `/api/admin/roles` |
 | Plans & billing | The three plans, their limits and number of users. Read-only | `data/plans.ts`, and the user counts from the health report |
-| Users | Search, filters (plan, status, admins, failed email), pages of 10, and a panel with preferences, alert times and the last 10 emails. The plan can be changed, admin access given or taken, and the user disabled (after asking) or enabled | `/api/admin/users` |
+| Users | Search, filters (plan, status, admins, failed email), pages of 10, and a panel with preferences, alert times and the last 10 emails. The plan can be changed, admin access given or taken, and the user disabled (after asking) or enabled. A failed email has "Send again" | `/api/admin/users`, `POST /api/admin/emails/{id}/resend` |
 | Activity log | Every admin change, newest first, 20 a page, filtered by companies, roles or users. Opening one shows the fields that changed, before and after | `/api/admin/activity` |
 | Insights | For 7, 14 or 30 days: revenue, paid users, payments to review, emails delivered, bounced or spam, average send delay, successful fetch runs, sign-ups; charts of revenue, emails and new jobs by day; the fetch runs of each slot; the top roles and companies. "Export CSV" downloads the days | `GET /api/admin/insights?days=7, 14 or 30` |
 
@@ -303,7 +303,7 @@ Open `/admin`, or the "Admin" button in the dashboard's sidebar. "User view" ret
 - **Insights days** are days in `Fetch:TimeZone` (India), so an email at 7:30 in the morning counts on that day. Revenue counts captured payments only; a payment that was not applied to a plan shows under "Payments to review".
 - **Charts** (Insights). Plain HTML, no chart library. Each has a "Table" button with every value. Colours come from `SERIES_COLORS` in `lib/chart.ts`; blue and violet must not sit next to each other, because people with red-green colour blindness cannot tell them apart.
 
-**Still to build in the API:** the retry and resend actions of the design (retrying a fetch run, resending an email).
+- **Repair actions.** "Run the morning fetch again" starts the fetch of that slot in the background; it is refused, with the reason, before the slot's time, after it worked today, or while a fetch runs. "Send again" on a failed email has the workers prepare a fresh email for that slot within a few minutes, with the jobs of the failed one and any newer ones; it is refused when the user is disabled, unsubscribed or paused, or already has today's email for that slot. Both show in the activity log.
 
 ## Payment page
 
@@ -344,8 +344,9 @@ Run `npm test` in `frontend/`. CI runs lint, tests and the build on every pull r
 | `src/components/DashboardAlertsTab.test.tsx` | Pausing and resuming, the emails that were sent, what Free includes |
 | `src/components/DashboardPlanTab.test.tsx` | The current plan, paid plans cannot be bought, the same features as in onboarding |
 | `src/components/DashboardProfileTab.test.tsx` | Summaries, editing with the onboarding checks, staying open when saving fails, cancelling, data download, confirming deletion |
-| `src/components/AdminDashboardView.test.tsx` | Against an admin API in memory: health counts, periods, attention links and run details, empty and failed states; companies filtered, searched and paged by the API, adding with checks and a refused duplicate, the board check, the active switch, resetting failures, deleting after asking, focus; roles with keywords, rebuilt matches, a refused duplicate and a followed role that cannot be deleted; users filtered on the server, opened from Health, details without a phone number, plan and admin changes, disabling after asking, a refused change; the activity log with names, changed fields, filters and pages; billing user counts; Insights figures and charts from the API, another period, and a failed load |
+| `src/components/AdminDashboardView.test.tsx` | Against an admin API in memory: health counts, periods, attention links and run details, running a failed slot again and a refusal, empty and failed states; companies filtered, searched and paged by the API, adding with checks and a refused duplicate, the board check, the active switch, resetting failures, deleting after asking, focus; roles with keywords, rebuilt matches, a refused duplicate and a followed role that cannot be deleted; users filtered on the server, opened from Health, details without a phone number, plan and admin changes, disabling after asking, a refused change, sending a failed email again; the activity log with names, changed fields, filters and pages; billing user counts; Insights figures and charts from the API, another period, and a failed load |
 | `src/lib/chart.test.ts` | Axis values, money and percentages |
+| `src/lib/adminActivity.test.ts` | How the repair actions and unknown actions read in the activity log |
 | `src/App.admin.test.tsx` | `/admin` opens for admins only, its tabs from the address, the Admin button, signed-out and ordinary users sent elsewhere, every tab and no sample user in a production build |
 | `src/lib/navigation.test.ts` | Which page each address opens, and browser history |
 | `src/main.test.tsx` | The app mounts into the real `index.html`; page title and language |

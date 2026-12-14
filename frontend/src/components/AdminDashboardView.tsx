@@ -144,6 +144,7 @@ export default function AdminDashboardView({
               onOpenFailingCompanies={() => navigate('/admin/catalog?filter=failing')}
               onOpenFailedEmails={() => navigate('/admin/users?filter=failed-email')}
               onOpenActivity={() => navigate('/admin/activity')}
+              onNotify={onNotify}
             />
           )}
           {open.tab === 'catalog' && (
