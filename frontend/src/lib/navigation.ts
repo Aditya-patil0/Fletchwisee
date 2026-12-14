@@ -4,7 +4,7 @@ import { isResumeEnabled } from './features';
 
 /*
  * Page addresses. The app has few pages, so this small file does the work of a router:
- *   /onboarding/<step>   /dashboard/<tab>   /admin/<tab>   /unsubscribe
+ *   /onboarding/<step>   /dashboard/<tab>   /admin/<tab>   /unsubscribe   /legal/<page>
  */
 
 /** The last part of each onboarding step's address, in order. */
@@ -15,6 +15,19 @@ export const LAST_STEP = STEP_SLUGS.length - 1;
 
 /** The page behind the unsubscribe link in every email. The API builds this address too (UnsubscribeLinks). */
 export const UNSUBSCRIBE_PATH = '/unsubscribe';
+
+/** The policy pages, open to everyone. Razorpay checks that each has its own address. */
+export const LEGAL_PAGES = ['terms', 'privacy', 'refunds', 'contact'] as const;
+export type LegalPageId = (typeof LEGAL_PAGES)[number];
+
+export function legalPath(page: LegalPageId): string {
+  return `/legal/${page}`;
+}
+
+/** The policy page at this address, or null if it is another page. */
+export function legalPageFromPath(path: string): LegalPageId | null {
+  return LEGAL_PAGES.find((page) => legalPath(page) === path.split('?')[0]) ?? null;
+}
 
 // Home is /dashboard itself.
 const DASHBOARD_TABS: DashboardTab[] = ['jobs', 'saved', 'resume', 'alerts', 'plan', 'profile'];

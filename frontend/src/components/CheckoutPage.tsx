@@ -5,6 +5,7 @@ import { errorMessage } from '../api/client';
 import { getDashboard, type Dashboard } from '../api/dashboard';
 import { getPlanFeatures, type Plan } from '../data/plans';
 import { openCheckout } from '../lib/razorpay';
+import { legalPath } from '../lib/navigation';
 import { getDashboardStyles, type Theme } from '../lib/theme';
 import { FletchwiseLogoIcon } from './Icons';
 
@@ -28,7 +29,14 @@ const GIVE_UP_MS = 90_000;
  * Our own payment page. It shows what is bought and for how much, then opens Razorpay's window for the payment itself.
  * The plan changes through Razorpay's webhook, so after paying this page waits until the dashboard shows the new plan.
  */
-export function CheckoutPage({ theme, plan, email, fullName, onActivated, onBack }: CheckoutPageProps) {
+export function CheckoutPage({
+  theme,
+  plan,
+  email,
+  fullName,
+  onActivated,
+  onBack,
+}: CheckoutPageProps) {
   const isLight = theme === 'light';
   const { panel, mutedText } = getDashboardStyles(theme);
   const [step, setStep] = useState<Step>('ready');
@@ -108,15 +116,25 @@ export function CheckoutPage({ theme, plan, email, fullName, onActivated, onBack
       </div>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-[1fr_400px]">
-        <section aria-labelledby="checkout-plan-heading" className={`rounded-[16px] border p-6 backdrop-blur-sm ${panel}`}>
-          <p className={`text-[12px] font-semibold tracking-[0.08em] uppercase ${mutedText}`}>Upgrade to</p>
-          <h1 id="checkout-plan-heading" className="mt-1 text-[26px] font-extrabold tracking-[-0.03em]">
+        <section
+          aria-labelledby="checkout-plan-heading"
+          className={`rounded-[16px] border p-6 backdrop-blur-sm ${panel}`}
+        >
+          <p className={`text-[12px] font-semibold tracking-[0.08em] uppercase ${mutedText}`}>
+            Upgrade to
+          </p>
+          <h1
+            id="checkout-plan-heading"
+            className="mt-1 text-[26px] font-extrabold tracking-[-0.03em]"
+          >
             Fletchwise {plan.name}
           </h1>
           <p className={`mt-1 text-[13px] ${mutedText}`}>{plan.tagline}</p>
 
           <p className="mt-5 flex items-baseline gap-1.5">
-            <span className="text-[38px] font-extrabold tracking-tight tabular-nums">{plan.price}</span>
+            <span className="text-[38px] font-extrabold tracking-tight tabular-nums">
+              {plan.price}
+            </span>
             <span className={`text-[14px] ${mutedText}`}>{plan.period}</span>
           </p>
 
@@ -130,7 +148,10 @@ export function CheckoutPage({ theme, plan, email, fullName, onActivated, onBack
           </ul>
         </section>
 
-        <section aria-labelledby="checkout-pay-heading" className={`rounded-[16px] border p-6 backdrop-blur-sm ${panel}`}>
+        <section
+          aria-labelledby="checkout-pay-heading"
+          className={`rounded-[16px] border p-6 backdrop-blur-sm ${panel}`}
+        >
           {step === 'active' ? (
             <div role="status" className="flex flex-col items-center gap-3 py-6 text-center">
               <span className="flex h-12 w-12 items-center justify-center rounded-full bg-[#34D399]/15">
@@ -155,7 +176,9 @@ export function CheckoutPage({ theme, plan, email, fullName, onActivated, onBack
               <h2 id="checkout-pay-heading" className="text-[17px] font-extrabold">
                 Payment details
               </h2>
-              <dl className={`mt-4 divide-y text-[13.5px] ${isLight ? 'divide-[#EFEBFD]' : 'divide-white/[0.08]'}`}>
+              <dl
+                className={`mt-4 divide-y text-[13.5px] ${isLight ? 'divide-[#EFEBFD]' : 'divide-white/[0.08]'}`}
+              >
                 <div className="flex items-center justify-between gap-4 py-3">
                   <dt className={mutedText}>Account</dt>
                   <dd className="min-w-0 truncate font-semibold">{email}</dd>
@@ -170,8 +193,27 @@ export function CheckoutPage({ theme, plan, email, fullName, onActivated, onBack
                 </div>
               </dl>
               <p className={`mt-1 text-[12px] leading-relaxed ${mutedText}`}>
-                Renews every month until you cancel. You can cancel any time from the Plan tab, and the plan stays active
-                until the end of the period you paid for. Payments are not refunded once a period has started.
+                Renews every month until you cancel. You can cancel any time from the Plan tab, and
+                the plan stays active until the end of the period you paid for. Payments are not
+                refunded once a period has started. See the{' '}
+                <a
+                  href={legalPath('terms')}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-semibold underline"
+                >
+                  Terms
+                </a>{' '}
+                and the{' '}
+                <a
+                  href={legalPath('refunds')}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-semibold underline"
+                >
+                  Cancellation &amp; Refund Policy
+                </a>
+                .
               </p>
 
               <button
@@ -199,15 +241,20 @@ export function CheckoutPage({ theme, plan, email, fullName, onActivated, onBack
                 )}
                 {step === 'late' && (
                   <p role="status" className="font-medium text-[#FBBF24]">
-                    We have not heard from the bank yet. If money left your account, your plan will switch on within a few
-                    minutes. Reload the page, or write to contactus@fletchwise.com with the payment id.
+                    We have not heard from the bank yet. If money left your account, your plan will
+                    switch on within a few minutes. Reload the page, or write to
+                    contactus@fletchwise.com with the payment id.
                   </p>
                 )}
               </div>
 
               <p className={`mt-3 flex items-start gap-2 text-[12px] leading-relaxed ${mutedText}`}>
-                <ShieldCheck aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-[#34D399]" />
-                Paid through Razorpay with UPI, cards or net banking. We never see your card or UPI details.
+                <ShieldCheck
+                  aria-hidden="true"
+                  className="mt-0.5 h-4 w-4 shrink-0 text-[#34D399]"
+                />
+                Paid through Razorpay with UPI, cards or net banking. We never see your card or UPI
+                details.
               </p>
             </>
           )}

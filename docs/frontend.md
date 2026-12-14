@@ -19,6 +19,7 @@ The React app in `frontend/`: what is built, how it is organised, and what is st
 |---|---|---|
 | Sign-in | `SignInCard` | Built, connected to the API. Google only |
 | Unsubscribe | `UnsubscribeCard` | Built, connected to the API. Opens from the link in every email, for everyone, signed in or not |
+| Policy pages | `LegalPage` | Built. `/legal/terms`, `/legal/privacy`, `/legal/refunds`, `/legal/contact`, for everyone, signed in or not. See [Policy pages](#policy-pages) |
 | Onboarding 1: personal details | `PersonalDetailsCard`, `OnboardingSidebar` | Built, connected to the API |
 | Onboarding 2: job preferences | `JobPreferencesStep` | Built, connected to the API |
 | Onboarding 3: skills and companies | `SkillsCompaniesStep` | Built, connected to the API. The resume is [switched off](#switching-features-on) |
@@ -122,7 +123,7 @@ frontend/
       RoleSelect.tsx         searchable role list
       CityCombobox.tsx       city search, one city
       MultiCityCombobox.tsx  city search, several cities
-      LegalModal.tsx         Terms and Privacy dialog
+      LegalPage.tsx          the four policy pages (terms, privacy, refunds, contact)
       BackgroundRings.tsx    animated backgrounds
       Icons.tsx              logo and feature icons
 ```
@@ -171,6 +172,13 @@ Google is the only way to sign in. The first sign-in also creates the account.
 - **In code,** ask `isResumeEnabled()` in `lib/features.ts`. Add new switches there. Tests run with it off; a test that needs it calls `vi.stubEnv('VITE_RESUME_ENABLED', 'true')`.
 - **Profile scores change with it.** Without the resume's 15 points the rest is scaled up, so the same profile can show 71% with resumes off and 60% with them on. Mention this in the release notes when switching it.
 - **Saved details.** Switching it off hides a resume that was added before, but does not delete its details.
+
+## Policy pages
+
+Razorpay checks, before it allows live payments, that the site has terms, a privacy policy, a cancellation and refund policy and contact details, each at its own address. `LegalPage` shows them at `/legal/<page>` (`LEGAL_PAGES` in `lib/navigation.ts`), in the same place as the sign-in card, for everyone. The sign-in screen's footer links all four (Terms, Privacy, Refunds, Contact), and the payment page links the terms and the refund policy.
+
+- **Wording.** Written from what the app does: Google sign-in, the data stored, Brevo and Razorpay, the one session cookie, cancelling at the end of the paid period, and the payment page's rule that a started period is not refunded. Payments taken in error are refunded within 7 working days. Change `POLICIES_UPDATED` in `LegalPage.tsx` with every change of wording.
+- **Business details.** `lib/business.ts` reads `VITE_BUSINESS_NAME`, `VITE_BUSINESS_EMAIL`, `VITE_BUSINESS_PHONE` and `VITE_BUSINESS_ADDRESS`, built into the page. In Docker they come from `Business__Name`, `Business__Email`, `Business__Phone` and `Business__Address` in the root `.env`. A value that is not set is left out; the name falls back to "Fletchwise".
 
 ## Personal details step
 
@@ -329,7 +337,8 @@ Run `npm test` in `frontend/`. CI runs lint, tests and the build on every pull r
 
 | File | Covers |
 |---|---|
-| `src/App.test.tsx` | Signing in with Google, sign-in errors, opening everything with one call, page addresses and the Back button, signing out, the sample user, the onboarding steps and what each one sends, a step that cannot be saved, dashboard changes with one call each, loading new jobs on request and on coming back, a refresh that fails, taking back a refused change, deleting the account, the theme, the Terms dialog, unsubscribing from an email link and a link that is not valid |
+| `src/App.test.tsx` | Signing in with Google, sign-in errors, opening everything with one call, page addresses and the Back button, the policy pages from the footer and while signed in, signing out, the sample user, the onboarding steps and what each one sends, a step that cannot be saved, dashboard changes with one call each, loading new jobs on request and on coming back, a refresh that fails, taking back a refused change, deleting the account, the theme, the Terms dialog, unsubscribing from an email link and a link that is not valid |
+| `src/components/LegalPage.test.tsx` | The business details that are set, the refund rule, links between the policies |
 | `src/api/dashboard.test.ts` | Turning the API's answers into what the screens use and back, jobs with missing parts, links that are not web pages, a session that has ended |
 | `src/components/SignInCard.test.tsx` | The switched-off Google button and the message when no client id is set |
 | `src/auth/google.test.ts` | Client id checks, loading Google's script once, trying again after a failure |

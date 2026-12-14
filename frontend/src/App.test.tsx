@@ -429,9 +429,24 @@ describe('App', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('This unsubscribe link is not valid.')
   })
 
-  it('opens the terms dialog', async () => {
+  it('opens each policy page from the footer, with its own address', async () => {
     render(<App />)
-    fireEvent.click(screen.getByRole('button', { name: 'Terms' }))
-    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+    fireEvent.click(await screen.findByRole('link', { name: 'Refunds' }))
+    expect(screen.getByRole('heading', { name: 'Cancellation & Refund Policy' })).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/legal/refunds')
+
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Policies' })).getByRole('link', { name: 'Contact us' }))
+    expect(screen.getByRole('heading', { name: 'Contact us' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Fletchwise' }))
+    expect(await screen.findByRole('button', { name: 'Continue with Google' })).toBeInTheDocument()
+  })
+
+  it('opens a policy page for a signed-in user too', async () => {
+    window.history.replaceState(null, '', '/legal/privacy')
+    answers['/api/dashboard'] = () => Response.json(FINISHED)
+    render(<App />)
+    expect(await screen.findByRole('heading', { name: 'Privacy Policy' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Fletchwise' }))
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('Asha')
   })
 })
