@@ -27,6 +27,7 @@ Greenhouse --> [W1 FETCH] --> jobs, job_roles, fetch_runs, companies
 | W4 | Billing expiry | `Billing/BillingExpiryWorker` | `BackgroundService` | Every hour | Ends paid plans whose period is over (see below) |
 | W5 | Payment receipts | `Billing/ReceiptWorker` | `BackgroundService` | Every minute | Emails a receipt for each new captured payment (see below) |
 | W6 | Data cleanup | `Housekeeping/CleanupWorker` | `BackgroundService` | Once a day, first run 10 minutes after start | Deletes rows past their keep period (see below) |
+| W7 | Health monitor | `Alerts/MonitorWorker` | `BackgroundService` | Every 5 minutes, first 2 minutes after start | Emails the admins when something breaks, and a daily report (see below) |
 
 Workers never call each other. They only read and write tables.
 
@@ -42,10 +43,11 @@ Registration order (in `ServiceCollectionExtensions.AddJobAlertWorkers`): recove
 | `Prepare` | `IntervalSec` 60, `BatchSize` 50, `CutoffHours` 48, `MaxAttempts` 3, `BackoffMinutes` [1, 5, 15] |
 | `Send` | `IntervalSec` 150, `BatchSize` 20, `RatePerSec` 10, `MaxAttempts` 5, `BackoffMinutes` [1, 5, 15, 30, 60] (last value repeats), `DailyLimit` 300, `MaxAgeHours` 3 |
 | `Email` | `Provider` (Brevo), `FromAddress`, `FromName`, `MessageIdDomain`, `Smtp`: `Host` smtp-relay.brevo.com, `Port` 587, `SecureSocketOptions` StartTls, `Username`, `Password` (SMTP key), `TimeoutSec` 30. Secrets come from `Email__Smtp__Username` and `Email__Smtp__Password` |
-| `Cleanup` | `IntervalHours` 24, `BatchSize` 2000, `ClosedJobDays` 30, `EmailDays` 180, `FetchRunDays` 90, `AuditDays` 365, `WebhookEventDays` 30. 0 or less keeps that table forever |
+| `Cleanup` | `IntervalHours` 24, `BatchSize` 2000, `ClosedJobDays` 30, `EmailDays` 180, `FetchRunDays` 90, `AuditDays` 365, `WebhookEventDays` 30, `AdminAlertDays` 90. 0 or less keeps that table forever |
+| `Monitor` | `IntervalMinutes` 5, `GraceMinutes` 30, `FetchStuckMinutes` 60, `BacklogMinutes` 30, `FailedEmailThreshold` 10, `ApiErrorThreshold` 5, `ApiErrorWindowMinutes` 15, `DailyReportTime` 21:00 (in `Fetch:TimeZone`) |
 | `Recovery` | `StuckAfterMinutes` 15, `StaleAfterHours` 3, `OrphanRunAfterHours` 1, `MaxAttempts` 3 (schedule rows), `EmailMaxAttempts` 5 (stuck emails, keep equal to `Send:MaxAttempts`) |
 
-Options classes: `FetchOptions`, `PrepareOptions`, `SendOptions`, `RecoveryOptions`, `CleanupOptions`. The original plan names the recovery keys `StuckMinutes` and `StaleHours`; the repo keeps `StuckAfterMinutes` and `StaleAfterHours`.
+Options classes: `FetchOptions`, `PrepareOptions`, `SendOptions`, `RecoveryOptions`, `CleanupOptions`, `MonitorOptions`. The original plan names the recovery keys `StuckMinutes` and `StaleHours`; the repo keeps `StuckAfterMinutes` and `StaleAfterHours`.
 
 ## W0: Startup recovery
 
@@ -259,8 +261,32 @@ Every minute `ReceiptWorker` runs `PaymentReceipts` in its own scope, catching a
 | `fetch_runs` | `started_at` older than `FetchRunDays` and not running | 90 days |
 | `audit_log` | `created_at` older than `AuditDays` | 365 days |
 | `webhook_events` | `received_at` older than `WebhookEventDays` | 30 days |
+| `admin_alerts` | `sent_at` older than `AdminAlertDays` | 90 days |
 
 Never deleted: users, payments, subscriptions, plans, companies, roles, open jobs, and saved or applied jobs. Deleting the "already emailed" rows is safe because the prepare worker only looks at jobs first seen in the last `Prepare:CutoffHours` (48). Insights and Health read at most 30 days. The cut-off uses the app clock; a few seconds do not matter here. Several instances may run it at once: a second run finds nothing to delete. A run that deletes anything logs one line with the counts.
+
+## W7: Health monitor
+
+`MonitorWorker` waits 2 minutes after start, then runs `HealthMonitor` every `Monitor:IntervalMinutes` in its own scope, catching all exceptions. Each problem goes to every active admin through `AdminAlerts` (the same email the fetch worker uses).
+
+| Check | Problem when | Emailed at most |
+|---|---|---|
+| Missed fetch | a slot's time plus `GraceMinutes` has passed today and no run for that slot started today | once per slot and day |
+| Stuck fetch | a run is still `running` after `FetchStuckMinutes` | once per run |
+| Prepare late | `notification_schedule` rows `pending` with `next_run_at` older than `BacklogMinutes` | once an hour |
+| Send late | `email_deliveries` `ready` with `next_attempt_at` older than `BacklogMinutes` (also when `Send:DailyLimit` is reached) | once an hour |
+| Emails failing | `FailedEmailThreshold` or more emails queued in the last hour are failed, bounced or complained | once an hour |
+| API errors | `ApiErrorThreshold` or more requests ended in 500 or above within `ApiErrorWindowMinutes`; the email lists the latest five | once an hour |
+
+**Once per problem.** Each problem has a key (`fetch-missed:morning:2026-12-14`, `send-late:2026-12-14T09`). The monitor stores the key in `admin_alerts` before it sends; the unique index means a second server or a restart never sends it again. Company failures and failed runs are already emailed by the fetch worker and are not repeated.
+
+**Daily report.** The first check after `DailyReportTime` (21:00, after the evening slot) sends one report, key `daily-report:<date>`. For each slot: the fetch result (new and seen jobs, companies failed) and its emails (sent, waiting, failed, bounced or spam), plus on-demand emails, alert times marked failed, failing companies, API errors today, new users, payments, and the alerts sent today. The subject is "all clear" or lists the problems. A missing report means the backend or its email is down.
+
+**API errors.** `ApiErrorMiddleware` (in `JobAlert.Api/Monitoring`) records every request that throws or answers 500 or above in `ApiErrorLog`, a singleton that keeps the last day (at most 1000). It is per server and lost on restart, and it is read only where the workers run (`Workers:Enabled`).
+
+**Clock.** Uses the app clock (`TimeProvider`) and `Fetch:TimeZone` for the day; the checks work in minutes.
+
+**Not covered.** A server that is completely down cannot email; use an outside uptime monitor on `/api/health`, which answers 503 when the database is unreachable. Without `Email:FromAddress`, `Email:MessageIdDomain` or an admin, problems are only logged.
 
 ## Email templates (W3 step 3)
 

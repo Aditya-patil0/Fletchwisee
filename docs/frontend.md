@@ -293,7 +293,7 @@ Open `/admin`, or the "Admin" button in the dashboard's sidebar. "User view" ret
 
 | Tab | Shows | Data |
 |---|---|---|
-| Health | Users, plan split, emails in the chosen period and the daily limit, the last fetch run, what needs attention, the last 10 fetch runs, the last 5 admin changes. A failed run's details have "Run the … fetch again" | `GET /api/admin/health?days=1, 7 or 30`, `POST /api/admin/fetch-runs` |
+| Health | Users, plan split, emails in the chosen period and the daily limit, the last fetch run, what needs attention, the last 10 fetch runs, the alerts emailed to admins in the period (at most 10), the last 5 admin changes. A failed run's details have "Run the … fetch again" | `GET /api/admin/health?days=1, 7 or 30`, `POST /api/admin/fetch-runs` |
 | Catalog: companies | Search, filters (type, failing, inactive), pages of 10, add, edit, a switch to stop fetching, checking a board on Greenhouse, resetting the failure count, deleting | `/api/admin/companies`, `/api/admin/company-types` |
 | Catalog: roles | Search, add, edit the title keywords, switch a role off, match recent jobs again, delete. Shows followers and the jobs matched in the last 24 hours | `/api/admin/roles` |
 | Plans & billing | The three plans, their limits and number of users. Below them every payment, newest first, 20 a page, filtered by captured or to review; a payment matched to no user shows the payer's email. Read-only | `usePlans()` (the `plans` table, through the dashboard), the user counts from the health report, and `/api/admin/payments` |

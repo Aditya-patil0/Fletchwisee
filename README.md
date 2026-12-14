@@ -86,11 +86,19 @@ W0 startup recovery runs once, first: migrations, then repairs stuck rows in bot
 | W4 | `BillingExpiryWorker` | every hour | return expired paid plans to Free | done |
 | W5 | `ReceiptWorker` | every minute | email a receipt for each new payment | done |
 | W6 | `CleanupWorker` | once a day | delete old closed jobs, emails, fetch runs, activity and webhook ids | done |
+| W7 | `MonitorWorker` | every 5 minutes | email the admins when something breaks, and a daily report at 21:00 | done |
 
-The detailed steps of each worker are in the XML comments on its class. Settings are in the `Fetch`, `Prepare`, `Send`, `Recovery` and `Cleanup` sections of `appsettings.json`.
+The detailed steps of each worker are in the XML comments on its class. Settings are in the `Fetch`, `Prepare`, `Send`, `Recovery`, `Cleanup` and `Monitor` sections of `appsettings.json`.
 
 Status flow of `notification_schedule`: `idle -> pending -> processing -> idle` (back to `pending` on error, `failed` after 3 attempts).
 Status flow of `email_deliveries`: `ready -> sending -> sent -> bounced | complained` (`sending -> ready` on retry, `sending -> failed` after 5 attempts).
+
+## Monitoring
+
+- **Admin alerts by email.** Every active admin gets an email when a slot's fetch did not run, a fetch is stuck, alerts or emails wait more than 30 minutes, 10 or more emails fail in an hour, or the API has 5 or more server errors in 15 minutes. Each problem is emailed once (a lasting one at most once an hour). The fetch worker also emails when a company keeps failing or a whole run fails. Details in [docs/workers.md](docs/workers.md#w7-health-monitor).
+- **Daily report** at 21:00 India time: for each of the three slots, the fetch result and the emails sent, waiting and failed, plus API errors, new users and payments. Its subject says "all clear" or lists the problems. No report means the backend or its email is down.
+- **Uptime.** Nothing inside the app can report that the whole server is down. Point a free outside monitor (for example UptimeRobot or Better Stack) at `https://<your domain>/api/health` every 5 minutes. It answers 200, or 503 when the API cannot reach the database.
+- Alerts need `Email__FromAddress`, `Email__MessageIdDomain` and at least one admin (`Admin__Emails`).
 
 ## Startup recovery
 

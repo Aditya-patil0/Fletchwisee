@@ -158,6 +158,8 @@ public class AdminHealthEndpointTests(PostgresFixture pg)
         {
             var now = DateTimeOffset.UtcNow;
             db.FetchRuns.AddRange(Enumerable.Range(0, 30).Select(i => new FetchRun { SlotType = "morning", StartedAt = now.AddHours(-i), FinishedAt = now, Status = "success" }));
+            db.AdminAlerts.AddRange(Enumerable.Range(0, 12).Select(i => new AdminAlert { Key = "k" + i, Subject = "Alert " + i, SentAt = now.AddHours(-i) }));
+            db.AdminAlerts.Add(new AdminAlert { Key = "old", Subject = "Old", SentAt = now.AddDays(-30) });
             await db.SaveChangesAsync();
         }
         counter.Count = 0;
@@ -170,5 +172,20 @@ public class AdminHealthEndpointTests(PostgresFixture pg)
         Assert.Equal("company.create", newest.GetProperty("action").GetString());
         Assert.Equal("Owner", newest.GetProperty("actor").GetString());
         Assert.Equal(8, full.GetProperty("companies").GetProperty("active").GetInt32());
+        Assert.Equal(10, full.GetProperty("recentAlerts").GetArrayLength()); // newest 10 of the period
+        Assert.Equal("Alert 0", full.GetProperty("recentAlerts")[0].GetProperty("subject").GetString());
+    }
+
+    [Fact]
+    public async Task The_public_health_check_also_checks_the_database()
+    {
+        await using var api = new ApiFactory(await pg.CreateDatabaseAsync());
+        var response = await api.CreateClient().GetAsync("/api/health");
+        Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("healthy", (await Json(response)).GetProperty("status").GetString());
+
+        await using var broken = new ApiFactory("Host=127.0.0.1;Port=1;Database=none;Username=x;Password=x;Timeout=2");
+        var down = await broken.CreateClient().GetAsync("/api/health");
+        Assert.Equal(System.Net.HttpStatusCode.ServiceUnavailable, down.StatusCode);
     }
 }

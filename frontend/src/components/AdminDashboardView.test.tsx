@@ -48,6 +48,7 @@ describe('AdminDashboardView', () => {
       expect(screen.getByText('1 issue')).toBeInTheDocument()
       expect(screen.getByText(/Nexus failed 6 fetches in a row/)).toBeInTheDocument()
       expect(screen.getByText('Added company Acme Cloud')).toBeInTheDocument()
+      expect(screen.getByRole('region', { name: 'Alerts emailed' })).toHaveTextContent('The morning fetch did not run')
       expect(api.state.calls).toEqual(['GET /api/admin/health?days=1'])
     })
 

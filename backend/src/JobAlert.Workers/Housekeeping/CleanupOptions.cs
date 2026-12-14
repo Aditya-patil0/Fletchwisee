@@ -28,4 +28,7 @@ public class CleanupOptions
 
     /// <summary>Days a webhook id stays. Razorpay and Brevo stop retrying a webhook long before this.</summary>
     public int WebhookEventDays { get; set; } = 30;
+
+    /// <summary>Days the record of an admin alert stays. Only today's are needed, to avoid sending one twice.</summary>
+    public int AdminAlertDays { get; set; } = 90;
 }

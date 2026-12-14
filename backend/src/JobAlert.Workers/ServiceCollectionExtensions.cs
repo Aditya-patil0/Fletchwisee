@@ -27,6 +27,7 @@ public static class ServiceCollectionExtensions
         services.Configure<PrepareOptions>(configuration.GetSection(PrepareOptions.SectionName));
         services.Configure<SendOptions>(configuration.GetSection(SendOptions.SectionName));
         services.Configure<CleanupOptions>(configuration.GetSection(CleanupOptions.SectionName));
+        services.Configure<MonitorOptions>(configuration.GetSection(MonitorOptions.SectionName));
 
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<IEmailTemplateRenderer, EmailTemplateRenderer>();
@@ -37,6 +38,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<SendProcessor>();
         services.AddScoped<PaymentReceipts>();
         services.AddScoped<DataCleanup>();
+        services.AddScoped<HealthMonitor>();
 
         services.AddHostedService<StartupRecoveryService>();
         services.AddHostedService<FetchWorker>();
@@ -45,6 +47,7 @@ public static class ServiceCollectionExtensions
         services.AddHostedService<BillingExpiryWorker>();
         services.AddHostedService<ReceiptWorker>();
         services.AddHostedService<CleanupWorker>();
+        services.AddHostedService<MonitorWorker>();
 
         return services;
     }

@@ -1,6 +1,6 @@
 # Database schema
 
-PostgreSQL 16, accessed only through EF Core (Npgsql). 19 tables, created by 13 migrations. This is the v2 schema for the 3-worker flow.
+PostgreSQL 16, accessed only through EF Core (Npgsql). 20 tables, created by 14 migrations. This is the v2 schema for the 3-worker flow.
 
 Flow diagrams are in [flows.md](flows.md).
 
@@ -40,6 +40,7 @@ Source of truth in code: entities in `backend/src/JobAlert.Core/Entities/`, mapp
 | 17 | audit_log | BillingAndAudit | Audit | Admin changes with before and after |
 | 18 | user_jobs | ProfileAndDashboard | Jobs | Jobs a user saved or marked as applied |
 | 19 | webhook_events | BillingWebhook | Billing | Ids of Razorpay webhooks already handled |
+| 20 | admin_alerts | AdminAlerts | Audit | Alerts already emailed to the admins, one per key |
 
 ## Migrations
 
@@ -56,6 +57,7 @@ Source of truth in code: entities in `backend/src/JobAlert.Core/Entities/`, mapp
 | `UpdatePlanPrices` | `plans`: Pro from 200 to 399 and Premium from 1000 to 799 (data only, no schema change). `Down` puts the old prices back |
 | `UpdateFreeJobsPerEmail` | `plans`: Free from 4 to 3 jobs per email (data only, no schema change). `Down` puts 4 back |
 | `PaymentReceiptSentAt` | `payments.receipt_sent_at` (nullable). Payments already stored are set to their `created_at`, so nobody gets a late receipt. `Down` drops the column |
+| `AdminAlerts` | Creates `admin_alerts` with a unique index on `key` and an index on `sent_at`. `Down` drops it |
 | `AllowOnDemandSlot` | `notification_schedule.slot_type` also allows `on_demand`. `Down` deletes the on-demand rows first (their emails keep their slot type), then puts the old rule back |
 | `BillingWebhook` | `payments`: `user_id` becomes nullable (a payment nobody was matched to), adds `email` and `provider_subscription_id`. Creates `webhook_events`. `Down` deletes payments without a user |
 
@@ -337,3 +339,8 @@ email_deliveries
 ## 19. webhook_events
 
 `id` varchar(100) PK (the Razorpay event id from `X-Razorpay-Event-Id`), `received_at` timestamptz default now(). A repeated event fails the insert and is ignored. Written in the same save as what the event changed.
+
+## 20. admin_alerts
+
+`id` bigint identity PK, `key` varchar(200) unique (for example `fetch-missed:morning:2026-12-14`, `send-late:2026-12-14T09`, `daily-report:2026-12-14`), `subject` varchar(300), `sent_at` timestamptz default now(), index `(sent_at)`. The health monitor (W7) stores the key before it emails the admins; the unique index makes sure one problem is emailed once, even with several servers. The admin Health page lists the latest. Deleted after 90 days by the cleanup (W6).
+
