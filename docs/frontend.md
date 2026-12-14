@@ -138,7 +138,7 @@ frontend/
 | Switching tabs, searching, filtering, opening a job | 0 |
 | Completing an onboarding step, or saving a form in the profile tab | 1: `PUT /api/me/details` with only that part. The answer is the new dashboard |
 | Saving a job, marking it as applied, pausing alerts | 1 each, with an empty answer |
-| "Load new jobs" button, or coming back to the tab after more than 2 minutes | 1: `GET /api/dashboard` again. Only the jobs, recent alerts and alert switch are replaced; open forms are left alone |
+| "Load new jobs" button, or coming back to the tab after more than 2 minutes | 1: `GET /api/dashboard` again. The jobs, recent alerts, alert switch, plan and billing are replaced, so a plan paid for meanwhile shows; open forms are left alone |
 | Admin pages | Their own calls, see [Admin dashboard](#admin-dashboard) |
 
 - **Where it lives.** `App.tsx` holds the data and makes the calls; the screens get it as props. `api/dashboard.ts` is the only place that knows the form of the API's answers.
@@ -230,7 +230,7 @@ A new user starts with sample answers from the design already filled in for ever
 
 Prices and limits come from the `plans` table (see [schema.md](schema.md#1-plans)): every dashboard answer carries `billing.plans`, `readDashboard` hands them to `data/plans.ts`, and this step, the plan tab, the payment page and the admin billing tab read them with `usePlans()`. Changing a price or limit in the table is all it takes; the screens follow on the next dashboard answer. `data/plans.ts` holds only the words (tagline, period, extra features) and the values used before the first answer, which no screen shows before sign-in. The limit features ("1 alert / day", "3 jobs per email", "All matching jobs", "On-demand alerts") are written from the numbers. A feature with `needsResume` shows only while resumes are switched on.
 
-**WhatsApp and SMS.** The Pro card lists them, but the backend sends email only. Build them, or change the text, before selling Pro.
+**WhatsApp and SMS.** The backend sends email only. The plan cards say "Email alerts", and the alerts step shows WhatsApp and SMS as "Coming soon".
 
 ## Alerts step
 
