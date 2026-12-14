@@ -130,7 +130,8 @@ Paid plans use Razorpay Subscriptions, monthly. Code: `JobAlert.Api/Billing/Bill
 - **Cancelling** asks Razorpay to stop at the end of the cycle and sets `cancel_at_period_end`. No refund; see the refund policy.
 - **Ending a plan.** `SubscriptionExpiry` (run hourly by `BillingExpiryWorker`, needs `Workers:Enabled`) sets `expired` and returns the user to Free when a cancelled plan's period is over, or an active one is 2 days past its end with no renewal. Alert times beyond the plan are switched off by `PlanChanger`, which the admin screen, the webhook and this job all use.
 - **Audit.** `billing.activate`, `billing.expire` and `billing.cancel` rows are written like admin changes, with no actor for the first two.
-- **Not built:** our own receipt email (Razorpay sends one), a rate limit on `subscribe`, moving between paid plans in one step, refunds, and an admin screen to list payments.
+- **Receipts.** The webhook only stores the payment; `ReceiptWorker` emails the receipt within a minute (see workers.md, W5). Razorpay may send its own too.
+- **Not built:** a rate limit on `subscribe`, moving between paid plans in one step, and refunds.
 
 ## Dashboard and profile
 

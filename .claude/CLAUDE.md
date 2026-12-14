@@ -43,7 +43,7 @@ docs/                               design docs
 
 ## Current status
 
-- Done: schema (19 tables, 11 migrations: InitCore, JobsAndCompanies, Notifications, BillingAndAudit, WorkerOutbox, PasswordSignIn, ProfileAndDashboard, RemovePasswordSignIn, BillingWebhook, UpdatePlanPrices, UpdateFreeJobsPerEmail); recovery migrations plus statements A to C; `/health`.
+- Done: schema (19 tables, 12 migrations: InitCore, JobsAndCompanies, Notifications, BillingAndAudit, WorkerOutbox, PasswordSignIn, ProfileAndDashboard, RemovePasswordSignIn, BillingWebhook, UpdatePlanPrices, UpdateFreeJobsPerEmail, PaymentReceiptSentAt); recovery migrations plus statements A to C; `/health`.
 - Done: `SendWorker` and `SendProcessor` (W3), `IEmailSender` with the Brevo SMTP sender (MailKit), the three HTML email templates and renderer, `GET /api/admin/settings` (read-only, admins only, secrets masked).
 - Done: Google sign-in in the API (`JobAlert.Api/Auth/`): `POST /api/auth/google`, `POST /api/auth/logout`, `GET /api/me`. Session is a JWT in an httpOnly cookie. Every new endpoint needs a session unless marked `[AllowAnonymous]`; admin ones add `[Authorize(Roles = "admin")]`.
 - Google is the only sign-in. Password sign-in was built and then removed on purpose (`RemovePasswordSignIn`); do not add it back without asking. Accounts made with a password have no `google_sub` and get one at their first Google sign-in, by email.
@@ -65,7 +65,8 @@ docs/                               design docs
 - Done: admin alerts by email (`Workers/Alerts/AdminAlerts`), from the fetch worker when a company reaches the failure limit, every company failed, or a run crashed. Once per problem, never stops the run.
 - Done: admin repair actions (`AdminActions`): run a fetch slot again (`Workers/Fetch/ManualFetch`, same lock) and prepare a failed email again through the normal queue. Both audited; refusals give the reason.
 
-- Not started: our own receipt email, a rate limit on `POST /api/billing/subscribe`.
+- Done: payment receipts (`Workers/Billing/PaymentReceipts`, run every minute by `ReceiptWorker`): one email per captured payment, claimed through `payments.receipt_sent_at` so it is never sent twice.
+- Not started: a rate limit on `POST /api/billing/subscribe`.
 
 ## Commands
 

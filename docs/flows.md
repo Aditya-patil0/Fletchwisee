@@ -317,7 +317,7 @@ sequenceDiagram
     API-->>FE: plan is Pro
 ```
 
-After the paid period, `BillingExpiryWorker` (or the cancel webhook) returns the user to Free. Cancelling stops renewal at Razorpay and keeps the plan to the end of the period.
+Within a minute of the payment, `ReceiptWorker` emails the user a receipt. After the paid period, `BillingExpiryWorker` (or the cancel webhook) returns the user to Free. Cancelling stops renewal at Razorpay and keeps the plan to the end of the period.
 
 ### Changing a slot time or pausing alerts
 

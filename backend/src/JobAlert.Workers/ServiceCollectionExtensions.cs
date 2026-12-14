@@ -33,12 +33,14 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ManualFetch>();
         services.AddScoped<PrepareProcessor>();
         services.AddScoped<SendProcessor>();
+        services.AddScoped<PaymentReceipts>();
 
         services.AddHostedService<StartupRecoveryService>();
         services.AddHostedService<FetchWorker>();
         services.AddHostedService<PrepareWorker>();
         services.AddHostedService<SendWorker>();
         services.AddHostedService<BillingExpiryWorker>();
+        services.AddHostedService<ReceiptWorker>();
 
         return services;
     }

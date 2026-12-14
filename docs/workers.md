@@ -25,6 +25,7 @@ Greenhouse --> [W1 FETCH] --> jobs, job_roles, fetch_runs, companies
 | W2 | Prepare | `Prepare/PrepareWorker` | `BackgroundService` | Every 1 minute | Match jobs to each due user, create the email record |
 | W3 | Send | `Send/SendWorker` | `BackgroundService` | Every 150 seconds (2.5 min), one batch per run | Send via Brevo SMTP, retry, record the result |
 | W4 | Billing expiry | `Billing/BillingExpiryWorker` | `BackgroundService` | Every hour | Ends paid plans whose period is over (see below). Trimming logs is not built |
+| W5 | Payment receipts | `Billing/ReceiptWorker` | `BackgroundService` | Every minute | Emails a receipt for each new captured payment (see below) |
 
 Workers never call each other. They only read and write tables.
 
@@ -238,6 +239,10 @@ The bounce and complaint webhook is an API endpoint, not a worker (`POST /api/we
 ## W4: Billing expiry
 
 Every hour `BillingExpiryWorker` runs `SubscriptionExpiry` (Infrastructure/Billing), in its own scope, catching all exceptions. It sets a subscription to `expired` and the user back to Free (`PlanChanger`, which also switches off alert times the Free plan does not allow) when a cancelled subscription's paid period has ended, or an active or past-due one is 2 days past its end without a renewal. A webhook normally does this first; the worker catches a lost one. It reads and writes tables only, like the other workers.
+
+## W5: Payment receipts
+
+Every minute `ReceiptWorker` runs `PaymentReceipts` in its own scope, catching all exceptions. It reads up to 50 captured payments that have a user, no `receipt_sent_at`, and were stored in the last 2 days, oldest first, with the user, plan and subscription in one query. For each it claims the receipt (an EF Core `ExecuteUpdate` that sets `receipt_sent_at` only where it is still null), then sends one email: amount, plan, paid on, renews on, the Razorpay payment id and a link to `/dashboard/plan` (`App:PublicUrl`). A busy provider (`Transient`) releases the claim, so the next run tries again; a rejected email is not tried again. A crash between the claim and the send loses that receipt rather than risking a second one. It sends nothing while `Email:FromAddress` or `Email:MessageIdDomain` is empty. Receipts are not counted in `Send:DailyLimit` and have no unsubscribe link, because they are not alerts. A payment left for review gets no receipt.
 
 ## Email templates (W3 step 3)
 
