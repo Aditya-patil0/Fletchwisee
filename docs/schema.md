@@ -1,6 +1,6 @@
 # Database schema
 
-PostgreSQL 16, accessed only through EF Core (Npgsql). 19 tables, created by 12 migrations. This is the v2 schema for the 3-worker flow.
+PostgreSQL 16, accessed only through EF Core (Npgsql). 19 tables, created by 13 migrations. This is the v2 schema for the 3-worker flow.
 
 Flow diagrams are in [flows.md](flows.md).
 
@@ -56,6 +56,7 @@ Source of truth in code: entities in `backend/src/JobAlert.Core/Entities/`, mapp
 | `UpdatePlanPrices` | `plans`: Pro from 200 to 399 and Premium from 1000 to 799 (data only, no schema change). `Down` puts the old prices back |
 | `UpdateFreeJobsPerEmail` | `plans`: Free from 4 to 3 jobs per email (data only, no schema change). `Down` puts 4 back |
 | `ClearGoogleIdPlaceholders` | `users`: sets `google_sub` back to NULL where an undo of `RemovePasswordSignIn` left the placeholder `none-<id>`, so the owner is linked to Google by email at the next sign-in (data only). `Down` does nothing |
+| `PaymentReceiptSentAt` | `payments.receipt_sent_at` (nullable). Payments already stored are set to their `created_at`, so nobody gets a late receipt. `Down` drops the column |
 | `BillingWebhook` | `payments`: `user_id` becomes nullable (a payment nobody was matched to), adds `email` and `provider_subscription_id`. Creates `webhook_events`. `Down` deletes payments without a user |
 
 Rules: migrations are generated with `dotnet ef migrations add <Name> --project src/JobAlert.Infrastructure --startup-project src/JobAlert.Api` from `backend/`, committed, and applied by the startup recovery service (`Database.MigrateAsync()`). Never edit a migration that has already been committed; add a new one. No hand-run SQL against a shared database.
@@ -276,7 +277,7 @@ id uuid PK; user_id (FK users, CASCADE); plan_id (FK plans); status CHECK in ('a
 
 ## 16. payments
 
-id uuid PK; subscription_id (FK subscriptions, SET NULL); user_id (FK users, CASCADE, NULL for a payment nobody was matched to); provider_subscription_id; email; provider_payment_id varchar(100) UNIQUE (makes webhooks idempotent); amount_paise int CHECK >= 0; currency char(3) default 'INR'; status varchar(16), `captured` or `review` (not applied to a plan); paid_at; raw_payload jsonb; created_at.
+id uuid PK; subscription_id (FK subscriptions, SET NULL); user_id (FK users, CASCADE, NULL for a payment nobody was matched to); provider_subscription_id; email; provider_payment_id varchar(100) UNIQUE (makes webhooks idempotent); amount_paise int CHECK >= 0; currency char(3) default 'INR'; status varchar(16), `captured` or `review` (not applied to a plan); paid_at; receipt_sent_at (when the receipt email was claimed; null until then); raw_payload jsonb; created_at.
 
 ## 17. audit_log
 

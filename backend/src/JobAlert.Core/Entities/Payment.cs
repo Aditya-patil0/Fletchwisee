@@ -21,6 +21,9 @@ public class Payment
     public string Status { get; set; } = string.Empty;
     public DateTimeOffset? PaidAt { get; set; }
 
+    /// <summary>When the receipt email was claimed for sending; null until then. Set once, so a receipt goes out at most once.</summary>
+    public DateTimeOffset? ReceiptSentAt { get; set; }
+
     /// <summary>Original webhook body, stored as jsonb.</summary>
     public string? RawPayload { get; set; }
 
