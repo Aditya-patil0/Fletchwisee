@@ -323,6 +323,24 @@ Open `/admin`, or the "Admin" button in the dashboard's sidebar. "User view" ret
 - **Outside script.** `https://checkout.razorpay.com/v1/checkout.js`, loaded once when the user presses Pay.
 - **Logo.** `FletchwiseLogoIcon` in `components/Icons.tsx`; no image file.
 
+## Security headers
+
+nginx adds these to every answer, pages and API alike. They are in `frontend/security-headers.conf`, which every `location` in `nginx.conf` includes, because nginx drops outer `add_header` lines in a location that has its own.
+
+| Header | Value and why |
+|---|---|
+| `Content-Security-Policy` | Only our own scripts run, plus Google sign-in (`accounts.google.com/gsi`) and Razorpay checkout (`*.razorpay.com`). Fonts come from Google Fonts. The city search may call Photon and Open-Meteo (`connect-src`); without them the browser would block it and only the built-in cities would show. Any https image is allowed, for Google profile photos. `style-src` allows inline styles, which React uses. `frame-ancestors 'none'`: no site may frame ours |
+| `X-Frame-Options` | `DENY`, the same for older browsers |
+| `X-Content-Type-Options` | `nosniff` |
+| `Referrer-Policy` | `strict-origin-when-cross-origin`: other sites never see a path such as an unsubscribe link |
+| `Permissions-Policy` | No camera, microphone or location |
+| `Cross-Origin-Opener-Policy` | `same-origin-allow-popups`, so the Google sign-in pop-up can still answer |
+| `Strict-Transport-Security` | One year. Browsers ignore it on plain HTTP, so local runs are not affected. It leaves out `includeSubDomains` and `preload`; add them only once every subdomain serves HTTPS |
+
+**Adding an outside service.** A new script, font, frame or API on another site is blocked until its address is added to the policy. The browser console names what was blocked.
+
+**Caching.** Files under `/assets/` have a hash in their name, so they are kept for a year (`immutable`). `index.html` is `no-cache`, so a new release shows on the next visit. `server_tokens off` hides the nginx version.
+
 ## Mocked parts: replace before any deployment
 
 The signed-out pages, onboarding and the user dashboard use the API. What is left:
