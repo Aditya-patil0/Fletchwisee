@@ -44,7 +44,9 @@ export function ColumnChart({
     Math.max(...points.map(({ values }) => (stacked ? sum(values) : Math.max(...values))))
   );
   const top = ticks[ticks.length - 1];
-  const current = points[selected];
+  // The period can change to fewer columns while one is selected; then show the last one.
+  const active = Math.min(selected, points.length - 1);
+  const current = points[active];
   const gridColor = theme === 'light' ? 'border-[#E7E3F6]' : 'border-white/[0.08]';
 
   return (
@@ -160,7 +162,7 @@ export function ColumnChart({
                         stacked
                           ? 'flex-col-reverse items-center'
                           : 'items-end justify-center gap-0.5'
-                      } ${index === selected ? 'bg-[#7C5CFF]/15' : ''}`}
+                      } ${index === active ? 'bg-[#7C5CFF]/15' : ''}`}
                     >
                       {values.map((value, seriesIndex) => (
                         <span
@@ -179,7 +181,7 @@ export function ColumnChart({
                     </div>
                     <span
                       className={`mt-1.5 block text-[11px] whitespace-nowrap ${
-                        index === selected ? 'font-bold' : mutedText
+                        index === active ? 'font-bold' : mutedText
                       }`}
                     >
                       {points.length <= MAX_LABELS || (points.length - 1 - index) % 2 === 0

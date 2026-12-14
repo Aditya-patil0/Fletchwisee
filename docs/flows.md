@@ -375,4 +375,4 @@ sequenceDiagram
 | Admin users, activity log | `JobAlert.Api/Admin/UserAdmin.cs`, `ActivityAdmin.cs`; `frontend/src/components/AdminUsersTab.tsx`, `AdminActivityTab.tsx` | done |
 | Unsubscribe | `JobAlert.Infrastructure/Email/UnsubscribeLinks.cs`, `Controllers/UnsubscribeController.cs`, the email templates; `frontend/src/components/UnsubscribeCard.tsx` | done |
 | Bounce and complaint webhook | `JobAlert.Api/Email/BrevoEvents.cs`, `Controllers/BrevoWebhookController.cs` | done; a real Brevo call is pending |
-| Admin insights | `JobAlert.Api` | planned |
+| Admin insights | `JobAlert.Api/Admin/InsightsAdmin.cs`; `frontend/src/components/AdminInsightsTab.tsx` | done |

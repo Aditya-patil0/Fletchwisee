@@ -13,9 +13,9 @@ backend/
     JobAlert.Api                   Web API: Program.cs, /health, /api/health
       Auth/                        Google sign-in, session cookie, admin role, client address
       Profile/                     Dashboard reader, profile writer, phone encryption
-      Admin/                       Admin services: companies, roles, health, audit helper, paging
+      Admin/                       Admin services: companies, roles, health, users, activity, insights, audit helper, paging
       Email/                       The Brevo webhook events
-      Controllers/                 Auth, Me, Dashboard, Unsubscribe, BrevoWebhook, AdminSettings, AdminCompanies, AdminRoles, AdminHealth
+      Controllers/                 Auth, Me, Dashboard, Unsubscribe, BrevoWebhook, AdminSettings, AdminCompanies, AdminRoles, AdminHealth, AdminInsights, AdminUsers, AdminActivity, Billing
     JobAlert.Core                  Domain entities (no Npgsql or EF dependencies)
       Entities/                    One class per table; JobRoleMatch is the job_roles table
     JobAlert.Infrastructure        EF Core / Npgsql
@@ -184,7 +184,7 @@ Code is in `JobAlert.Api/Profile/`. The app makes one call to open, and one for 
 | `PUT /api/admin/users/{id}` | Done. Body with any of `plan`, `isAdmin`, `isActive`. A smaller plan switches off the later alert times (a pending one goes back to idle); a bigger one switches nothing on. Disabling signs the user out at their next request. 400 nothing to change, an unknown plan, or an admin locking themselves out; 404; 409 taking admin access from an address in `Admin__Emails`, which would get it back at the next sign-in |
 | `GET /api/admin/activity` | Done, admins only. The audit log, newest first: query `entityType` (`company`, `role`, `user`), `page`, `pageSize`. Each entry has the actor, the action, the name of what changed at that time (`entityName`) and the `before` and `after` snapshots. Two queries per page |
 | `POST /api/webhooks/brevo?key=` | Done, no session; the key must equal `Email:WebhookKey`. Brevo's event JSON (one object or a list). Hard bounce, invalid email and blocked set the `sent` email to `bounced`; spam sets it to `complained` and unsubscribes the user; `unsubscribed` unsubscribes. Other events are ignored. 204, 401 wrong key, 404 when no key is set. See [workers.md](workers.md#w3-send-worker) for the Brevo setup |
-| Admin insights | Not started |
+| `GET /api/admin/insights?days=14` | Done, admins only. `days` 1 to 30 (default 14), counted in `Fetch:TimeZone`. Every day of the period with emails sent by slot, new and matched jobs and captured revenue in paise; email totals (sent, failed, bounced, complained, average seconds from prepared to sent); the newest fetch run of each slot and day; the top 5 roles by matched new jobs and companies by open jobs; sign-ups and how many finished onboarding; and `revenue` (`revenuePaise`, `payments`, `toReview`, `paidUsers` now). Eight queries however much data there is; rows are grouped by day in memory |
 
 **Audit.** Every admin change adds an `audit_log` row (`company.create`, `update`, `activate`, `deactivate`, `reset-failures`, `delete`; `role.create`, `update`, `backfill`, `delete`; `user.plan`, `admin-grant`, `admin-revoke`, `disable`, `enable`) with the actor and before and after JSON, in the same save as the change (`AdminAudit`). For roles the after JSON also holds the backfill counts. The activity API reads it, and the health answer shows the last five.
 

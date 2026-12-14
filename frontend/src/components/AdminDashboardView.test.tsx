@@ -1,6 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { navigate } from '../lib/navigation'
 import { apiActivity, apiCompany, apiHealth, apiRun, apiUser, fakeAdminApi } from '../test/apiAdmin'
 import AdminDashboardView from './AdminDashboardView'
 
@@ -410,13 +409,34 @@ describe('AdminDashboardView', () => {
     })
   })
 
-  it('opens Insights on sample data in development, labelled as such', async () => {
-    renderAdmin('/admin/insights')
-    expect(await screen.findByText(/Sample data · local development only/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Insights' })).toHaveAttribute('aria-current', 'page')
-    act(() => navigate('/admin'))
-    await screen.findByRole('region', { name: 'Total users' })
-    expect(screen.queryByText(/Sample data/)).not.toBeInTheDocument()
+  describe('insights', () => {
+    it('shows the figures of the API for the chosen period', async () => {
+      renderAdmin('/admin/insights')
+      expect(screen.getByRole('button', { name: 'Insights' })).toHaveAttribute('aria-current', 'page')
+      const delivered = await screen.findByRole('region', { name: 'Emails delivered' })
+      expect(delivered).toHaveTextContent('95%')
+      expect(screen.getByRole('region', { name: 'Bounced or spam' })).toHaveTextContent('1 bounced, 0 marked as spam')
+      expect(screen.getByRole('region', { name: 'Average send delay' })).toHaveTextContent('42 s')
+      expect(screen.getByRole('region', { name: 'Successful fetch runs' })).toHaveTextContent('13 of 14')
+      expect(screen.getByRole('region', { name: 'Revenue' })).toHaveTextContent('₹399')
+      expect(screen.getByRole('region', { name: 'Paid users' })).toHaveTextContent('4')
+      expect(screen.getByRole('region', { name: 'Payments to review' })).toHaveTextContent('1')
+      expect(screen.getByText('Backend Engineer')).toBeInTheDocument()
+      expect(screen.getByText('Stripe')).toBeInTheDocument()
+      expect(screen.queryByText(/Sample data/)).not.toBeInTheDocument()
+      expect(api.state.calls).toContain('GET /api/admin/insights?days=14')
+
+      fireEvent.change(screen.getByLabelText('Period'), { target: { value: 'Last 7 days' } })
+      await waitFor(() => expect(screen.getByRole('region', { name: 'Successful fetch runs' })).toHaveTextContent('6 of 7'))
+      expect(api.state.calls.at(-1)).toBe('GET /api/admin/insights?days=7')
+    })
+
+    it('shows the reason when the insights cannot be loaded', async () => {
+      renderAdmin('/admin/insights')
+      vi.stubGlobal('fetch', async () => Response.json({ title: 'Insights are down' }, { status: 500 }))
+      fireEvent.change(screen.getByLabelText('Period'), { target: { value: 'Last 30 days' } })
+      expect(await screen.findByRole('alert')).toBeInTheDocument()
+    })
   })
 
   it('has buttons for the theme and for leaving', () => {
