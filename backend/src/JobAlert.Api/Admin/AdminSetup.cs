@@ -12,6 +12,7 @@ public static class AdminSetup
         services.AddScoped<ActivityAdmin>();
         services.AddScoped<InsightsAdmin>();
         services.AddScoped<AdminActions>();
+        services.AddScoped<PaymentAdmin>();
         return services;
     }
 }

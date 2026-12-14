@@ -7,6 +7,7 @@ import type {
   FetchRun,
   Health,
   Insights,
+  Payment,
   Role,
 } from '../api/admin';
 
@@ -186,6 +187,23 @@ export function apiUserDetails(user: AdminUser): AdminUserDetails {
   };
 }
 
+export function apiPayment(payment: Partial<Payment> = {}): Payment {
+  return {
+    id: 'p1',
+    at: '2026-12-13T05:00:00Z',
+    userId: 'u1',
+    user: 'Priya Sharma',
+    email: 'priya@example.com',
+    amountPaise: 39900,
+    currency: 'INR',
+    status: 'captured',
+    plan: 'pro',
+    providerPaymentId: 'pay_1',
+    providerSubscriptionId: 'sub_1',
+    ...payment,
+  };
+}
+
 export function apiActivity(changes: Partial<ActivityChange> = {}): ActivityChange {
   return {
     id: 1,
@@ -283,18 +301,33 @@ export function fakeAdminApi({
     }),
     apiActivity({ id: 1 }),
   ],
+  payments = [
+    apiPayment(),
+    apiPayment({
+      id: 'p2',
+      userId: null,
+      user: null,
+      email: 'stranger@example.com',
+      amountPaise: 79900,
+      status: 'review',
+      plan: null,
+      providerPaymentId: 'pay_2',
+    }),
+  ],
 }: {
   companies?: Company[];
   roles?: Role[];
   health?: Health;
   users?: AdminUser[];
   activity?: ActivityChange[];
+  payments?: Payment[];
 } = {}) {
   const state = {
     companies: [...companies],
     roles: [...roles],
     users: [...users],
     activity: [...activity],
+    payments: [...payments],
     calls: [] as string[],
     /** When set, the API refuses to start a fetch with this reason. */
     fetchRefusal: null as string | null,
@@ -412,6 +445,13 @@ export function fakeAdminApi({
       return Response.json({ message: 'The morning email will be prepared and sent within a few minutes.' });
     if (path === '/api/admin/insights')
       return Response.json(apiInsights(Number(url.searchParams.get('days'))));
+    if (path === '/api/admin/payments') {
+      const q = url.searchParams;
+      const rows = state.payments.filter((p) => !q.has('status') || p.status === q.get('status'));
+      const size = Number(q.get('pageSize'));
+      const page = Number(q.get('page'));
+      return Response.json({ items: rows.slice((page - 1) * size, page * size), total: rows.length });
+    }
     if (path === '/api/admin/activity') {
       const q = url.searchParams;
       const rows = state.activity.filter(

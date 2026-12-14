@@ -327,6 +327,33 @@ export async function getActivity(query: {
   return (await send(`/api/admin/activity?${toParams(query)}`, { method: 'GET' })).json();
 }
 
+/**
+ * One payment Razorpay reported. `userId` and `user` are null for a payment that matched no user; `email` is then
+ * the payer's. `status` review means it was not applied to a plan and an admin should look at it.
+ */
+export interface Payment {
+  id: string;
+  at: string;
+  userId: string | null;
+  user: string | null;
+  email: string | null;
+  amountPaise: number;
+  currency: string;
+  status: 'captured' | 'review';
+  plan: string | null;
+  providerPaymentId: string;
+  providerSubscriptionId: string | null;
+}
+
+/** One page of payments, newest first. `status` left out means all. */
+export async function getPayments(query: {
+  status?: Payment['status'];
+  page: number;
+  pageSize: number;
+}): Promise<Page<Payment>> {
+  return (await send(`/api/admin/payments?${toParams(query)}`, { method: 'GET' })).json();
+}
+
 /** One day in India time: emails sent by time of day, and jobs first seen. */
 export interface InsightsDay {
   date: string;
