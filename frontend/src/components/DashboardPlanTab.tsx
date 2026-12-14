@@ -22,6 +22,8 @@ interface DashboardPlanTabProps {
   onCheckoutOpened?: () => void;
 }
 
+const PLAN_ORDER: PlanId[] = ['free', 'pro', 'premium'];
+
 const formatDate = (iso: string) =>
   new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 
@@ -87,7 +89,7 @@ export function DashboardPlanTab({
       <div>
         <h1 className="text-[20px] font-extrabold tracking-[-0.02em]">Plan</h1>
         <p className={`mt-0.5 text-[12.5px] ${mutedText}`}>
-          {canBuy ? 'Prices are in Indian Rupees, billed monthly.' : 'Paid plans are coming soon.'}
+          {canBuy || plan !== 'free' ? 'Prices are in Indian Rupees, billed monthly.' : 'Paid plans are coming soon.'}
         </p>
       </div>
 
@@ -110,6 +112,7 @@ export function DashboardPlanTab({
         {Object.values(plans).map((item) => {
           const { id, name, price, period, tagline } = item;
           const isCurrent = plan === id;
+          const isIncluded = PLAN_ORDER.indexOf(id) < PLAN_ORDER.indexOf(plan);
           const isForSale = id !== 'free' && billing.availablePlans.includes(id);
           return (
             <article
@@ -159,7 +162,13 @@ export function DashboardPlanTab({
                         : 'bg-white/10 text-[#B2A9C9]'
                   }`}
                 >
-                  {isCurrent ? 'Current plan' : isForSale ? 'After your plan ends' : 'Coming soon'}
+                  {isCurrent
+                    ? 'Current plan'
+                    : isIncluded
+                      ? 'Included in your plan'
+                      : isForSale
+                        ? 'After your plan ends'
+                        : 'Coming soon'}
                 </p>
               )}
 
