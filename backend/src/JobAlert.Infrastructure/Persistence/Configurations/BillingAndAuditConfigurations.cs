@@ -72,6 +72,22 @@ internal class WebhookEventConfiguration : IEntityTypeConfiguration<WebhookEvent
     }
 }
 
+internal class AdminAlertConfiguration : IEntityTypeConfiguration<AdminAlert>
+{
+    public void Configure(EntityTypeBuilder<AdminAlert> b)
+    {
+        b.ToTable("admin_alerts");
+
+        b.HasKey(x => x.Id);
+        b.Property(x => x.Key).HasMaxLength(200).IsRequired();
+        b.Property(x => x.Subject).HasMaxLength(300).IsRequired();
+        b.Property(x => x.SentAt).HasDefaultValueSql("now()");
+
+        b.HasIndex(x => x.Key).IsUnique(); // the claim: one email per problem
+        b.HasIndex(x => x.SentAt);
+    }
+}
+
 internal class AuditLogConfiguration : IEntityTypeConfiguration<AuditLog>
 {
     public void Configure(EntityTypeBuilder<AuditLog> b)

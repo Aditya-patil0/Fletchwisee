@@ -8,6 +8,7 @@ using JobAlert.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace JobAlert.Infrastructure;
 
@@ -25,6 +26,8 @@ public static class DependencyInjection
         services.Configure<EmailOptions>(configuration.GetSection(EmailOptions.SectionName));
         services.AddSingleton<IEmailSender, SmtpEmailSender>();
         services.AddSingleton<UnsubscribeLinks>();
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<Monitoring.ApiErrorLog>();
 
         services.AddOptions<RazorpayOptions>().Bind(configuration.GetSection(RazorpayOptions.SectionName));
         services.AddHttpClient<IPaymentProvider, RazorpayClient>();

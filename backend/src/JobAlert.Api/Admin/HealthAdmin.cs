@@ -17,12 +17,15 @@ public record EmailHealth(Dictionary<string, int> ByStatus, int SentLast24h, int
 /// <summary>One thing an admin should look at. Severity is "error", "warning" or "info".</summary>
 public record AttentionItem(string Kind, string Severity, string Message, string? EntityType, string? EntityId);
 
+/// <summary>An alert the health monitor emailed to the admins.</summary>
+public record AlertSent(string Subject, DateTimeOffset At);
+
 public record HealthDto(
     DateTimeOffset GeneratedAt, int Days, bool WorkersEnabled, bool EmailConfigured,
     UserCounts Users, Dictionary<string, int> UsersByPlan, CompanyCounts Companies,
     FetchRunDto? LastRun, List<FetchRunDto> RecentRuns,
     Dictionary<string, int> Schedule, EmailHealth Emails,
-    List<AttentionItem> Attention, List<ActivityEntry> RecentActivity);
+    List<AttentionItem> Attention, List<ActivityEntry> RecentActivity, List<AlertSent> RecentAlerts);
 
 /// <summary>
 /// What an admin needs to see at a glance: counts, the last fetch runs, the two work queues, and a list of what
@@ -91,6 +94,11 @@ public sealed class HealthAdmin(AppDbContext db, ActivityAdmin activityLog, ICon
         var unmatchedPayments = await db.Payments.CountAsync(p => p.Status == "review", ct);
 
         var activity = await activityLog.LatestAsync(5, ct);
+        var alerts = await db.AdminAlerts.AsNoTracking()
+            .Where(a => a.SentAt >= since)
+            .OrderByDescending(a => a.SentAt).Take(10)
+            .Select(a => new AlertSent(a.Subject, a.SentAt))
+            .ToListAsync(ct);
 
         var attention = new List<AttentionItem>();
         if (!workersEnabled)
@@ -124,6 +132,6 @@ public sealed class HealthAdmin(AppDbContext db, ActivityAdmin activityLog, ICon
             now, period, workersEnabled, emailConfigured, userCounts, usersByPlan, companyCounts,
             runs.FirstOrDefault(), runs, schedule,
             new EmailHealth(emailsByStatus, sentLast24h, dailyLimit, oldestReady is null ? null : (int)(now - oldestReady.Value).TotalMinutes),
-            attention, activity);
+            attention, activity, alerts);
     }
 }

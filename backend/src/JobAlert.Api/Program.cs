@@ -24,14 +24,20 @@ if (builder.Configuration.GetValue<bool>("Workers:Enabled"))
 
 var app = builder.Build();
 app.UseForwardedHeaders(); // first, so everything after it sees the client's own address
+app.UseMiddleware<JobAlert.Api.Monitoring.ApiErrorMiddleware>(); // server errors, for the admin alerts
 app.UseAuthentication(); // before the limits, so they count per user, not per office address
 app.UseRateLimiter();
 app.UseAuthorization();
 
 app.MapControllers();
 app.MapGet("/health", () => Results.Ok(new { status = "healthy" })).AllowAnonymous();
-// Same check, reachable through the nginx /api/ proxy.
-app.MapGet("/api/health", () => Results.Ok(new { status = "healthy" })).AllowAnonymous();
+// Reachable through the nginx /api/ proxy, for an outside uptime monitor. Also checks the database, so the monitor
+// sees "down" (503) when the API runs but cannot reach Postgres.
+app.MapGet("/api/health", async (JobAlert.Infrastructure.Persistence.AppDbContext db, CancellationToken ct) =>
+        await db.Database.CanConnectAsync(ct)
+            ? Results.Ok(new { status = "healthy" })
+            : Results.Json(new { status = "database unreachable" }, statusCode: StatusCodes.Status503ServiceUnavailable))
+    .AllowAnonymous();
 
 app.Run();
 

@@ -6,9 +6,9 @@ using Microsoft.Extensions.Options;
 namespace JobAlert.Workers.Housekeeping;
 
 /// <summary>What one cleanup run deleted, per table.</summary>
-public sealed record CleanupResult(int ClosedJobs, int Emails, int FetchRuns, int AuditEntries, int WebhookEvents)
+public sealed record CleanupResult(int ClosedJobs, int Emails, int FetchRuns, int AuditEntries, int WebhookEvents, int AdminAlerts = 0)
 {
-    public int Total => ClosedJobs + Emails + FetchRuns + AuditEntries + WebhookEvents;
+    public int Total => ClosedJobs + Emails + FetchRuns + AuditEntries + WebhookEvents + AdminAlerts;
 }
 
 /// <summary>
@@ -73,11 +73,18 @@ public sealed class DataCleanup(AppDbContext db, IOptions<CleanupOptions> option
             return db.WebhookEvents.Where(w => ids.Contains(w.Id)).ExecuteDeleteAsync(ct);
         }, batch);
 
-        var result = new CleanupResult(jobs, emails, runs, audit, hooks);
+        var sentAlerts = o.AdminAlertDays <= 0 ? 0 : await InBatchesAsync(() =>
+        {
+            var cutoff = now.AddDays(-o.AdminAlertDays);
+            var ids = db.AdminAlerts.Where(a => a.SentAt < cutoff).OrderBy(a => a.Id).Take(batch).Select(a => a.Id);
+            return db.AdminAlerts.Where(a => ids.Contains(a.Id)).ExecuteDeleteAsync(ct);
+        }, batch);
+
+        var result = new CleanupResult(jobs, emails, runs, audit, hooks, sentAlerts);
         if (result.Total > 0)
             logger.LogInformation(
-                "Cleanup deleted {Jobs} closed jobs, {Emails} emails, {Runs} fetch runs, {Audit} activity entries, {Hooks} webhook ids",
-                jobs, emails, runs, audit, hooks);
+                "Cleanup deleted {Jobs} closed jobs, {Emails} emails, {Runs} fetch runs, {Audit} activity entries, {Hooks} webhook ids, {Alerts} admin alerts",
+                jobs, emails, runs, audit, hooks, sentAlerts);
         return result;
     }
 

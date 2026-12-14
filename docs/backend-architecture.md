@@ -10,7 +10,7 @@ backend/
   Dockerfile
   dotnet-tools.json                dotnet-ef 8.0.11 (local tool)
   src/
-    JobAlert.Api                   Web API: Program.cs, /health, /api/health
+    JobAlert.Api                   Web API: Program.cs, /health, /api/health, Monitoring/ (server errors for the admin alerts)
       Auth/                        Google sign-in, session cookie, admin role, client address
       Profile/                     Dashboard reader, profile writer, phone encryption
       Admin/                       Admin services: companies, roles, health, users, activity, insights, repair actions, audit helper, paging
@@ -80,7 +80,7 @@ dotnet ef migrations has-pending-model-changes --project src/JobAlert.Infrastruc
 | `Email` (Brevo SMTP: host, port, security, `FromAddress`, `FromName`, `MessageIdDomain`) | `appsettings.json`. Secrets `Email__Smtp__Username`, `Email__Smtp__Password`, and `Email__WebhookKey` (the secret in the Brevo webhook address; empty switches the webhook off; masked in the admin settings) |
 | `Workers:Enabled` | `Workers__Enabled`. Workers, recovery and automatic migrations run only when true |
 | `Razorpay` (`KeyId`, `KeySecret`, `WebhookSecret`, `Plans:pro`, `Plans:premium`) | `Razorpay__...` in `.env`. Payments are off until the three secrets are real, not the `dummy-` ones. `Plans` holds the Razorpay plan id of each plan; a plan left empty cannot be bought and is hidden in the app |
-| `Fetch`, `Greenhouse`, `Prepare`, `Send`, `Recovery`, `Cleanup` | `appsettings.json`. Details in [workers.md](workers.md) |
+| `Fetch`, `Greenhouse`, `Prepare`, `Send`, `Recovery`, `Cleanup`, `Monitor` | `appsettings.json`. Details in [workers.md](workers.md) |
 
 `VITE_RESUME_ENABLED` is for the frontend only; see [frontend.md](frontend.md#switching-features-on).
 

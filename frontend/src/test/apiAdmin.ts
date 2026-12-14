@@ -111,6 +111,7 @@ export function apiHealth(changes: Partial<Health> = {}): Health {
         entityId: '3',
       },
     ],
+    recentAlerts: [{ subject: 'The morning fetch did not run', at: ago(2) }],
     recentActivity: [
       {
         id: 1,

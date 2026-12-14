@@ -9,14 +9,14 @@ public class HealthEndpointTests : IClassFixture<WebApplicationFactory<Program>>
 
     public HealthEndpointTests(WebApplicationFactory<Program> factory) => _factory = factory;
 
-    [Theory]
-    [InlineData("/health")]
-    [InlineData("/api/health")]
-    public async Task Health_ReturnsOk(string path)
+    /// <summary>/health only says the process runs, so it answers even without a database. /api/health also checks
+    /// the database; see AdminHealthEndpointTests.</summary>
+    [Fact]
+    public async Task Health_ReturnsOk_without_a_database()
     {
         var client = _factory.CreateClient();
 
-        var response = await client.GetAsync(path);
+        var response = await client.GetAsync("/health");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }

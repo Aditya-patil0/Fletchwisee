@@ -392,6 +392,26 @@ export function AdminHealthTab({
         </section>
       </div>
 
+      <section aria-labelledby="alerts-heading" className={`sm:p-5 ${card}`}>
+        <h2 id="alerts-heading" className="text-[15.5px] font-bold">
+          Alerts emailed
+        </h2>
+        <p className={`mt-0.5 text-[12px] ${mutedText}`}>
+          Problems the monitor emailed to every admin in this period, plus the daily report
+        </p>
+        {health.recentAlerts.length === 0 && (
+          <p className={`mt-2 text-[13px] ${mutedText}`}>No alerts in this period.</p>
+        )}
+        <ul className={`mt-2 divide-y ${divide}`}>
+          {health.recentAlerts.map((alert) => (
+            <li key={alert.at + alert.subject} className="flex justify-between gap-3 py-2.5 text-[13px]">
+              <span className="min-w-0 break-words font-medium">{alert.subject}</span>
+              <span className={`shrink-0 text-[12px] ${mutedText}`}>{formatTimeAgo(alert.at)}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+
       <section aria-labelledby="activity-heading" className={`sm:p-5 ${card}`}>
         <div className="flex items-center justify-between gap-3">
           <h2 id="activity-heading" className="text-[15.5px] font-bold">

@@ -72,6 +72,8 @@ export interface Health {
   attention: AttentionItem[];
   /** The newest admin changes. */
   recentActivity: ActivityEntry[];
+  /** Alerts the health monitor emailed to the admins in the period, newest first, at most 10. */
+  recentAlerts: { subject: string; at: string }[];
 }
 
 /** Counts and what needs attention. `days` (1 to 90) is the period of the email counts. */

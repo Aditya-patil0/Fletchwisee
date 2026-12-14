@@ -8,7 +8,7 @@ Stack: React + TypeScript (Vite, nginx) frontend; ASP.NET Core (.NET 8) modular 
 
 - @../docs/backend-architecture.md : projects, rules, migrations, configuration
 - @../docs/frontend.md : stack, screens, layout, mocked parts, UI tests
-- @../docs/schema.md : all 19 tables, constraints, indexes, migrations, status flows
+- @../docs/schema.md : all 20 tables, constraints, indexes, migrations, status flows
 - @../docs/workers.md : W0 to W3 behaviour, claim SQL, failure handling, tests, build order
 - @../docs/flows.md : end-to-end flows, Mermaid diagrams, state machines, crash recovery map, planned user flows
 
@@ -44,7 +44,7 @@ docs/                               design docs
 
 ## Current status
 
-- Done: schema (19 tables, 14 migrations: InitCore, JobsAndCompanies, Notifications, BillingAndAudit, WorkerOutbox, PasswordSignIn, ProfileAndDashboard, RemovePasswordSignIn, BillingWebhook, UpdatePlanPrices, UpdateFreeJobsPerEmail, ClearGoogleIdPlaceholders, PaymentReceiptSentAt, AllowOnDemandSlot); recovery migrations plus statements A to C; `/health`.
+- Done: schema (20 tables, 15 migrations: InitCore, JobsAndCompanies, Notifications, BillingAndAudit, WorkerOutbox, PasswordSignIn, ProfileAndDashboard, RemovePasswordSignIn, BillingWebhook, UpdatePlanPrices, UpdateFreeJobsPerEmail, ClearGoogleIdPlaceholders, PaymentReceiptSentAt, AllowOnDemandSlot, AdminAlerts); recovery migrations plus statements A to C; `/health`.
 - Done: `SendWorker` and `SendProcessor` (W3), `IEmailSender` with the Brevo SMTP sender (MailKit), the three HTML email templates and renderer, `GET /api/admin/settings` (read-only, admins only, secrets masked).
 - Done: Google sign-in in the API (`JobAlert.Api/Auth/`): `POST /api/auth/google`, `POST /api/auth/logout`, `GET /api/me`. Session is a JWT in an httpOnly cookie. Every new endpoint needs a session unless marked `[AllowAnonymous]`; admin ones add `[Authorize(Roles = "admin")]`.
 - Google is the only sign-in. Password sign-in was built and then removed on purpose (`RemovePasswordSignIn`); do not add it back without asking. Accounts made with a password have no `google_sub` and get one at their first Google sign-in, by email.
@@ -73,6 +73,7 @@ docs/                               design docs
 
 - Done: payment receipts (`Workers/Billing/PaymentReceipts`, run every minute by `ReceiptWorker`): one email per captured payment, claimed through `payments.receipt_sent_at` so it is never sent twice.
 - Done: data cleanup (`Workers/Housekeeping/DataCleanup`, once a day by `CleanupWorker`): deletes closed jobs after 30 days, finished emails after 180, fetch runs after 90, activity after 365, webhook ids after 30; payments, users and saved jobs are never deleted. Keep periods are in `Cleanup`.
+- Done: admin monitoring (`Workers/Alerts/HealthMonitor`, every 5 minutes by `MonitorWorker`, W7): emails the admins once per problem (key stored in `admin_alerts`) when a slot's fetch did not run, a run is stuck, alerts or emails wait too long, many emails fail, or the API has many server errors (`ApiErrorMiddleware` records them in `ApiErrorLog`); a daily report on the three slots at 21:00. `/api/health` checks the database, for an outside uptime monitor.
 - Not started: a rate limit on `POST /api/billing/subscribe`.
 
 ## Commands
