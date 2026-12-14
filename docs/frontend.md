@@ -303,7 +303,7 @@ Open `/admin`, or the "Admin" button in the dashboard's sidebar. "User view" ret
 - **Insights days** are days in `Fetch:TimeZone` (India), so an email at 7:30 in the morning counts on that day. Revenue counts captured payments only; a payment that was not applied to a plan shows under "Payments to review".
 - **Charts** (Insights). Plain HTML, no chart library. Each has a "Table" button with every value. Colours come from `SERIES_COLORS` in `lib/chart.ts`; blue and violet must not sit next to each other, because people with red-green colour blindness cannot tell them apart.
 
-**Still to build in the API:** the retry
+**Still to build in the API:** the retry and resend actions of the design (retrying a fetch run, resending an email).
 
 ## Payment page
 
