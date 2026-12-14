@@ -10,6 +10,7 @@ public static class AdminSetup
         services.AddScoped<HealthAdmin>();
         services.AddScoped<UserAdmin>();
         services.AddScoped<ActivityAdmin>();
+        services.AddScoped<InsightsAdmin>();
         return services;
     }
 }

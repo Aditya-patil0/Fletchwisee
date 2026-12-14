@@ -6,6 +6,7 @@ import type {
   Company,
   FetchRun,
   Health,
+  Insights,
   Role,
 } from '../api/admin';
 
@@ -401,6 +402,8 @@ export function fakeAdminApi({
       }
       return Response.json(apiUserDetails(user));
     }
+    if (path === '/api/admin/insights')
+      return Response.json(apiInsights(Number(url.searchParams.get('days'))));
     if (path === '/api/admin/activity') {
       const q = url.searchParams;
       const rows = state.activity.filter(
@@ -459,4 +462,37 @@ export function fakeAdminApi({
     return handle(method, new URL(input, 'http://localhost'), body);
   });
   return { state, fetch };
+}
+
+/** An insights answer: `days` days ending 2026-12-10, with two emails a day and one run a day. */
+export function apiInsights(days: number): Insights {
+  const list = Array.from({ length: days }, (_, i) => {
+    const date = new Date(Date.UTC(2026, 11, 10 - (days - 1 - i))).toISOString().slice(0, 10);
+    return {
+      date,
+      sentMorning: 2,
+      sentAfternoon: 0,
+      sentEvening: 0,
+      jobsNew: 5,
+      jobsMatched: 3,
+      revenuePaise: i === days - 1 ? 39900 : 0,
+    };
+  });
+  return {
+    period: days,
+    from: list[0].date,
+    to: list[list.length - 1].date,
+    days: list,
+    emails: { sent: 20, failed: 0, bounced: 1, complained: 0, averageSendDelaySeconds: 42 },
+    runs: list.map((d, i) => ({
+      date: d.date,
+      slot: 'morning' as const,
+      status: i === 0 ? ('failed' as const) : ('success' as const),
+    })),
+    topRoles: [{ name: 'Backend Engineer', count: 12 }],
+    topCompanies: [{ name: 'Stripe', count: 728 }],
+    signedUp: 3,
+    onboarded: 2,
+    revenue: { revenuePaise: 39900, payments: 1, toReview: 1, paidUsers: 4 },
+  };
 }

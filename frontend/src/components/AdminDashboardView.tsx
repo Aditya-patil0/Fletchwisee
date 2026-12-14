@@ -1,4 +1,3 @@
-import { lazy, Suspense } from 'react';
 import {
   Activity,
   ArrowUpRight,
@@ -17,6 +16,7 @@ import { AdminCatalogTab } from './AdminCatalogTab';
 import type { CompanyFilter } from './AdminCompanies';
 import { AdminActivityTab } from './AdminActivityTab';
 import { AdminHealthTab } from './AdminHealthTab';
+import { AdminInsightsTab } from './AdminInsightsTab';
 import { AdminUsersTab, type UserFilter } from './AdminUsersTab';
 import { LeftPanelRings, RightCanvasRings } from './BackgroundRings';
 import { FletchwiseLogoIcon } from './Icons';
@@ -27,10 +27,6 @@ interface AdminDashboardViewProps {
   onExit: () => void;
   onNotify: (message: string) => void;
 }
-
-// Insights has no API yet and shows sample data. Vite replaces `import.meta.env.DEV` with false in a
-// production build, which leaves it out.
-const AdminSampleInsights = import.meta.env.DEV ? lazy(() => import('./AdminSampleTabs')) : null;
 
 // The open tab, with the filter it starts on.
 type OpenTab =
@@ -49,7 +45,7 @@ const PAGES: Record<string, OpenTab> = {
   '/admin/users?filter=failed-email': { tab: 'users', filter: 'Failed email' },
   '/admin/billing': { tab: 'billing' },
   '/admin/activity': { tab: 'activity' },
-  ...(AdminSampleInsights ? { '/admin/insights': { tab: 'insights' } as OpenTab } : {}),
+  '/admin/insights': { tab: 'insights' },
 };
 
 const NAV: { label: string; icon: typeof Activity; path: string }[] = [
@@ -63,8 +59,7 @@ const NAV: { label: string; icon: typeof Activity; path: string }[] = [
 
 /**
  * The admin dashboard. App.tsx opens it only for a user with the admin role, and every admin call of the
- * API checks that role again. Every tab uses the API except Insights, which is sample data in local
- * development and does not exist in a production build.
+ * API checks that role again. Every tab uses the API.
  */
 export default function AdminDashboardView({
   theme,
@@ -170,11 +165,7 @@ export default function AdminDashboardView({
             />
           )}
           {open.tab === 'activity' && <AdminActivityTab theme={theme} onNotify={onNotify} />}
-          {AdminSampleInsights && open.tab === 'insights' && (
-            <Suspense fallback={null}>
-              <AdminSampleInsights theme={theme} onNotify={onNotify} />
-            </Suspense>
-          )}
+          {open.tab === 'insights' && <AdminInsightsTab theme={theme} onNotify={onNotify} />}
         </div>
       </main>
     </div>

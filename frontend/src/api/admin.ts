@@ -326,3 +326,54 @@ export async function getActivity(query: {
 }): Promise<Page<ActivityChange>> {
   return (await send(`/api/admin/activity?${toParams(query)}`, { method: 'GET' })).json();
 }
+
+/** One day in India time: emails sent by time of day, and jobs first seen. */
+export interface InsightsDay {
+  date: string;
+  sentMorning: number;
+  sentAfternoon: number;
+  sentEvening: number;
+  jobsNew: number;
+  /** New jobs that match at least one role. */
+  jobsMatched: number;
+  /** Captured payments that day, in paise. */
+  revenuePaise: number;
+}
+
+export interface Insights {
+  period: number;
+  from: string;
+  to: string;
+  /** Oldest first, every day of the period. */
+  days: InsightsDay[];
+  emails: {
+    sent: number;
+    failed: number;
+    bounced: number;
+    complained: number;
+    /** From prepared to sent; null when nothing was sent. */
+    averageSendDelaySeconds: number | null;
+  };
+  /** The newest run of each slot and day. */
+  runs: { date: string; slot: 'morning' | 'afternoon' | 'evening'; status: FetchRun['status'] }[];
+  /** Roles by the jobs of the period that match them. */
+  topRoles: { name: string; count: number }[];
+  /** Companies by open jobs now. */
+  topCompanies: { name: string; count: number }[];
+  signedUp: number;
+  onboarded: number;
+  revenue: {
+    /** Captured payments in the period, in paise. */
+    revenuePaise: number;
+    payments: number;
+    /** Payments that were not applied to a plan. */
+    toReview: number;
+    /** Users whose paid period has not ended, now. */
+    paidUsers: number;
+  };
+}
+
+/** The performance charts. `days` is 1 to 30. */
+export async function getInsights(days: number): Promise<Insights> {
+  return (await send(`/api/admin/insights?days=${days}`, { method: 'GET' })).json();
+}
