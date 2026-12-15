@@ -33,6 +33,9 @@ public sealed class UnsubscribeLinks
     /// <summary>The page that asks the user to confirm, for the link in the email body.</summary>
     public string PageUrl(Guid userId) => $"{_publicUrl}/unsubscribe?token={TokenFor(userId)}";
 
+    /// <summary>The plan page of the app, where a free user upgrades. Built from App:PublicUrl like the other links.</summary>
+    public string PlansUrl => $"{_publicUrl}/dashboard/plan";
+
     /// <summary>The API address for the List-Unsubscribe header. Mail apps POST to it when the user clicks their button.</summary>
     public string OneClickUrl(Guid userId) => $"{_publicUrl}/api/unsubscribe?token={TokenFor(userId)}";
 

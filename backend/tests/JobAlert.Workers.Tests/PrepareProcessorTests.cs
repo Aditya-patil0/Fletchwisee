@@ -157,7 +157,11 @@ public class PrepareProcessorTests(PostgresFixture pg) : IAsyncLifetime
             NextRunAt = DateTimeOffset.UtcNow.AddMinutes(-1), CreatedAt = Now, UpdatedAt = Now,
         });
         await _db.SaveChangesAsync();
-        Assert.Equal(new PrepareBatchResult(1, 0, 1, 0, 0, 0), await RunAsync());
+
+        // Nothing is new, so the morning email only says so. It repeats none of the on-demand jobs.
+        Assert.Equal(new PrepareBatchResult(1, 1, 0, 0, 0, 0, Empty: 1), await RunAsync());
+        Assert.Equal([job], await SentJobsAsync(user.Id));
+        Assert.Equal(0, (await _db.EmailDeliveries.AsNoTracking().SingleAsync(e => e.SlotType == "morning")).JobCount);
     }
 
     [Fact]
@@ -169,10 +173,37 @@ public class PrepareProcessorTests(PostgresFixture pg) : IAsyncLifetime
         await AddJobAsync(active: false);
         await AddJobAsync(hoursAgo: 49); // older than CutoffHours
 
-        Assert.Equal(new PrepareBatchResult(1, 0, 1, 0, 0, 0), await RunAsync());
+        // With the option off, a user without a matching job gets no email at all.
+        Assert.Equal(new PrepareBatchResult(1, 0, 1, 0, 0, 0), await RunAsync(new PrepareOptions { SendWhenNoJobs = false }));
 
         Assert.False(await _db.EmailDeliveries.AnyAsync());
         Assert.Equal("idle", (await SlotAsync(user.Id)).Status);
+    }
+
+    [Fact]
+    public async Task Tells_the_user_when_there_is_no_new_job()
+    {
+        var user = await AddUserAsync();
+        await AddJobAsync(roles: [Frontend]); // not one of the user's roles
+
+        Assert.Equal(new PrepareBatchResult(1, 1, 0, 0, 0, 0, Empty: 1), await RunAsync());
+
+        var email = await _db.EmailDeliveries.AsNoTracking().SingleAsync();
+        Assert.Equal(("ready", 0, 0), (email.Status, (int)email.JobCount, (int)email.TotalMatches));
+        Assert.Empty(await SentJobsAsync(user.Id));
+        Assert.Equal("idle", (await SlotAsync(user.Id)).Status);
+    }
+
+    [Fact]
+    public async Task An_email_without_jobs_is_prepared_once_for_a_slot_and_day()
+    {
+        await AddUserAsync();
+        Assert.Equal(new PrepareBatchResult(1, 1, 0, 0, 0, 0, Empty: 1), await RunAsync());
+
+        await MakeDueAsync();
+
+        Assert.Equal(new PrepareBatchResult(1, 0, 0, 0, 1, 0), await RunAsync());
+        Assert.Equal(1, await _db.EmailDeliveries.CountAsync());
     }
 
     [Fact]
@@ -272,7 +303,8 @@ public class PrepareProcessorTests(PostgresFixture pg) : IAsyncLifetime
         var user = await AddUserAsync(slots: ["morning", "afternoon"]);
         var job = await AddJobAsync();
 
-        Assert.Equal(new PrepareBatchResult(2, 1, 1, 0, 0, 0), await RunAsync());
+        // The first slot gets the job. The second finds nothing new and only says so.
+        Assert.Equal(new PrepareBatchResult(2, 2, 0, 0, 0, 0, Empty: 1), await RunAsync());
 
         Assert.Equal([job], await SentJobsAsync(user.Id));
     }

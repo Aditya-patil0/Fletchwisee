@@ -18,4 +18,10 @@ public class PrepareOptions
 
     /// <summary>Retry delays in minutes after a failed attempt.</summary>
     public int[] BackoffMinutes { get; set; } = [1, 5, 15];
+
+    /// <summary>
+    /// When a user has no new matching job, still prepare an email that says so, so the user knows the alert ran (and,
+    /// for an on-demand request, that it was received). False skips the user, as before.
+    /// </summary>
+    public bool SendWhenNoJobs { get; set; } = true;
 }

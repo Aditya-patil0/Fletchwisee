@@ -117,15 +117,17 @@ public class EndToEndTests(PostgresFixture pg)
         Assert.Equal(("success", 2, 8, 8, 3), (fetch.Status, fetch.Companies, fetch.JobsSeen, fetch.JobsNew, fetch.UsersPlanned));
         Assert.Equal(7, await db.JobRoleMatches.CountAsync(m => m.RoleId == Backend));
 
-        // W2: Asha and Ravi get an email; Vikram has no matching job; Meera was never planned.
+        // W2: Asha and Ravi get their jobs. Vikram has no matching job, so his email only says so. Meera was never planned.
         var prepare = await PrepareAsync(db);
-        Assert.Equal(new PrepareBatchResult(3, 2, 1, 0, 0, 0), prepare);
+        Assert.Equal(new PrepareBatchResult(3, 3, 0, 0, 0, 0, Empty: 1), prepare);
 
-        // W3: both emails go out.
-        Assert.Equal(new SendBatchResult(2, 2, 0, 0), await SendAsync(db, sender));
+        // W3: all three emails go out.
+        Assert.Equal(new SendBatchResult(3, 3, 0, 0), await SendAsync(db, sender));
 
         var emails = await db.EmailDeliveries.AsNoTracking().ToDictionaryAsync(e => e.UserId);
-        Assert.Equal(new[] { asha.Id, ravi.Id }.Order(), emails.Keys.Order());
+        Assert.Equal(new[] { asha.Id, ravi.Id, vikram.Id }.Order(), emails.Keys.Order());
+        Assert.Equal(("sent", 0, 0), (emails[vikram.Id].Status, (int)emails[vikram.Id].JobCount, (int)emails[vikram.Id].TotalMatches));
+        Assert.Contains("no new jobs this time", sender.Sent.Single(m => m.ToAddress == "vikram@example.com").HtmlBody);
         Assert.Equal(("sent", "pro", 6, 6), (emails[asha.Id].Status, emails[asha.Id].PlanCode, (int)emails[asha.Id].JobCount, (int)emails[asha.Id].TotalMatches));
         Assert.Equal(("sent", "free", 3, 6), (emails[ravi.Id].Status, emails[ravi.Id].PlanCode, (int)emails[ravi.Id].JobCount, (int)emails[ravi.Id].TotalMatches));
         Assert.Equal(9, await db.UserJobDeliveries.CountAsync());
@@ -148,6 +150,6 @@ public class EndToEndTests(PostgresFixture pg)
         var again = await PrepareAsync(db);
         Assert.Equal(0, again.Prepared);
         Assert.Equal(SendBatchResult.None, await SendAsync(db, sender));
-        Assert.Equal(2, sender.Sent.Count);
+        Assert.Equal(3, sender.Sent.Count);
     }
 }
