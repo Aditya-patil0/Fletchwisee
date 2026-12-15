@@ -50,7 +50,7 @@ docs/                               design docs
 - Google is the only sign-in. Password sign-in was built and then removed on purpose (`RemovePasswordSignIn`); do not add it back without asking. Accounts made with a password have no `google_sub` and get one at their first Google sign-in, by email.
 - Done: `FetchWorker` and `FetchProcessor` (W1), `IJobSource` with the Greenhouse client, and recovery statement F.
 - Done: `PrepareWorker` and `PrepareProcessor` (W2). EF Core LINQ only, no raw SQL, not even for the claim. It loads the data of a whole batch at once and matches in memory; do not query per user.
-- Done: recovery D and E (stuck `sending` emails, stale `ready` emails), in `StartupRecoveryService`.
+- Done: recovery D and E (stuck `sending` emails, stale `ready` emails), in `StartupRecoveryService`. Statements A, B and D are in `StuckWorkRepair` and also run before every W2 and W3 run.
 - Done: Google sign-in in the frontend (`src/auth/google.ts`, `src/api/auth.ts`, `SignInCard`). The client id is `VITE_GOOGLE_CLIENT_ID`, read at build time.
 - Done: onboarding and the user dashboard, API and screens (`JobAlert.Api/Profile/`, `DashboardController`, `src/api/dashboard.ts`, `App.tsx`). One call, `GET /api/dashboard`, loads everything, and signing in returns the same. Keep it that way: add new data to `DashboardReader` and its query-count test, not to a new call. Phone numbers are encrypted with `Encryption__Key`.
 - Done: the admin pages on the API (`src/api/admin.ts`): health, catalog (companies, roles), users, plans, the activity log and insights. They open only for `user.role === 'admin'`, and load as a separate file. Page addresses are in `src/lib/navigation.ts` (no router library).

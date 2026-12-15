@@ -213,14 +213,14 @@ stateDiagram-v2
 | Crash point | Left behind | Fixed by |
 |-------------|-------------|----------|
 | W1 mid-run | `fetch_runs` stuck `running` | Recovery F, then the next minute's check retries the slot |
-| W2 after claim, before commit | schedule row `processing` | Recovery A (attempts left) or B (attempts used). A normal shutdown gives the rows back itself |
+| W2 after claim, before commit | schedule row `processing` | Recovery A (attempts left) or B (attempts used), at the next start or by W2 itself after 15 minutes. A normal shutdown gives the rows back itself |
 | W2 before claim finishes retry | schedule row `pending` for hours | Recovery C: set to `idle`, skipped rather than sent late |
-| W3 after claim, before result | delivery `sending` | Recovery D: back to `ready`, or `failed` with jobs released |
+| W3 after claim, before result | delivery `sending` | Recovery D: back to `ready`, or `failed` with jobs released, at the next start or by W3 itself after 15 minutes. A normal shutdown gives the rows back itself |
 | Email prepared but never sent for 3 h | delivery `ready` | Recovery E: `failed`, jobs released |
 | W3 after provider accepted, before marking `sent` | delivery `sending`, email already delivered | Retry may send a duplicate. Accepted; the idempotency key reduces it |
 | Two app instances start together | none | Recovery statements are idempotent; W1 uses the advisory lock; W2 checks the status again when it claims; W3 uses `SKIP LOCKED` |
 
-Recovery A to F are implemented.
+Recovery A to F are implemented. They run at startup; A, B and D also run before each W2 and W3 run.
 
 ## 9. Plan limits
 

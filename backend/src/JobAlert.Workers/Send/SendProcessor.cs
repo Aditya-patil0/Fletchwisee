@@ -78,18 +78,28 @@ public sealed class SendProcessor
             RETURNING id AS "Value"
             """).ToListAsync(ct);
 
-        int sent = 0, retried = 0, failed = 0;
-        foreach (var id in ids)
+        int sent = 0, retried = 0, failed = 0, started = 0;
+        try
         {
-            switch (await ProcessOneAsync(id, ct))
+            foreach (var id in ids)
             {
-                case Result.Sent: sent++; break;
-                case Result.Retried: retried++; break;
-                case Result.Failed: failed++; break;
-            }
+                started++;
+                switch (await ProcessOneAsync(id, ct))
+                {
+                    case Result.Sent: sent++; break;
+                    case Result.Retried: retried++; break;
+                    case Result.Failed: failed++; break;
+                }
 
-            if (_send.RatePerSec > 0)
-                await Task.Delay(1000 / _send.RatePerSec, ct);
+                if (_send.RatePerSec > 0)
+                    await Task.Delay(1000 / _send.RatePerSec, ct);
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // Host shutdown. The row in progress was given back where it stopped; these were never started.
+            await GiveBackAsync(ids.Skip(started).ToList());
+            throw;
         }
 
         return new SendBatchResult(ids.Count, sent, retried, failed);
@@ -165,11 +175,7 @@ public sealed class SendProcessor
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             // Host shutdown mid-send: give the row and the attempt back so the next run picks it up.
-            await _db.EmailDeliveries.Where(d => d.Id == id && d.Status == "sending")
-                .ExecuteUpdateAsync(set => set
-                    .SetProperty(d => d.Status, "ready")
-                    .SetProperty(d => d.LockedAt, (DateTimeOffset?)null)
-                    .SetProperty(d => d.Attempts, d => (short)(d.Attempts - 1)), CancellationToken.None);
+            await GiveBackAsync([id]);
             throw;
         }
         catch (Exception ex)
@@ -184,6 +190,24 @@ public sealed class SendProcessor
                 _logger.LogError(inner, "Send: could not record the error for delivery {DeliveryId}; recovery will repair it", id);
                 return Result.Skipped;
             }
+        }
+    }
+
+    /// <summary>Puts claimed rows back in the queue with their attempt, so the next start sends them at once.</summary>
+    private async Task GiveBackAsync(List<long> ids)
+    {
+        if (ids.Count == 0) return;
+        try
+        {
+            await _db.EmailDeliveries.Where(d => ids.Contains(d.Id) && d.Status == "sending")
+                .ExecuteUpdateAsync(set => set
+                    .SetProperty(d => d.Status, "ready")
+                    .SetProperty(d => d.LockedAt, (DateTimeOffset?)null)
+                    .SetProperty(d => d.Attempts, d => (short)(d.Attempts - 1)), CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Send: could not give {Count} emails back; recovery will repair them", ids.Count);
         }
     }
 
