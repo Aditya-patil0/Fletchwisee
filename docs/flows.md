@@ -91,15 +91,14 @@ flowchart TD
     S1 --> S2[2. load active companies]
     S2 --> S3[3. fetch each company<br/>5 parallel, 150 ms spacing,<br/>20 s timeout, 3 retries on 429 and 5xx]
     S3 --> Ok{Company ok?}
-    Ok -->|yes| S4[4. upsert jobs<br/>ON CONFLICT DO UPDATE last_seen_at]
+    Ok -->|yes| S4[4 and 7. upsert jobs, ON CONFLICT DO UPDATE last_seen_at,<br/>and insert job_roles for new and retitled ones, in one transaction]
     S4 --> S5[5. mark vanished jobs inactive]
     S5 --> S6a[6. last_fetch_status=ok,<br/>consecutive_failures=0]
     Ok -->|no| S6b[6. store last_error,<br/>consecutive_failures + 1,<br/>at 5 flag for admin]
     S6a --> More{More companies?}
     S6b --> More
     More -->|yes| S3
-    More -->|no| S7[7. insert job_roles for new jobs]
-    S7 --> S8[8. close the run]
+    More -->|no| S8[8. close the run]
     S8 --> Res{Run status}
     Res -->|success or partial| S9[9. plan the slot:<br/>schedule rows idle or failed to pending]
     Res -->|failed: all companies failed| Alert[do not plan, email the admins]
