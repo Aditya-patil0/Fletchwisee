@@ -6,6 +6,8 @@ COPY . .
 # Vite puts these into the page at build time, so a change needs a new build. They are not secrets.
 ARG VITE_GOOGLE_CLIENT_ID
 ENV VITE_GOOGLE_CLIENT_ID=$VITE_GOOGLE_CLIENT_ID
+ARG VITE_APPLE_CLIENT_ID
+ENV VITE_APPLE_CLIENT_ID=$VITE_APPLE_CLIENT_ID
 ARG VITE_RESUME_ENABLED
 ENV VITE_RESUME_ENABLED=$VITE_RESUME_ENABLED
 # The business shown on the policy and contact pages (lib/business.ts).

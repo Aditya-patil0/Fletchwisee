@@ -1174,6 +1174,11 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(64)")
                         .HasColumnName("google_sub");
 
+                    b.Property<string>("AppleSub")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("apple_sub");
+
                     b.Property<bool>("IsActive")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
@@ -1256,6 +1261,10 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
                     b.HasIndex("GoogleSub")
                         .IsUnique()
                         .HasDatabaseName("ix_users_google_sub");
+
+                    b.HasIndex("AppleSub")
+                        .IsUnique()
+                        .HasDatabaseName("ix_users_apple_sub");
 
                     b.HasIndex("PlanId")
                         .HasDatabaseName("ix_users_plan_id");

@@ -4,6 +4,7 @@ services:
       context: ./frontend
       args:
         - VITE_GOOGLE_CLIENT_ID=${Google__ClientId}
+        - VITE_APPLE_CLIENT_ID=${Apple__ClientId:-}
         - VITE_RESUME_ENABLED=${VITE_RESUME_ENABLED:-false}
         - VITE_BUSINESS_NAME=${Business__Name:-}
         - VITE_BUSINESS_EMAIL=${Business__Email:-}
@@ -16,11 +17,14 @@ services:
 
   backend:
     build: ./backend
+    ports:
+      - "8080:8080"
     expose:
       - "8080"
     environment:
       - ConnectionStrings__Default=${ConnectionStrings__Default}
       - Google__ClientId=${Google__ClientId}
+      - Apple__ClientId=${Apple__ClientId:-}
       - App__PublicUrl=${App__PublicUrl:-}
       - Jwt__Key=${Jwt__Key}
       - Encryption__Key=${Encryption__Key}

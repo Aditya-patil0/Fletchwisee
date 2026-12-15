@@ -22,6 +22,15 @@ export async function signInWithGoogle(credential: string): Promise<Dashboard> {
   return readDashboard(await send('/api/auth/google', { body: { credential } }));
 }
 
+export async function signInWithApple(
+  identityToken: string,
+  name: string | null
+): Promise<Dashboard> {
+  return readDashboard(
+    await send('/api/auth/apple', { body: { identityToken, name } })
+  );
+}
+
 /** Ends the session. Returns false if the API did not confirm it, so the user is still signed in. */
 export async function signOut(): Promise<boolean> {
   try {

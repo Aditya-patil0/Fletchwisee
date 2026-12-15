@@ -35,6 +35,19 @@ public class GoogleOptions
         && !ClientId.StartsWith("dummy-", StringComparison.Ordinal);
 }
 
+/// <summary>Bound from the "Apple" config section.</summary>
+public class AppleOptions
+{
+    public const string SectionName = "Apple";
+
+    public string ClientId { get; set; } = string.Empty;
+
+    public bool IsConfigured =>
+        !string.IsNullOrWhiteSpace(ClientId)
+        && !ClientId.StartsWith('<')
+        && !ClientId.StartsWith("dummy-", StringComparison.Ordinal);
+}
+
 /// <summary>Bound from the "Admin" config section.</summary>
 public class AdminOptions
 {

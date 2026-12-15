@@ -1,6 +1,6 @@
 # Fletchwise
 
-Users sign in with Google, save their job preferences, and receive emails of fresh job openings at the times they choose. Jobs come from the public Greenhouse Job Board API for a company list that admins maintain from a UI.
+Users sign in with Google or Apple, save their job preferences, and receive emails of fresh job openings at the times they choose. Jobs come from the public Greenhouse Job Board API for a company list that admins maintain from a UI.
 
 Work in progress. In place: the database schema (20 tables), startup recovery statements A to F, job fetching (W1), email preparation (W2) and sending (W3), Google sign-in, all six onboarding steps (Free plan only), the user dashboard, which loads with a single API call (paid plans choose up to 3 alert times there, and Premium can ask for an email with new jobs at any time), and the admin pages for health, companies, roles, users, plans and payments, insights and the activity log (admins only). Paid plans work through Razorpay Subscriptions (our own payment page; the webhook gives the plan, and a receipt email follows). Every email has an unsubscribe link, and a Brevo webhook records bounces and spam complaints. See [docs/frontend.md](docs/frontend.md) for what is built and what is mocked. The full design is in the High-Level Design document (`Job-Alert-App-HLD.pdf`, draft v1).
 
@@ -129,7 +129,11 @@ npm ci
 npm run dev                              # proxies /api to http://localhost:8080
 ```
 
-For Google sign-in, copy `frontend/.env.example` to `frontend/.env.local` and set the client id. The only way in is Google sign-in, so the backend must be running (port 8080 for `npm run dev`).
+For Google sign-in, copy `frontend/.env.example` to `frontend/.env.local` and set the Google client id.
+
+For Apple sign-in, create a Services ID in Apple Developer, add `http://localhost` and `http://localhost:5173` to its web domains and return URLs, then set `Apple__ClientId` in the root `.env` and `VITE_APPLE_CLIENT_ID` in `frontend/.env.local` to the same Services ID. Rebuild Docker after changing either value.
+
+The backend must be running on port 8080 for `npm run dev`.
 
 ## Tests
 

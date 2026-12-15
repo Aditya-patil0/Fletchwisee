@@ -21,6 +21,7 @@ public static class AuthSetup
     {
         services.Configure<GoogleOptions>(configuration.GetSection(GoogleOptions.SectionName));
         services.Configure<AdminOptions>(configuration.GetSection(AdminOptions.SectionName));
+        services.Configure<AppleOptions>(configuration.GetSection(AppleOptions.SectionName));
         services.AddOptions<JwtOptions>()
             .Bind(configuration.GetSection(JwtOptions.SectionName))
             .Validate(o => o.HasUsableKey,
@@ -29,6 +30,7 @@ public static class AuthSetup
             .ValidateOnStart();
 
         services.AddSingleton<IGoogleTokenVerifier, GoogleTokenVerifier>();
+        services.AddSingleton<IAppleTokenVerifier, AppleTokenVerifier>();
         services.AddSingleton<SessionCookie>();
         services.AddScoped<SignInService>();
 

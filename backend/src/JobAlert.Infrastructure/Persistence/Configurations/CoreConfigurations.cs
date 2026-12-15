@@ -115,6 +115,7 @@ internal class UserConfiguration : IEntityTypeConfiguration<User>
         b.HasKey(x => x.Id);
         b.Property(x => x.Id).HasDefaultValueSql("gen_random_uuid()");
         b.Property(x => x.GoogleSub).HasMaxLength(64);
+        b.Property(x => x.AppleSub).HasMaxLength(64);
         b.Property(x => x.Email).HasMaxLength(320).IsRequired();
         b.Property(x => x.FullName).HasMaxLength(200);
         b.Property(x => x.AvatarUrl);
@@ -136,6 +137,7 @@ internal class UserConfiguration : IEntityTypeConfiguration<User>
         b.Property(x => x.UpdatedAt).HasDefaultValueSql("now()");
 
         b.HasIndex(x => x.GoogleSub).IsUnique();
+        b.HasIndex(x => x.AppleSub).IsUnique();
         b.HasIndex(x => x.Email).IsUnique();
         b.HasIndex(x => x.PlanId);
 

@@ -5,6 +5,8 @@ public class User
     public Guid Id { get; set; }
     /// <summary>The login key. Null only for an account made when password sign-up existed, until its owner signs in with Google.</summary>
     public string? GoogleSub { get; set; }
+    /// <summary>The stable Apple account subject used for Apple Sign-In.</summary>
+    public string? AppleSub { get; set; }
     public string Email { get; set; } = string.Empty;
     public string? FullName { get; set; }
     public string? AvatarUrl { get; set; }

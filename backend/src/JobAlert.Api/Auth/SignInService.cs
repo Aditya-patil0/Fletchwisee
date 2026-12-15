@@ -29,6 +29,58 @@ public class SignInService(AppDbContext db, IOptions<AdminOptions> admin, ILogge
         }
     }
 
+    public async Task<SignInResult> SignInAsync(AppleIdentity identity, CancellationToken ct)
+    {
+        try
+        {
+            return await FindOrCreateAppleAsync(identity, ct);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            db.ChangeTracker.Clear();
+            return await FindOrCreateAppleAsync(identity, ct);
+        }
+    }
+
+    private async Task<SignInResult> FindOrCreateAppleAsync(AppleIdentity identity, CancellationToken ct)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var user = await db.Users.SingleOrDefaultAsync(u => u.AppleSub == identity.Subject, ct);
+
+        if (user is null)
+        {
+            user = await db.Users.SingleOrDefaultAsync(u => u.Email == identity.Email && u.AppleSub == null, ct);
+            if (user is null)
+            {
+                if (await db.Users.AnyAsync(u => u.Email == identity.Email, ct))
+                    return new SignInResult(SignInStatus.EmailInUse);
+                user = new User { Email = identity.Email };
+                db.Users.Add(user);
+            }
+            user.AppleSub = identity.Subject;
+        }
+
+        if (!user.IsActive) return new SignInResult(SignInStatus.Disabled);
+
+        if (user.Email != identity.Email)
+        {
+            var emailTaken = await db.Users.AnyAsync(u => u.Email == identity.Email && u.Id != user.Id, ct);
+            if (emailTaken)
+                logger.LogWarning("User {UserId} keeps the old email: the new Apple email belongs to another user", user.Id);
+            else
+                user.Email = identity.Email;
+        }
+
+        user.FullName ??= identity.Name is { Length: > MaxNameLength } name ? name[..MaxNameLength] : identity.Name;
+        user.LastLoginAt = now;
+        user.UpdatedAt = now;
+
+        admin.Value.GrantRole(user, logger);
+
+        await db.SaveChangesAsync(ct);
+        return new SignInResult(SignInStatus.Success, user.Id);
+    }
+
     private async Task<SignInResult> FindOrCreateAsync(GoogleIdentity identity, CancellationToken ct)
     {
         var now = DateTimeOffset.UtcNow;
