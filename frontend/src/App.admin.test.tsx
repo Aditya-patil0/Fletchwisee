@@ -71,7 +71,7 @@ describe('App: admin dashboard', () => {
     await renderAppAt('/admin/insights', ADMIN)
     const nav = await screen.findByRole('navigation', { name: 'Admin' }, { timeout: 15000 })
     expect(screen.getByRole('button', { name: 'Insights' })).toHaveAttribute('aria-current', 'page')
-    expect(nav).toHaveTextContent('HealthCatalogUsersInsightsPlans & billingActivity log')
+    expect(nav).toHaveTextContent('HealthCatalogUsersInsightsPlans & billingLimitsActivity log')
     expect(screen.queryByRole('button', { name: /sample user/ })).not.toBeInTheDocument()
   }, 20000)
 })

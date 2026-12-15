@@ -200,6 +200,9 @@ export default function App() {
   const [alertSlots, setAlertSlots] = useState<AlertSlot[]>(FREE_PLAN_ALERTS.slots);
   // Highest completed step; -1 means none. Controls which steps and pages open.
   const [maxCompletedStep, setMaxCompletedStep] = useState(-1);
+  // True when the account had finished onboarding already when it was opened (sign-in or reload).
+  // Such a user never sees an onboarding step again, whatever address the browser still holds.
+  const [wasOnboarded, setWasOnboarded] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const dismissRef = useRef<number | null>(null);
@@ -224,7 +227,10 @@ export default function App() {
   // The policy pages also open for everyone, signed in or not.
   const legalPage = legalPageFromPath(path);
   const showAuth = !isSignedIn || showUnsubscribe || legalPage !== null;
-  const pagePath = !showAuth && !showAdmin ? allowedPath(path, maxCompletedStep) : path;
+  const pagePath =
+    !showAuth && !showAdmin
+      ? allowedPath(wasOnboarded && stepFromPath(path) !== -1 ? '/dashboard' : path, maxCompletedStep)
+      : path;
   const onboardingStep = showAuth ? -1 : stepFromPath(pagePath); // -1: not in onboarding
   const showDashboard = !showAuth && !showAdmin && onboardingStep === -1;
 
@@ -292,6 +298,7 @@ export default function App() {
     setAlertsEnabled(saved.alertsEnabled ?? true);
     setAlertSlots(saved.alerts?.slots ?? FREE_PLAN_ALERTS.slots);
     setMaxCompletedStep(getMaxCompletedStep(saved));
+    setWasOnboarded(getMaxCompletedStep(saved) >= LAST_STEP);
   };
 
   /** Opens the app for a user from the API. */
@@ -527,6 +534,7 @@ export default function App() {
   const closeUser = () => {
     sessionRef.current += 1;
     setAccount(null);
+    setWasOnboarded(false);
     setLists(NO_LISTS);
     setProfile(EMPTY_PROFILE);
     setJobPreferences(DEFAULT_PREFERENCES);

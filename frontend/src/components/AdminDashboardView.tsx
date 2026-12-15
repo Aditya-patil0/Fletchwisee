@@ -6,6 +6,7 @@ import {
   LayoutGrid,
   LineChart,
   Moon,
+  SlidersHorizontal,
   Sun,
   Users,
 } from 'lucide-react';
@@ -17,6 +18,7 @@ import type { CompanyFilter } from './AdminCompanies';
 import { AdminActivityTab } from './AdminActivityTab';
 import { AdminHealthTab } from './AdminHealthTab';
 import { AdminInsightsTab } from './AdminInsightsTab';
+import { AdminLimitsTab } from './AdminLimitsTab';
 import { AdminUsersTab, type UserFilter } from './AdminUsersTab';
 import { LeftPanelRings, RightCanvasRings } from './BackgroundRings';
 import { FletchwiseLogoIcon } from './Icons';
@@ -30,7 +32,7 @@ interface AdminDashboardViewProps {
 
 // The open tab, with the filter it starts on.
 type OpenTab =
-  | { tab: 'health' | 'billing' | 'activity' | 'insights' }
+  | { tab: 'health' | 'billing' | 'activity' | 'insights' | 'limits' }
   | { tab: 'catalog'; filter: CompanyFilter }
   | { tab: 'users'; filter: UserFilter };
 
@@ -46,6 +48,7 @@ const PAGES: Record<string, OpenTab> = {
   '/admin/billing': { tab: 'billing' },
   '/admin/activity': { tab: 'activity' },
   '/admin/insights': { tab: 'insights' },
+  '/admin/limits': { tab: 'limits' },
 };
 
 const NAV: { label: string; icon: typeof Activity; path: string }[] = [
@@ -54,6 +57,7 @@ const NAV: { label: string; icon: typeof Activity; path: string }[] = [
   { label: 'Users', icon: Users, path: '/admin/users' },
   { label: 'Insights', icon: LineChart, path: '/admin/insights' },
   { label: 'Plans & billing', icon: CreditCard, path: '/admin/billing' },
+  { label: 'Limits', icon: SlidersHorizontal, path: '/admin/limits' },
   { label: 'Activity log', icon: History, path: '/admin/activity' },
 ].filter(({ path }) => path in PAGES);
 
@@ -167,6 +171,7 @@ export default function AdminDashboardView({
           )}
           {open.tab === 'activity' && <AdminActivityTab theme={theme} onNotify={onNotify} />}
           {open.tab === 'insights' && <AdminInsightsTab theme={theme} onNotify={onNotify} />}
+          {open.tab === 'limits' && <AdminLimitsTab theme={theme} onNotify={onNotify} />}
         </div>
       </main>
     </div>

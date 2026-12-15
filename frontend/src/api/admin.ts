@@ -1,4 +1,5 @@
 import { send } from './client';
+import type { ProfileLimits } from '../data/limits';
 
 /*
  * The admin API. Every call needs a session with the admin role; the API checks it again each time.
@@ -415,4 +416,25 @@ export async function runFetch(slot: FetchRun['slot']): Promise<{ message: strin
 /** Prepares a fresh email for the slot of a failed one; the old one's jobs were released when it failed. */
 export async function resendEmail(id: number): Promise<{ message: string }> {
   return (await send(`/api/admin/emails/${id}/resend`, { method: 'POST' })).json();
+}
+
+export interface LimitsAnswer {
+  /** What applies now. */
+  limits: ProfileLimits;
+  /** What applies while nothing is changed. */
+  defaults: ProfileLimits;
+  /** The smallest value each limit may be set to. */
+  min: ProfileLimits;
+  /** The largest value each limit may be set to. */
+  max: ProfileLimits;
+}
+
+/** How much a user may enter in the profile, with the range each value may be set to. */
+export async function getLimits(): Promise<LimitsAnswer> {
+  return (await send('/api/admin/limits', { method: 'GET' })).json();
+}
+
+/** Saves all four limits at once. Refused with the reason when one is out of range. */
+export async function saveLimits(limits: ProfileLimits): Promise<LimitsAnswer> {
+  return (await send('/api/admin/limits', { method: 'PUT', body: limits })).json();
 }

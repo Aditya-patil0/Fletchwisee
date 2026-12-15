@@ -177,6 +177,15 @@ describe('App', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Asha – 2 jobs matched')
   })
 
+  it('opens the dashboard, not an onboarding step, for a user who finished onboarding before', async () => {
+    window.history.replaceState(null, '', '/onboarding/personal')
+    answers['/api/dashboard'] = () => Response.json(FINISHED)
+    render(<App />)
+    await screen.findByRole('button', { name: 'Load new jobs' })
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Asha – 2 jobs matched')
+    expect(window.location.pathname).toBe('/dashboard')
+  })
+
   it('lets a Pro user choose more alert times and keeps what the API saved', async () => {
     window.history.replaceState(null, '', '/dashboard/alerts')
     const pro = { ...FINISHED, user: { ...FINISHED.user, plan: 'pro' }, alertSlots: ['morning'] }

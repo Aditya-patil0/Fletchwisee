@@ -17,7 +17,8 @@ public class RecoveryFetchRunTests
     private static StartupRecoveryService Service(string cs)
     {
         var services = new ServiceCollection();
-        services.AddScoped(_ => PostgresFixture.NewContext(cs));
+        services.AddLogging().AddOptions<RecoveryOptions>();
+        services.AddScoped(_ => PostgresFixture.NewContext(cs)).AddScoped<StuckWorkRepair>();
         return new StartupRecoveryService(
             services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
             Options.Create(new RecoveryOptions()),

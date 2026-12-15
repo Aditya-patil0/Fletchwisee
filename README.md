@@ -2,7 +2,7 @@
 
 Users sign in with Google, save their job preferences, and receive emails of fresh job openings at the times they choose. Jobs come from the public Greenhouse Job Board API for a company list that admins maintain from a UI.
 
-Work in progress. In place: the database schema (20 tables), startup recovery statements A to F, job fetching (W1), email preparation (W2) and sending (W3), Google sign-in, all six onboarding steps (Free plan only), the user dashboard, which loads with a single API call (paid plans choose up to 3 alert times there, and Premium can ask for an email with new jobs at any time), and the admin pages for health, companies, roles, users, plans and payments, insights and the activity log (admins only). Paid plans work through Razorpay Subscriptions (our own payment page; the webhook gives the plan, and a receipt email follows). Every email has an unsubscribe link, and a Brevo webhook records bounces and spam complaints. See [docs/frontend.md](docs/frontend.md) for what is built and what is mocked. The full design is in the High-Level Design document (`Job-Alert-App-HLD.pdf`, draft v1).
+Work in progress. In place: the database schema (21 tables), startup recovery statements A to F, job fetching (W1), email preparation (W2) and sending (W3), Google sign-in, all six onboarding steps (Free plan only), the user dashboard, which loads with a single API call (paid plans choose up to 3 alert times there, and Premium can ask for an email with new jobs at any time), and the admin pages for health, companies, roles, users, plans and payments, insights and the activity log (admins only). Paid plans work through Razorpay Subscriptions (our own payment page; the webhook gives the plan, and a receipt email follows). Every email has an unsubscribe link, and a Brevo webhook records bounces and spam complaints. See [docs/frontend.md](docs/frontend.md) for what is built and what is mocked. The full design is in the High-Level Design document (`Job-Alert-App-HLD.pdf`, draft v1).
 
 ## Tech stack
 
@@ -109,6 +109,8 @@ When `Workers__Enabled=true`, the backend runs a recovery step at startup, befor
 3. `pending` rows overdue by more than `StaleAfterHours` become `idle` (skipped, not sent late).
 
 Also done: D) stuck `sending` emails go back to `ready` or become `failed`, E) stale `ready` emails become `failed`, F) orphan `running` fetch runs become `failed`. For D and E the jobs are released by deleting that delivery's `user_job_deliveries` rows.
+
+Rows that are not stuck long enough at startup are repaired later: the prepare and send workers repeat steps 1, 2 and D before each run.
 
 It logs one line, for example `Startup recovery done: 0 reset, 0 failed, 0 skipped`. If the database is unreachable the backend fails to start. Thresholds are in the `Recovery` section of `backend/src/JobAlert.Api/appsettings.json` (defaults 15 minutes, 3 hours, 3 attempts). With workers disabled (for example API-only), neither migrations nor recovery run.
 

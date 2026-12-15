@@ -1,3 +1,4 @@
+using JobAlert.Workers.Recovery;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -16,14 +17,15 @@ namespace JobAlert.Workers.Send;
 /// Per run: count what was sent in the last 24 h and claim at most (DailyLimit - sent) rows, up to
 /// <see cref="SendOptions.BatchSize"/>, with FOR UPDATE SKIP LOCKED. For each claimed row:
 ///  1. Load the delivery, its jobs (by position) and the user.
-///  2. Pre-send checks: user inactive or unsubscribed, or prepared more than MaxAgeHours ago: failed, jobs released.
+///  2. Pre-send checks: user inactive, unsubscribed or with paused alerts, or prepared more than MaxAgeHours ago: failed, jobs released.
 ///  3. Render by plan_code and build the Message-ID (hash of the delivery identity).
 ///  4. Send. 5a accepted: sent. 5b transient: ready with a later next_attempt_at. 5c permanent or
 ///     MaxAttempts used: failed, jobs released.
 ///
 /// Bounces and complaints are handled by an API webhook, not by this worker. A crash between the provider
 /// accepting the email and step 5a can cause one duplicate; the same Message-ID on the retry lets the
-/// provider and the recipient's server spot it. Stuck "sending" rows are repaired by recovery statement D.
+/// provider and the recipient's server spot it. Rows left in "sending" by a crash are repaired first in every run,
+/// once they are locked for 15 minutes (statement D). A normal stop gives the rest of the batch back itself.
 /// </remarks>
 public class SendWorker : BackgroundService
 {
@@ -63,6 +65,7 @@ public class SendWorker : BackgroundService
         try
         {
             using var scope = _scopeFactory.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<StuckWorkRepair>().RepairEmailsAsync(ct);
             var processor = scope.ServiceProvider.GetRequiredService<SendProcessor>();
             var r = await processor.ProcessBatchAsync(ct);
             if (r.Claimed > 0)

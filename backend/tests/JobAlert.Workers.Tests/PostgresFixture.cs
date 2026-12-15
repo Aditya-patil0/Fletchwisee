@@ -36,6 +36,9 @@ public sealed class PostgresFixture : IAsyncLifetime
         }.ToString();
         await using var db = NewContext(cs);
         await db.Database.MigrateAsync();
+        // The SeedCompanies migration adds a starter list of companies. Tests start from an empty table and add the
+        // companies they need, because the fetch worker fetches every active company.
+        await db.Companies.ExecuteDeleteAsync();
         return cs;
     }
 

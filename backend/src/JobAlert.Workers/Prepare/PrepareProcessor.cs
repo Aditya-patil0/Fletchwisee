@@ -1,4 +1,5 @@
 using JobAlert.Core.Entities;
+using JobAlert.Infrastructure.Jobs;
 using JobAlert.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -8,11 +9,12 @@ namespace JobAlert.Workers.Prepare;
 
 /// <param name="Claimed">Schedule rows taken from Queue 1.</param>
 /// <param name="Prepared">Emails added to Queue 2.</param>
-/// <param name="NoJobs">Rows without any new matching job, so no email.</param>
+/// <param name="NoJobs">Rows without any new matching job that got no email (only when <c>Prepare:SendWhenNoJobs</c> is off).</param>
+/// <param name="Empty">Emails prepared without any job, to tell the user there was none. Counted in <c>Prepared</c> too.</param>
 /// <param name="Inactive">Rows of users who are disabled, unsubscribed or have paused alerts.</param>
 /// <param name="Duplicates">Rows whose email for this slot and day already existed.</param>
 /// <param name="Errors">Rows that failed, and will be retried or were given up.</param>
-public sealed record PrepareBatchResult(int Claimed, int Prepared, int NoJobs, int Inactive, int Duplicates, int Errors);
+public sealed record PrepareBatchResult(int Claimed, int Prepared, int NoJobs, int Inactive, int Duplicates, int Errors, int Empty = 0);
 
 /// <summary>
 /// The work of W2: claim a batch of due schedule rows (Queue 1), match jobs to their users and add the emails
@@ -50,10 +52,11 @@ public sealed class PrepareProcessor
     /// <summary>A claimed row with the user's plan and filters.</summary>
     private sealed record DueSlot(
         long Id, Guid UserId, string SlotType, DateTimeOffset NextRunAt, DateTimeOffset LockedAt, string Timezone,
-        string PlanCode, short? MaxJobs, string[]? WorkModes, string[]? Locations, string[]? ExcludedWords);
+        string PlanCode, short? MaxJobs, string[]? WorkModes, string[]? Locations, string[]? ExcludedWords, string Country);
 
     private sealed record RecentJob(
-        long Id, string Title, string? Location, string WorkMode, DateTimeOffset FirstSeenAt, short CompanyTypeId, List<int> RoleIds);
+        long Id, string Title, string? Location, string WorkMode, string[] RemoteCountries, DateTimeOffset FirstSeenAt,
+        short CompanyTypeId, List<int> RoleIds);
 
     public async Task<PrepareBatchResult> ProcessBatchAsync(CancellationToken ct)
     {
@@ -137,16 +140,17 @@ public sealed class PrepareProcessor
     }
 
     /// <summary>
-    /// The active jobs of the last CutoffHours that match a role, newest first. Without the long description.
+    /// The active jobs of the last CutoffHours that match a role, newest first. Without the long description. Jobs of a
+    /// company that an admin switched off are left out: they are not fetched any more, so they may be closed by now.
     /// </summary>
     private Task<List<RecentJob>> LoadRecentJobsAsync(CancellationToken ct) =>
         (from job in _db.Jobs.AsNoTracking()
          join company in _db.Companies on job.CompanyId equals company.Id
-         where job.IsActive && job.FirstSeenAt > DateTimeOffset.UtcNow.AddHours(-_options.CutoffHours)
+         where job.IsActive && company.IsActive && job.FirstSeenAt > DateTimeOffset.UtcNow.AddHours(-_options.CutoffHours)
                && _db.JobRoleMatches.Any(r => r.JobId == job.Id)
          orderby job.FirstSeenAt descending, job.Id descending
          select new RecentJob(
-             job.Id, job.Title, job.Location, job.WorkMode, job.FirstSeenAt, company.CompanyTypeId,
+             job.Id, job.Title, job.Location, job.WorkMode, job.RemoteCountries, job.FirstSeenAt, company.CompanyTypeId,
              _db.JobRoleMatches.Where(r => r.JobId == job.Id).Select(r => r.RoleId).ToList()))
         .ToListAsync(ct);
 
@@ -206,7 +210,7 @@ public sealed class PrepareProcessor
             var matches = Match(
                 slot, _recentJobs, roles[slot.UserId].ToHashSet(), companyTypes[slot.UserId].ToHashSet(),
                 delivered[slot.UserId].ToHashSet());
-            if (matches.Count == 0) continue;
+            if (matches.Count == 0 && !_options.SendWhenNoJobs) continue;
 
             var included = matches.Take(slot.MaxJobs ?? int.MaxValue).ToList();
             emails.Add((new EmailDelivery
@@ -231,6 +235,7 @@ public sealed class PrepareProcessor
         return total with
         {
             Prepared = total.Prepared + emails.Count,
+            Empty = total.Empty + emails.Count(e => e.Email.JobCount == 0),
             NoJobs = total.NoJobs + due.Count - matched,
             Inactive = total.Inactive + slots.Count - due.Count,
             Duplicates = total.Duplicates + matched - emails.Count,
@@ -249,7 +254,8 @@ public sealed class PrepareProcessor
          select new DueSlot(
              slot.Id, user.Id, slot.SlotType, slot.NextRunAt!.Value, slot.LockedAt!.Value, user.Timezone,
              plan.Code, plan.MaxJobsPerEmail,
-             preference.WorkModes, preference.PreferredLocations, preference.ExcludedKeywords))
+             preference.WorkModes, preference.PreferredLocations, preference.ExcludedKeywords,
+             user.PhoneCountry ?? RemoteRegions.DefaultCountry))
         .ToListAsync(ct);
 
     /// <summary>
@@ -271,7 +277,8 @@ public sealed class PrepareProcessor
     }
 
     /// <summary>
-    /// The jobs for one user, newest first, without those the user already got. An empty filter means no filter.
+    /// The jobs for one user, newest first, without those the user already got. An empty filter means no filter, but a
+    /// remote job must be open to the user's country, or name one of their cities. The dashboard uses the same rules.
     /// </summary>
     private static List<RecentJob> Match(
         DueSlot slot, List<RecentJob> recentJobs, HashSet<int> roleIds, HashSet<short> companyTypeIds, HashSet<long> delivered)
@@ -286,10 +293,13 @@ public sealed class PrepareProcessor
                 && companyTypeIds.Contains(job.CompanyTypeId)
                 && job.RoleIds.Any(roleIds.Contains)
                 && (workModes.Length == 0 || workModes.Contains(job.WorkMode))
-                && (cities.Count == 0 || job.WorkMode == "remote" || ContainsAny(job.Location, cities))
+                && ((job.WorkMode == "remote" ? IsOpenTo(slot.Country, job) : cities.Count == 0) || ContainsAny(job.Location, cities))
                 && !ContainsAny(job.Title, excludedWords))
             .ToList();
     }
+
+    private static bool IsOpenTo(string country, RecentJob job) =>
+        job.RemoteCountries.Length == 0 || job.RemoteCountries.Contains(country);
 
     private static List<string> NotBlank(IEnumerable<string> values) =>
         values.Select(v => v.Trim()).Where(v => v.Length > 0).ToList();

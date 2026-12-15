@@ -63,6 +63,32 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
                     b.ToTable("admin_alerts", (string)null);
                 });
 
+            modelBuilder.Entity("JobAlert.Core.Entities.AppLimit", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("key");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<int>("Value")
+                        .HasColumnType("integer")
+                        .HasColumnName("value");
+
+                    b.HasKey("Key")
+                        .HasName("pk_app_limits");
+
+                    b.ToTable("app_limits", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_app_limits_value", "value >= 0");
+                        });
+                });
+
             modelBuilder.Entity("JobAlert.Core.Entities.AuditLog", b =>
                 {
                     b.Property<long>("Id")
@@ -528,6 +554,13 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset?>("PostedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("posted_at");
+
+                    b.Property<string[]>("RemoteCountries")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text[]")
+                        .HasColumnName("remote_countries")
+                        .HasDefaultValueSql("'{}'");
 
                     b.Property<string>("Title")
                         .IsRequired()

@@ -51,6 +51,16 @@ describe('DashboardPlanTab', () => {
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
+  it('never says "Coming soon" for a plan the user already has the features of', () => {
+    renderTab({ plan: 'premium' });
+
+    expect(planCard('Premium').getByText('Current plan')).toBeInTheDocument();
+    expect(planCard('Free').getByText('Included in your plan')).toBeInTheDocument();
+    expect(planCard('Pro').getByText('Included in your plan')).toBeInTheDocument();
+    expect(screen.queryByText('Coming soon')).not.toBeInTheDocument();
+    expect(screen.queryByText('Paid plans are coming soon.')).not.toBeInTheDocument();
+  });
+
   it('offers only the plans that can be bought', () => {
     renderTab({ billing: PRO_ONLY });
 
@@ -219,7 +229,22 @@ describe('DashboardPlanTab', () => {
       });
 
       expect(screen.getByRole('status')).toHaveTextContent('Your last payment did not go through');
-      expect(screen.queryByRole('button', { name: 'Cancel plan' })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel plan' }));
+      expect(screen.getByText(/Your plan stays until/)).toBeInTheDocument();
+    });
+
+    it('lets an unpaid plan whose period is over be cancelled at once', () => {
+      renderTab({
+        plan: 'pro',
+        billing: {
+          ...RUNNING,
+          subscription: { ...RUNNING.subscription!, status: 'past_due', periodEnd: '2020-01-12T00:00:00Z' },
+        },
+      });
+
+      expect(screen.getByRole('status')).toHaveTextContent('plan ends soon unless it does');
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel plan' }));
+      expect(screen.getByText('Your plan ends now, and nothing more is charged.')).toBeInTheDocument();
     });
   });
 });

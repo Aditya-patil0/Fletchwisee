@@ -1,7 +1,11 @@
+using JobAlert.Core.Email;
 using JobAlert.Core.Entities;
+using JobAlert.Infrastructure.Email;
 using JobAlert.Infrastructure.Persistence;
 using JobAlert.Workers.Recovery;
+using JobAlert.Workers.Send;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -19,7 +23,8 @@ public class RecoveryEmailTests
     private static StartupRecoveryService Service(string cs)
     {
         var services = new ServiceCollection();
-        services.AddScoped(_ => PostgresFixture.NewContext(cs));
+        services.AddLogging().AddOptions<RecoveryOptions>();
+        services.AddScoped(_ => PostgresFixture.NewContext(cs)).AddScoped<StuckWorkRepair>();
         return new StartupRecoveryService(
             services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
             Options.Create(new RecoveryOptions()),
@@ -130,6 +135,37 @@ public class RecoveryEmailTests
 
         Assert.Equal("sending", (await LoadAsync(cs, id)).Status);
         Assert.Equal(2, await LinksAsync(cs, id));
+    }
+
+    [Fact]
+    public async Task The_send_worker_repairs_stuck_emails_while_the_app_runs()
+    {
+        var cs = await _pg.CreateDatabaseAsync();
+        long stuck, exhausted, busy;
+        await using (var db = PostgresFixture.NewContext(cs))
+        {
+            stuck = await SeedAsync(db, "sending", attempts: 1, lockedAgo: TimeSpan.FromMinutes(16));
+            exhausted = await SeedAsync(db, "sending", attempts: 5, lockedAgo: TimeSpan.FromMinutes(16));
+            busy = await SeedAsync(db, "sending", attempts: 1, lockedAgo: TimeSpan.FromMinutes(14)); // maybe another instance
+        }
+        // No sender address, so the worker repairs but sends nothing.
+        var services = new ServiceCollection().AddLogging();
+        services.AddOptions<RecoveryOptions>();
+        services.AddOptions<SendOptions>();
+        services.AddOptions<EmailOptions>();
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build()).AddSingleton<UnsubscribeLinks>().AddSingleton(TimeProvider.System);
+        services.AddSingleton<IEmailSender, SmtpEmailSender>().AddSingleton<IEmailTemplateRenderer, EmailTemplateRenderer>();
+        services.AddScoped(_ => PostgresFixture.NewContext(cs)).AddScoped<StuckWorkRepair>().AddScoped<SendProcessor>();
+        await using var provider = services.BuildServiceProvider();
+        using var worker = ActivatorUtilities.CreateInstance<SendWorker>(provider);
+
+        await worker.StartAsync(default);
+        for (var i = 0; i < 100 && (await LoadAsync(cs, exhausted)).Status == "sending"; i++) await Task.Delay(100);
+        await worker.StopAsync(default);
+
+        Assert.Equal(("ready", 2), ((await LoadAsync(cs, stuck)).Status, await LinksAsync(cs, stuck)));
+        Assert.Equal(("failed", 0), ((await LoadAsync(cs, exhausted)).Status, await LinksAsync(cs, exhausted)));
+        Assert.Equal("sending", (await LoadAsync(cs, busy)).Status);
     }
 
     [Fact]

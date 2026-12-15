@@ -40,7 +40,7 @@ Registration order (in `ServiceCollectionExtensions.AddJobAlertWorkers`): recove
 | `Workers` | `Enabled` |
 | `Fetch` | `SlotTimes` (06:00, 12:00, 17:00; empty means these), `TimeZone` Asia/Kolkata, `CheckIntervalSec` 60, `Concurrency` 5, `DelayMs` 150, `TimeoutSec` 20, `Retries` 3, `BackoffBaseMs` 500, `MaxLatenessHours` 2, `RetryFailedRunAfterMinutes` 15, `MaxRunsPerSlot` 3, `OrphanRunAfterMinutes` 60, `FirstFetchHours` 24, `FailureFlagThreshold` 5, `UpsertBatchSize` 200 |
 | `Greenhouse` | `BaseUrl` (https://boards-api.greenhouse.io/v1/boards), `UserAgent`, `DescriptionMaxChars` 20000. The client reads `TimeoutSec`, `Retries` and `BackoffBaseMs` from `Fetch` |
-| `Prepare` | `IntervalSec` 60, `BatchSize` 50, `CutoffHours` 48, `MaxAttempts` 3, `BackoffMinutes` [1, 5, 15] |
+| `Prepare` | `IntervalSec` 60, `BatchSize` 50, `CutoffHours` 48, `MaxAttempts` 3, `BackoffMinutes` [1, 5, 15], `SendWhenNoJobs` true |
 | `Send` | `IntervalSec` 150, `BatchSize` 20, `RatePerSec` 10, `MaxAttempts` 5, `BackoffMinutes` [1, 5, 15, 30, 60] (last value repeats), `DailyLimit` 300, `MaxAgeHours` 3 |
 | `Email` | `Provider` (Brevo), `FromAddress`, `FromName`, `MessageIdDomain`, `Smtp`: `Host` smtp-relay.brevo.com, `Port` 587, `SecureSocketOptions` StartTls, `Username`, `Password` (SMTP key), `TimeoutSec` 30. Secrets come from `Email__Smtp__Username` and `Email__Smtp__Password` |
 | `Cleanup` | `IntervalHours` 24, `BatchSize` 2000, `ClosedJobDays` 30, `EmailDays` 180, `FetchRunDays` 90, `AuditDays` 365, `WebhookEventDays` 30, `AdminAlertDays` 90. 0 or less keeps that table forever |
@@ -61,6 +61,8 @@ Options classes: `FetchOptions`, `PrepareOptions`, `SendOptions`, `RecoveryOptio
 | E | Stale emails | `ready` with `queued_at` older than 3 h goes to `failed`, jobs released (a late "morning" email is worse than none). Runs after D, so a stuck email that is also stale fails | done |
 | F | Orphan fetch runs | `fetch_runs` `running` older than 1 h goes to `failed` (`finished_at` stays empty, so W1 retries that slot at once) | done |
 
+**A, B and D also run while the app runs** (`Recovery/StuckWorkRepair`): W2 runs A and B, and W3 runs D, before each of their runs. After a quick restart the rows are not 15 minutes old yet, so the startup step alone would leave them stuck until the next restart.
+
 Run A to F in one transaction, in that order. Log one summary line with all counts. All statements are idempotent, so two instances starting together are safe. Use set-based `ExecuteUpdateAsync` and `ExecuteDeleteAsync`; `DateTimeOffset.UtcNow` translates to the database's `now()`.
 
 ## W1: Fetch worker
@@ -77,11 +79,11 @@ Run A to F in one transaction, in that order. Log one summary line with all coun
 | 4 | Upsert jobs: `INSERT ... ON CONFLICT (company_id, external_id) DO UPDATE SET last_seen_at = now(), is_active = true` (raw SQL, in batches) |
 | 5 | Mark vanished jobs: `UPDATE jobs SET is_active=false WHERE company_id=@c AND last_seen_at < @runStartedAt`, only if that company's fetch succeeded |
 | 6 | Update the company: success sets `last_fetch_status='ok'`, `consecutive_failures=0`; failure sets `last_error` and increments `consecutive_failures`. At 5, flag for admin review |
-| 7 | After all companies: insert `job_roles` for the jobs this run inserted (matched by id, so back-dated old jobs are matched too) with the keyword match below |
+| 7 | In the same transaction as step 4: insert `job_roles` for the new jobs (matched by id, so back-dated old jobs are matched too) with the keyword match below. A known job whose title changed loses its old matches and is matched again |
 | 8 | Close the run: `finished_at`, status `success`, `partial` (some companies failed) or `failed` (all failed), plus totals |
 | 9 | Plan the slot (only if the run is `success` or `partial`) |
 
-Step 7, store role matches once per job:
+Step 7, store role matches, once per job and title. It is not left to the end of the run, because a run that stops in between would leave jobs that are never matched:
 
 ```sql
 INSERT INTO job_roles (job_id, role_id)
@@ -116,9 +118,9 @@ WHERE u.id = ns.user_id
 - **Due check.** Time comes from the database (`now() AT TIME ZONE Fetch:TimeZone`). A slot is due from its time until `MaxLatenessHours` later. It is blocked by a `success` or `partial` run today, by a `running` run younger than `OrphanRunAfterMinutes`, by `MaxRunsPerSlot` failed runs, and for `RetryFailedRunAfterMinutes` after a failed one. The earliest due slot runs, one per tick.
 - **Lock.** The lock key is `FetchProcessor.AdvisoryLockKey`. After getting it the processor fails any run still `running` (nobody else holds the lock, so it is orphaned), then checks again that the slot is still due.
 - **Parallel fetch, sequential write.** Up to `Concurrency` companies are fetched at once with `DelayMs` between starts; the DbContext is used by one company at a time as results arrive.
-- **Upsert.** One `INSERT ... SELECT FROM unnest(...) ON CONFLICT DO UPDATE ... RETURNING (xmax = 0)` per batch of `UpsertBatchSize`; the flag tells new rows from refreshed ones. `first_seen_at` and `posted_at` are kept on update. The statement returns the ids of the rows it inserted, and those ids feed step 7.
+- **Upsert.** One `INSERT ... SELECT FROM unnest(...) ON CONFLICT DO UPDATE ... RETURNING (xmax = 0)` per batch of `UpsertBatchSize`; the flag tells new rows from refreshed ones. `first_seen_at` and `posted_at` are kept on update. The statement returns the ids of the rows it inserted, and those ids feed step 7, with the ids of the jobs whose title changed.
 - **Old jobs are not "new".** `first_seen_at` is `now()` for a job posted within `FirstFetchHours` (or with a future date), and the job's own `posted_at` when it is older. W2 and the "new since last email" logic read `first_seen_at`, so a company's back catalogue, whether it arrives on the first fetch or the second, is stored but never emailed. A job with no posted date is skipped on a company's first fetch (its age is unknown) and stored as new on later ones. A failed first fetch leaves `last_fetched_at` empty.
-- **Greenhouse.** `GET {BaseUrl}/{slug}/jobs?content=true`, one call per company (a big board is several MB). `posted_at` is `first_published`, else `updated_at`. The description is decoded and stripped to plain text, cut to `DescriptionMaxChars`. `work_mode` is guessed from the location and title (hybrid, remote, onsite, or unknown with no location). Jobs without an id, title or http(s) link are skipped. 429, 5xx, timeouts and connection errors are retried `Retries` times with backoff (and `Retry-After`); 404 and other 4xx are not. NUL characters (which Postgres cannot store) are removed from text fields, and the HTML-to-text regexes have a 1 s timeout so odd markup cannot hang a run.
+- **Greenhouse.** `GET {BaseUrl}/{slug}/jobs?content=true`, one call per company (a big board is several MB). `posted_at` is `first_published`, else `updated_at`. The description is decoded and stripped to plain text, cut to `DescriptionMaxChars`. `work_mode` is guessed from the location and title (hybrid, remote, onsite, or unknown with no location). For a remote job `RemoteRegions` reads where it is open to: "Remote - US" is US, "Remote, APAC" is the countries of that region, "Remote" is anywhere. A place it does not know is stored as `ZZ` and shown only to users who chose that city. Jobs without an id, title or http(s) link are skipped. 429, 5xx, timeouts and connection errors are retried `Retries` times with backoff (and `Retry-After`); 404 and other 4xx are not. NUL characters (which Postgres cannot store) are removed from text fields, and the HTML-to-text regexes have a 1 s timeout so odd markup cannot hang a run.
 - **Admin alert.** `Alerts/AdminAlerts` emails every active admin, through the same `IEmailSender`, when a problem starts: once in the run where a company reaches `FailureFlagThreshold` failures in a row (not again while it keeps failing), when every company failed, and when a run stops with an error. One email per run, with the details and a link to `/admin`. Without `Email:FromAddress`, or without an active admin, the alert is only logged; it never stops the run. Alerts are not counted in `Send:DailyLimit`. The health page shows the same problems for as long as they last.
 - **Configuration binding.** `FetchOptions.SlotTimes` has no default items on purpose, because .NET configuration binding adds config items to an existing array and would double the list.
 - **Role keyword edits.** The matching SQL is `JobAlert.Infrastructure/Jobs/JobRoleMatcher`: `MatchJobsAsync` for the jobs of a run, `RebuildRoleAsync` for one role and the jobs first seen since a date. The admin roles API calls the second one when an admin changes a role's keywords or active switch, so the matches of the last 48 hours follow the edit at once (see [backend-architecture.md](backend-architecture.md#endpoints)).
@@ -152,7 +154,7 @@ WHERE u.id = ns.user_id
 
 **Trigger.** Once at startup, then every `Prepare:IntervalSec` (60 s). It then runs batch after batch until no row is due.
 
-**On-demand rows.** A Premium user's `on_demand` row (set to pending by `POST /api/me/alerts/now`, never by W1) is claimed and prepared like any slot: the same new-jobs rule, the email's `slot_type` is `on_demand`, and the unique (user, slot, day) key allows one a day. The jobs it sends are not sent again by a later slot. W3 writes it as "your on-demand jobs" and "... for your on-demand alert".
+**On-demand rows.** A Premium user's `on_demand` row (set to pending by `POST /api/me/alerts/now`, never by W1) is claimed and prepared like any slot: the same new-jobs rule, the email's `slot_type` is `on_demand`, and the unique (user, slot, day) key allows one a day. One that failed does not count: asking again deletes it and prepares a new one. The jobs it sends are not sent again by a later slot. W3 writes it as "your on-demand jobs" and "... for your on-demand alert".
 
 **Data access.** EF Core LINQ only, no raw SQL. Each query loads what the whole batch needs, so the number of queries does not grow with the number of users.
 
@@ -178,17 +180,17 @@ This replaces `FOR UPDATE SKIP LOCKED`, which EF Core cannot express. The differ
 **Which jobs match.** All of these must hold:
 
 - The job has one of the user's roles (`job_roles`), and its company one of the user's company types.
-- It is active and was first seen in the last 48 hours.
+- It is active, its company is not switched off, and it was first seen in the last 48 hours.
 - The user did not get it yet. The primary key of `user_job_deliveries` guarantees that no job is sent twice. A job that was stored late, that fits only since the user changed their preferences, or that was over the plan limit is still sent, as long as it is recent.
 - Work mode: one the user chose, if they chose any.
-- Location: contains one of the user's cities, if they chose any. Only the part before the comma counts, because the user's "Pune, Maharashtra" is "Pune, India" on a job board. Remote jobs match every location.
+- Location: contains one of the user's cities, if they chose any. Only the part before the comma counts, because the user's "Pune, Maharashtra" is "Pune, India" on a job board. A remote job does not need the city, but it must be open to the user's country (`jobs.remote_countries`): the country of their phone number, or India if they gave none. This holds also when they chose no city.
 - The title contains none of the excluded words.
 
 The salary filter is not applied, because `jobs` has no salary. `experience_years` and `skills` are not used either.
 
 **Other rules**
 
-- **No jobs:** no email; the row goes to `idle`.
+- **No jobs:** with `Prepare:SendWhenNoJobs` (default true) an email without jobs is prepared (`job_count` 0, `total_matches` 0), so the user knows the alert ran: "No new jobs this time". It is unique by user, slot and day like any other, so a slot that was already prepared today is not doubled. With the option off, no email, and the row goes to `idle`. Either way the row goes to `idle`. The log line counts these as "N without jobs".
 - **Already prepared:** the unique key `(user_id, slot_type, local_date)` keeps the first email, and the row goes to `idle`. If another worker adds the email between steps 5 and 6, the insert fails and the retry finds it.
 - **`local_date`** is the day the slot was planned for, in the user's timezone, even if the worker runs after midnight. An unknown `users.timezone` counts as Asia/Kolkata and logs a warning, so the user still gets the email.
 - **Two due slots of one user** are prepared one after the other, so the second does not repeat the jobs of the first.
@@ -198,7 +200,7 @@ The salary filter is not applied, because `jobs` has no salary. `experience_year
 | Preparing a batch fails | Nothing is saved. The rows are tried again one by one, so one bad row does not hold up the others. A batch of one row is not tried twice |
 | One row fails | Back to `pending` with `next_run_at = now() + BackoffMinutes[attempts - 1]` (1, 5, 15 min) and `last_error`. After `MaxAttempts` (3): `failed`, until W1 plans it again |
 | Host shutdown, or the recent jobs cannot be loaded | Unfinished rows go back to `pending` and get their attempt back |
-| Crash mid-claim | W0 statements A and B |
+| Crash mid-claim | Statements A and B, at the next start or the first W2 run after 15 minutes |
 
 **Speed.** A batch of 50 users takes about 0.4 s with 4 jobs per email, so less than 1.5 minutes for 10,000 users due at the same time. Most of the time goes into saving the job links, so it grows with the number of jobs: about 6.5 s when every user gets around 770 jobs, which only happens when nobody on a plan without a limit has had the last 48 hours of jobs yet. Measured on a laptop with 60,000 jobs (2,900 of them recent) and 1.2 million past deliveries.
 
@@ -222,17 +224,19 @@ WHERE id IN (SELECT id FROM email_deliveries
 RETURNING id;
 ```
 
+**Stopping.** A normal stop gives the rest of the batch back to `ready` with its attempt, so the next start sends it at once. After a crash, statement D does it in the first run after 15 minutes.
+
 | Step | Action |
 |------|--------|
 | 1 | Load the delivery, its jobs (`user_job_deliveries` joined to `jobs`, ordered by `position`) and the user |
-| 2 | Pre-send checks: if the user is missing, deactivated or unsubscribed, or the email was queued more than `MaxAgeHours` (3) ago, or it has no jobs: mark `failed` with the reason and release the jobs |
+| 2 | Pre-send checks: if the user is missing, deactivated, unsubscribed or has paused alerts, or the email was queued more than `MaxAgeHours` (3) ago, or it should have jobs (`job_count` or `total_matches` above 0) but has none: mark `failed` with the reason and release the jobs. An email prepared without jobs (`SendWhenNoJobs`) is sent with the "no new jobs" template (`empty.html`) |
 | 3 | Render the template by `plan_code` (free: 3 jobs plus "total_matches - job_count more, upgrade"; pro and premium: full list). Every email has an unsubscribe link in its footer (`{App:PublicUrl}/unsubscribe?token=…`) and the `List-Unsubscribe` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` headers pointing at `POST /api/unsubscribe` (RFC 8058, required by Gmail and Yahoo for bulk senders). The token is from `UnsubscribeLinks` (Infrastructure/Email). There are no preferences, upgrade or on-demand links yet. An unknown `plan_code` is a permanent failure |
 | 4 | Build the Message-ID, then send via `IEmailSender` (`SmtpEmailSender`, MailKit). Message-ID = `SHA-256("deliveryId\|userId\|slotType\|localDate")` in hex, as `<hash@Email:MessageIdDomain>` (`MessageIdFactory`). It is the same on every retry |
 | 5a | Accepted: `sent`, `provider_message_id` (the Message-ID, without angle brackets), `sent_at` |
 | 5b | Transient error (connection, timeout, login, 4xx, other 5xx) and attempts left: `ready`, `next_attempt_at = now() + BackoffMinutes[attempts - 1]`, error saved. A retry can never run before the next 150 s run |
 | 5c | Permanent error (recipient rejected with a 5xx) or `MaxAttempts` (5) used: `failed`, delete this delivery's `user_job_deliveries` rows so the jobs go out at the next slot, the admin sees it on the health page |
 
-The bounce and complaint webhook is an API endpoint, not a worker (`POST /api/webhooks/brevo`, `BrevoEvents`). A hard bounce, `invalid_email` or `blocked` sets the `sent` email to `bounced`; a spam complaint sets it to `complained` and sets `users.unsubscribed_at`; Brevo's own `unsubscribed` event unsubscribes too. The email is found by `provider_message_id`; a complaint or unsubscribe whose Message-ID is unknown still unsubscribes the user by address. Soft bounces, deliveries, opens and clicks are ignored.
+The bounce and complaint webhook is an API endpoint, not a worker (`POST /api/webhooks/brevo`, `BrevoEvents`). A hard bounce, `invalid_email` or `blocked` sets the `sent` email to `bounced`; a spam complaint sets it to `complained` and sets `users.unsubscribed_at`; Brevo's own `unsubscribed` event unsubscribes too. The email is found by `provider_message_id`; a complaint or unsubscribe whose Message-ID is unknown still unsubscribes the user by address. `hard_bounce` and `invalid_email` also pause the user's alerts (`users.alerts_enabled`), because sending to a dead address every day harms our sender reputation; switching alerts on in the dashboard tries again. `blocked` does not, because it can be a problem on our side. Soft bounces, deliveries, opens and clicks are ignored.
 
 **Duplicate safety.** If the app crashes after the provider accepted the email but before step 5a, the retry could send twice. A duplicate is the lesser evil. The Message-ID is the same on the retry. Host shutdown mid-send puts the row back to `ready` and gives the attempt back.
 
@@ -244,7 +248,7 @@ The bounce and complaint webhook is an API endpoint, not a worker (`POST /api/we
 
 ## W4: Billing expiry
 
-Every hour `BillingExpiryWorker` runs `SubscriptionExpiry` (Infrastructure/Billing), in its own scope, catching all exceptions. It sets a subscription to `expired` and the user back to Free (`PlanChanger`, which also switches off alert times the Free plan does not allow) when a cancelled subscription's paid period has ended, or an active or past-due one is 2 days past its end without a renewal. A webhook normally does this first; the worker catches a lost one. It reads and writes tables only, like the other workers.
+Every hour `BillingExpiryWorker` runs `SubscriptionExpiry` (Infrastructure/Billing), in its own scope, catching all exceptions. It sets a subscription to `expired` and the user back to Free (`PlanChanger`, which also switches off alert times the Free plan does not allow) when a cancelled subscription's paid period has ended, or an active or past-due one is 2 days past its end without a renewal. A webhook normally does this first; the worker catches a lost one. Before an unpaid subscription expires, the worker asks Razorpay about it and ends it there (see [backend-architecture.md](backend-architecture.md#billing)); without Razorpay keys it only changes the tables.
 
 ## W5: Payment receipts
 
@@ -262,6 +266,8 @@ Every minute `ReceiptWorker` runs `PaymentReceipts` in its own scope, catching a
 | `audit_log` | `created_at` older than `AuditDays` | 365 days |
 | `webhook_events` | `received_at` older than `WebhookEventDays` | 30 days |
 | `admin_alerts` | `sent_at` older than `AdminAlertDays` | 90 days |
+
+Each run also clears `before_json` and `after_json` of activity entries about users who do not exist any more, so no name or email of a deleted account stays.
 
 Never deleted: users, payments, subscriptions, plans, companies, roles, open jobs, and saved or applied jobs. Deleting the "already emailed" rows is safe because the prepare worker only looks at jobs first seen in the last `Prepare:CutoffHours` (48). Insights and Health read at most 30 days. The cut-off uses the app clock; a few seconds do not matter here. Several instances may run it at once: a second run finds nothing to delete. A run that deletes anything logs one line with the counts.
 
@@ -294,9 +300,10 @@ Never deleted: users, payments, subscriptions, plans, companies, roles, open job
 
 | Plan | Content |
 |------|---------|
-| free | Jobs shown (3) and a "+N more" box (no button yet) |
+| free | Jobs shown (3) and a "+N more" box with a "See plans" button to `{App:PublicUrl}/dashboard/plan` (`{{PlansUrl}}`). N is the real number of matching jobs the plan hides, never an invented one |
 | pro | Full list |
 | premium | Stats (jobs, companies) and the full list |
+| any, no jobs | `empty.html`: "No new jobs this time", the same for every plan. Only a free email has the note about upgrading, with the "See plans" button |
 
 Every email ends with "This is an automated email from Fletchwise. Please do not reply to this message." The footer also has the unsubscribe link (`{{UnsubscribeUrl}}`, the same in the plain-text body). Links to preferences, upgrade and on-demand fetch will come with those features.
 

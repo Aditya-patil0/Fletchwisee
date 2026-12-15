@@ -80,6 +80,16 @@ public sealed class DataCleanup(AppDbContext db, IOptions<CleanupOptions> option
             return db.AdminAlerts.Where(a => ids.Contains(a.Id)).ExecuteDeleteAsync(ct);
         }, batch);
 
+        // Deleting an account clears the user's name and email from the activity log. This catches accounts deleted
+        // before that was built, and an entry written while the account was being deleted.
+        var cleared = await db.AuditLogs
+            .Where(a => a.EntityType == "user" && (a.BeforeJson != null || a.AfterJson != null)
+                        && !db.Users.Any(u => u.Id.ToString() == a.EntityId))
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(a => a.BeforeJson, (string?)null)
+                .SetProperty(a => a.AfterJson, (string?)null), ct);
+        if (cleared > 0) logger.LogInformation("Cleanup cleared {Count} activity entries of deleted accounts", cleared);
+
         var result = new CleanupResult(jobs, emails, runs, audit, hooks, sentAlerts);
         if (result.Total > 0)
             logger.LogInformation(

@@ -1,5 +1,6 @@
 using JobAlert.Api.Controllers;
 using JobAlert.Core.Entities;
+using JobAlert.Infrastructure.Jobs;
 using JobAlert.Infrastructure.Persistence;
 using JobAlert.Infrastructure.Billing;
 using Microsoft.EntityFrameworkCore;
@@ -50,13 +51,17 @@ public class DashboardReader(AppDbContext db, PhoneProtector phones, IOptions<Ra
                 // The paid plan that is running, in the same statement.
                 Subscription = (from s in db.Subscriptions
                                 join sp in db.Plans on s.PlanId equals sp.Id
-                                where s.UserId == u.Id && s.Status != "expired" && s.CurrentPeriodEnd > now
+                                where s.UserId == u.Id && s.Status != "expired"
+                                      // One whose renewal is still open is shown too, so the user can cancel it.
+                                      && (s.CurrentPeriodEnd > now || s.Status != "cancelled")
                                 orderby s.CurrentPeriodEnd descending
                                 select new { sp.Code, s.Status, s.CurrentPeriodEnd, s.CancelAtPeriodEnd }).FirstOrDefault(),
                 // The plans, in the same statement: three small rows.
                 Plans = db.Plans.Where(p => p.IsActive).OrderBy(p => p.PriceInr).ThenBy(p => p.Id)
                     .Select(p => new PlanDetails(p.Code, p.Name, p.PriceInr, p.MaxSlotsPerDay, p.MaxJobsPerEmail, p.AllowsOnDemand))
                     .ToList(),
+                // The profile limits, in the same statement: a few small rows, missing ones use the defaults.
+                LimitRows = db.AppLimits.ToList(),
                 CompanyTypes = (from ut in db.UserCompanyTypes
                                 join t in db.CompanyTypes on ut.CompanyTypeId equals t.Id
                                 where ut.UserId == u.Id
@@ -82,11 +87,13 @@ public class DashboardReader(AppDbContext db, PhoneProtector phones, IOptions<Ra
                 razorpay.Value.AvailablePlans,
                 row.Subscription is null ? null : new SubscriptionDetails(
                     row.Subscription.Code, row.Subscription.Status, row.Subscription.CurrentPeriodEnd, row.Subscription.CancelAtPeriodEnd),
-                row.Plans));
+                row.Plans),
+            ProfileLimits.From(row.LimitRows));
         if (!row.User.OnboardingCompleted || preferences is null) return dashboard;
 
         // One more than is shown, to know whether there are more without counting them all.
-        var matching = Matching(preferences, row.Roles.Select(r => r.Id).ToArray(), row.CompanyTypes.Select(t => t.Id).ToArray());
+        var matching = Matching(preferences, row.Roles.Select(r => r.Id).ToArray(), row.CompanyTypes.Select(t => t.Id).ToArray(),
+            row.PhoneCountry ?? RemoteRegions.DefaultCountry);
         var jobs = await SelectJobs(matching, userId, matches: true).Take(MaxJobs + 1).ToListAsync(ct);
         var hasMore = jobs.Count > MaxJobs;
         if (hasMore) jobs.RemoveAt(MaxJobs);
@@ -109,23 +116,25 @@ public class DashboardReader(AppDbContext db, PhoneProtector phones, IOptions<Ra
 
     /// <summary>
     /// The active jobs for these preferences, by the same rules as the email alerts. An empty filter means no
-    /// filter, and remote jobs match every location.
+    /// filter, but a remote job must be open to the user's country, or name one of their cities.
     /// </summary>
-    private IQueryable<Job> Matching(UserPreferences preferences, int[] roleIds, short[] companyTypeIds)
+    private IQueryable<Job> Matching(UserPreferences preferences, int[] roleIds, short[] companyTypeIds, string country)
     {
         var since = DateTimeOffset.UtcNow - MaxJobAge;
         var jobs = db.Jobs.Where(j =>
             j.IsActive && j.FirstSeenAt > since
             && db.JobRoleMatches.Any(m => m.JobId == j.Id && roleIds.Contains(m.RoleId))
-            && db.Companies.Any(c => c.Id == j.CompanyId && companyTypeIds.Contains(c.CompanyTypeId)));
+            && db.Companies.Any(c => c.Id == j.CompanyId && c.IsActive && companyTypeIds.Contains(c.CompanyTypeId)));
 
         if (preferences.WorkModes is { Length: > 0 } workModes)
             jobs = jobs.Where(j => workModes.Contains(j.WorkMode));
 
         // "Pune, Maharashtra" is matched as "Pune", because job boards write "Pune, India".
         var cities = Patterns(preferences.PreferredLocations.Select(l => l.Split(',')[0]));
-        if (cities.Length > 0)
-            jobs = jobs.Where(j => j.WorkMode == "remote" || cities.Any(c => EF.Functions.ILike(j.Location!, c)));
+        var anyCity = cities.Length == 0;
+        jobs = jobs.Where(j =>
+            (j.WorkMode == "remote" ? j.RemoteCountries.Length == 0 || j.RemoteCountries.Contains(country) : anyCity)
+            || cities.Any(c => EF.Functions.ILike(j.Location!, c)));
 
         var excluded = Patterns(preferences.ExcludedKeywords);
         if (excluded.Length > 0)

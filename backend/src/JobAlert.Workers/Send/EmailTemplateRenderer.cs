@@ -16,12 +16,14 @@ public sealed partial class EmailTemplateRenderer : IEmailTemplateRenderer
 
     private readonly Dictionary<string, string> _templates;
     private readonly string _jobRow;
+    private readonly string _empty;
     private readonly TimeProvider _time;
 
     public EmailTemplateRenderer(TimeProvider time)
     {
         _time = time;
         _jobRow = Load("job-row");
+        _empty = Load("empty");
         _templates = Plans.ToDictionary(p => p, Load);
     }
 
@@ -30,6 +32,8 @@ public sealed partial class EmailTemplateRenderer : IEmailTemplateRenderer
         var plan = model.PlanCode.ToLowerInvariant();
         if (!_templates.TryGetValue(plan, out var template))
             throw new ArgumentException($"Unknown plan code '{model.PlanCode}'.", nameof(model));
+
+        if (model.Jobs.Count == 0) return RenderEmpty(model, plan);
 
         var now = _time.GetUtcNow();
         var shown = model.Jobs.Count;
@@ -61,11 +65,42 @@ public sealed partial class EmailTemplateRenderer : IEmailTemplateRenderer
             ["CompanyCount"] = model.Jobs.Select(j => j.CompanyName).Distinct(StringComparer.OrdinalIgnoreCase).Count().ToString(),
             ["JobsHtml"] = rows,
             ["UnsubscribeUrl"] = Enc(SafeUrl(model.UnsubscribeUrl)),
+            ["PlansUrl"] = Enc(SafeUrl(model.PlansUrl ?? string.Empty)),
         };
 
         var html = Fill(template, values);
         var subject = SubjectOf(shown, LabelOf(model.SlotType));
         return new RenderedEmail(subject, html, TextBody(model, firstName, now, more));
+    }
+
+    /// <summary>
+    /// The email for an alert that found no new job, so the user knows it ran. Same for every plan; only a free user
+    /// gets the note about upgrading, with a link to the plan page.
+    /// </summary>
+    private RenderedEmail RenderEmpty(EmailTemplateModel model, string plan)
+    {
+        var firstName = FirstNameOf(model.FullName);
+        var slot = LabelOf(model.SlotType);
+        var subject = $"No new jobs for your {slot} alert";
+        var template = plan == "free" ? _empty : UpgradeBlock().Replace(_empty, string.Empty);
+        var html = Fill(template, new Dictionary<string, string>
+        {
+            ["Subject"] = Enc(subject),
+            ["Preheader"] = Enc("No new job matched your preferences this time"),
+            ["FirstName"] = Enc(firstName),
+            ["SlotLabel"] = Enc(slot),
+            ["PlanLabel"] = Enc(plan.ToUpperInvariant()),
+            ["UnsubscribeUrl"] = Enc(SafeUrl(model.UnsubscribeUrl)),
+            ["PlansUrl"] = Enc(SafeUrl(model.PlansUrl ?? string.Empty)),
+        });
+
+        var text = new StringBuilder();
+        text.AppendLine($"Hi {firstName}, no new jobs this time.").AppendLine();
+        text.AppendLine($"Your {slot} alert ran, and no new job matched your roles, company types, work modes and cities since your last email. Your next alert will have any new match.").AppendLine();
+        if (plan == "free") text.AppendLine($"Free sends one alert a day with up to 3 jobs. See plans: {SafeUrl(model.PlansUrl ?? string.Empty)}").AppendLine();
+        text.AppendLine($"Unsubscribe: {SafeUrl(model.UnsubscribeUrl)}");
+        text.AppendLine("This is an automated email from Fletchwise. Please do not reply to this message.");
+        return new RenderedEmail(subject, html, text.ToString());
     }
 
     /// <summary>How a slot reads in an email: "morning", or "on-demand" for an email the user asked for.</summary>
@@ -116,7 +151,7 @@ public sealed partial class EmailTemplateRenderer : IEmailTemplateRenderer
             sb.AppendLine(SafeUrl(j.Url)).AppendLine();
         }
         if (m.PlanCode.Equals("free", StringComparison.OrdinalIgnoreCase) && more > 0)
-            sb.AppendLine($"+{more} more matching jobs. Upgrade to see them all.").AppendLine();
+            sb.AppendLine($"+{more} more matching jobs. Upgrade to see them all: {SafeUrl(m.PlansUrl ?? string.Empty)}").AppendLine();
         sb.AppendLine($"Unsubscribe: {SafeUrl(m.UnsubscribeUrl)}");
         sb.AppendLine("This is an automated email from Fletchwise. Please do not reply to this message.");
         return sb.ToString();

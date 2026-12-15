@@ -12,7 +12,10 @@ public partial record SaveDetailsRequest(
     private static readonly string[] WorkModes = ["remote", "hybrid", "onsite"];
     private static readonly string[] Slots = ["morning", "afternoon", "evening"];
 
-    /// <summary>The same limits as the forms, which explain them to the user.</summary>
+    /// <summary>
+    /// The shape of the answers, and the widest list the API accepts at all (<see cref="ProfileLimits.Ceilings"/>). The
+    /// limits the admins can change are checked in <c>ProfileWriter</c>, which reads them from the database.
+    /// </summary>
     public IEnumerable<ValidationResult> Validate(ValidationContext context)
     {
         if (Profile is { } p)
@@ -30,16 +33,16 @@ public partial record SaveDetailsRequest(
         {
             if (!IsText(j.PrimaryRole, 100)) yield return Invalid("preferences.primaryRole");
             if (!IsList(j.WorkModes, 1, 3, 10) || j.WorkModes.Except(WorkModes).Any()) yield return Invalid("preferences.workModes");
-            else if (!IsList(j.Locations, j.WorkModes.All(m => m == "remote") ? 0 : 1, 2, 120))
+            else if (!IsList(j.Locations, j.WorkModes.All(m => m == "remote") ? 0 : 1, ProfileLimits.Ceilings.LocationsMax, 120))
                 yield return Invalid("preferences.locations");
         }
 
         if (Skills is { } s)
         {
-            if (!IsList(s.Skills, 3, 6, 50)) yield return Invalid("skills.skills");
+            if (!IsList(s.Skills, ProfileLimits.Floors.SkillsMin, ProfileLimits.Ceilings.SkillsMax, 50)) yield return Invalid("skills.skills");
             if (!IsText(s.Experience, 20)) yield return Invalid("skills.experience");
             if (!IsList(s.CompanyTypes, 1, 10, 20)) yield return Invalid("skills.companyTypes");
-            if (!IsList(s.DreamCompanies, 0, 8, 100)) yield return Invalid("skills.dreamCompanies");
+            if (!IsList(s.DreamCompanies, 0, ProfileLimits.Ceilings.DreamCompaniesMax, 100)) yield return Invalid("skills.dreamCompanies");
             if (!IsText(s.Qualification, 100)) yield return Invalid("skills.qualification");
         }
 
