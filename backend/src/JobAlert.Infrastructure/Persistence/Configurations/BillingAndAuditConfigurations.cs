@@ -88,6 +88,17 @@ internal class AdminAlertConfiguration : IEntityTypeConfiguration<AdminAlert>
     }
 }
 
+internal class AppLimitConfiguration : IEntityTypeConfiguration<AppLimit>
+{
+    public void Configure(EntityTypeBuilder<AppLimit> b)
+    {
+        b.ToTable("app_limits", t => t.HasCheckConstraint("ck_app_limits_value", "value >= 0"));
+        b.HasKey(x => x.Key);
+        b.Property(x => x.Key).HasMaxLength(50);
+        b.Property(x => x.UpdatedAt).HasDefaultValueSql("now()");
+    }
+}
+
 internal class AuditLogConfiguration : IEntityTypeConfiguration<AuditLog>
 {
     public void Configure(EntityTypeBuilder<AuditLog> b)

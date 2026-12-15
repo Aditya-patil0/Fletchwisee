@@ -57,6 +57,8 @@ public class DashboardReader(AppDbContext db, PhoneProtector phones, IOptions<Ra
                 Plans = db.Plans.Where(p => p.IsActive).OrderBy(p => p.PriceInr).ThenBy(p => p.Id)
                     .Select(p => new PlanDetails(p.Code, p.Name, p.PriceInr, p.MaxSlotsPerDay, p.MaxJobsPerEmail, p.AllowsOnDemand))
                     .ToList(),
+                // The profile limits, in the same statement: a few small rows, missing ones use the defaults.
+                LimitRows = db.AppLimits.ToList(),
                 CompanyTypes = (from ut in db.UserCompanyTypes
                                 join t in db.CompanyTypes on ut.CompanyTypeId equals t.Id
                                 where ut.UserId == u.Id
@@ -82,7 +84,8 @@ public class DashboardReader(AppDbContext db, PhoneProtector phones, IOptions<Ra
                 razorpay.Value.AvailablePlans,
                 row.Subscription is null ? null : new SubscriptionDetails(
                     row.Subscription.Code, row.Subscription.Status, row.Subscription.CurrentPeriodEnd, row.Subscription.CancelAtPeriodEnd),
-                row.Plans));
+                row.Plans),
+            ProfileLimits.From(row.LimitRows));
         if (!row.User.OnboardingCompleted || preferences is null) return dashboard;
 
         // One more than is shown, to know whether there are more without counting them all.

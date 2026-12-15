@@ -20,6 +20,12 @@ public partial class ProfileWriter(AppDbContext db, PhoneProtector phones)
     /// <summary>Saves the given sections in one transaction. Returns a message for the user if it cannot.</summary>
     public async Task<string?> SaveAsync(Guid userId, SaveDetailsRequest request, CancellationToken ct)
     {
+        if (request.Preferences is not null || request.Skills is not null)
+        {
+            var limits = ProfileLimits.From(await db.AppLimits.AsNoTracking().ToListAsync(ct));
+            if (Exceeds(request, limits) is { } tooMany) return tooMany;
+        }
+
         var user = await db.Users.SingleAsync(u => u.Id == userId, ct);
         var preferences = await db.UserPreferences.SingleOrDefaultAsync(p => p.UserId == userId, ct);
         if (preferences is null && (request.Preferences ?? (object?)request.Skills) is not null)
@@ -41,6 +47,21 @@ public partial class ProfileWriter(AppDbContext db, PhoneProtector phones)
         user.UpdatedAt = now;
         if (preferences is not null) preferences.UpdatedAt = now;
         await db.SaveChangesAsync(ct);
+        return null;
+    }
+
+    /// <summary>The limits the admins set. Returns a message for the user when an answer is over or under one.</summary>
+    private static string? Exceeds(SaveDetailsRequest request, ProfileLimits limits)
+    {
+        if (request.Preferences is { } job && job.Locations.Length > limits.LocationsMax)
+            return $"Choose at most {limits.LocationsMax} preferred {(limits.LocationsMax == 1 ? "city" : "cities")}.";
+        if (request.Skills is not { } skills) return null;
+        if (skills.Skills.Length < limits.SkillsMin || skills.Skills.Length > limits.SkillsMax)
+            return limits.SkillsMin == limits.SkillsMax
+                ? $"Add exactly {limits.SkillsMin} top skills."
+                : $"Add {limits.SkillsMin} to {limits.SkillsMax} top skills.";
+        if (skills.DreamCompanies.Length > limits.DreamCompaniesMax)
+            return $"Add at most {limits.DreamCompaniesMax} dream companies.";
         return null;
     }
 
