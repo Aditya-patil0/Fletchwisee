@@ -139,12 +139,13 @@ public sealed class PrepareProcessor
     }
 
     /// <summary>
-    /// The active jobs of the last CutoffHours that match a role, newest first. Without the long description.
+    /// The active jobs of the last CutoffHours that match a role, newest first. Without the long description. Jobs of a
+    /// company that an admin switched off are left out: they are not fetched any more, so they may be closed by now.
     /// </summary>
     private Task<List<RecentJob>> LoadRecentJobsAsync(CancellationToken ct) =>
         (from job in _db.Jobs.AsNoTracking()
          join company in _db.Companies on job.CompanyId equals company.Id
-         where job.IsActive && job.FirstSeenAt > DateTimeOffset.UtcNow.AddHours(-_options.CutoffHours)
+         where job.IsActive && company.IsActive && job.FirstSeenAt > DateTimeOffset.UtcNow.AddHours(-_options.CutoffHours)
                && _db.JobRoleMatches.Any(r => r.JobId == job.Id)
          orderby job.FirstSeenAt descending, job.Id descending
          select new RecentJob(

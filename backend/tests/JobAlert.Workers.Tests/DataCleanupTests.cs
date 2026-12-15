@@ -90,6 +90,25 @@ public class DataCleanupTests(PostgresFixture pg)
     }
 
     [Fact]
+    public async Task Clears_names_and_emails_of_deleted_accounts_from_the_activity_log()
+    {
+        var (db, user) = await SetUpAsync();
+        await using var _db = db;
+        AuditLog Entry(string type, string id) => new()
+        {
+            Action = "x", EntityType = type, EntityId = id, CreatedAt = Now, BeforeJson = "{}", AfterJson = """{"email":"a@example.com"}""",
+        };
+        db.AuditLogs.AddRange(Entry("user", user.ToString()), Entry("user", Guid.NewGuid().ToString()), Entry("company", "7"));
+        await db.SaveChangesAsync();
+
+        await Cleanup(db).RunAsync(default);
+
+        var kept = await db.AuditLogs.AsNoTracking().Where(a => a.Action == "x").OrderBy(a => a.Id).ToListAsync();
+        Assert.Equal([true, false, true], kept.Select(a => a.AfterJson != null));
+        Assert.Equal([true, false, true], kept.Select(a => a.BeforeJson != null));
+    }
+
+    [Fact]
     public async Task A_keep_period_of_zero_keeps_that_table_forever()
     {
         var (db, _) = await SetUpAsync();

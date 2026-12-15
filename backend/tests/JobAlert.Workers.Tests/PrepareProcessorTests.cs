@@ -179,6 +179,16 @@ public class PrepareProcessorTests(PostgresFixture pg) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Jobs_of_a_company_that_is_switched_off_are_not_sent()
+    {
+        await AddUserAsync();
+        await AddJobAsync();
+        await _db.Companies.ExecuteUpdateAsync(s => s.SetProperty(c => c.IsActive, false));
+
+        Assert.Equal(new PrepareBatchResult(1, 0, 1, 0, 0, 0), await RunAsync());
+    }
+
+    [Fact]
     public async Task The_worker_takes_over_a_row_that_a_crash_left_behind()
     {
         var user = await AddUserAsync();

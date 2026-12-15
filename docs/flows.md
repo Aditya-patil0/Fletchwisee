@@ -147,7 +147,7 @@ Notes:
 flowchart TD
     T[Every 150 s] --> Quota[daily cap: 300 minus sent in the last 24 h] --> Claim[claim up to min of 20 and the quota<br/>ready and next_attempt_at due<br/>status to sending, attempts + 1]
     Claim --> Load[load delivery, jobs by position, user]
-    Load --> Pre{User unsubscribed or inactive,<br/>or email older than 3 h?}
+    Load --> Pre{User unsubscribed, paused or inactive,<br/>or email older than 3 h?}
     Pre -->|yes| FailRel[status failed with reason,<br/>release jobs]
     Pre -->|no| Render[render template by plan_code,<br/>build Message-ID from the delivery identity]
     Render --> Send[IEmailSender.SendAsync<br/>Brevo SMTP via MailKit]
@@ -322,7 +322,7 @@ Within a minute of the payment, `ReceiptWorker` emails the user a receipt. After
 ### Changing a slot time or pausing alerts
 
 - A new `local_time` for a slot updates its `notification_schedule` row; if a slot is already due today the API may set it `pending` with the new `next_run_at`.
-- `users.alerts_enabled = false` is a global pause (built: the switch on the Alerts tab, `PUT /api/me/alerts`): W1 does not plan the user and W2 returns the row to `idle`.
+- `users.alerts_enabled = false` is a global pause (built: the switch on the Alerts tab, `PUT /api/me/alerts`): W1 does not plan the user, W2 returns the row to `idle`, and W3 drops an email that was already prepared. A hard bounce sets it too.
 - Unsubscribe (built: the link in every email and its `List-Unsubscribe` header, `POST /api/unsubscribe`; and the spam complaint or unsubscribe events of the Brevo webhook) sets `users.unsubscribed_at`: W1 does not plan, W2 and W3 drop the work. Switching alerts back on in the dashboard clears it.
 
 ### Admin: companies and roles
@@ -351,6 +351,9 @@ sequenceDiagram
     participant DB as PostgreSQL
     Mail->>API: bounce or complaint event (provider_message_id)
     API->>DB: email_deliveries.status = bounced or complained (lookup by provider_message_id)
+    opt address does not exist
+        API->>DB: users.alerts_enabled = false
+    end
     opt complaint
         API->>DB: users.unsubscribed_at = now()
     end

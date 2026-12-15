@@ -129,6 +129,7 @@ public sealed class SendProcessor
                 row.Stale ? $"Dropped: prepared more than {_send.MaxAgeHours}h ago"
                 : user is null || !user.IsActive ? "Dropped: user is inactive"
                 : user.UnsubscribedAt is not null ? "Dropped: user unsubscribed"
+                : !user.AlertsEnabled ? "Dropped: user paused alerts"
                 : null;
             if (dropReason is not null || user is null)
                 return await FailAndReleaseAsync(id, dropReason ?? "Dropped: user missing");

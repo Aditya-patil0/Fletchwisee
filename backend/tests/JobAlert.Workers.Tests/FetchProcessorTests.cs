@@ -319,6 +319,42 @@ public class FetchProcessorTests
     }
 
     [Fact]
+    public async Task A_run_that_is_stopped_leaves_no_job_without_its_role_matches()
+    {
+        var cs = await _pg.CreateDatabaseAsync();
+        await using var db = PostgresFixture.NewContext(cs);
+        foreach (var slug in new[] { "a", "b" }) await AddCompanyAsync(db, slug);
+        // Company "a" is stored, then the run is stopped while "b" is still being fetched.
+        using var stop = new CancellationTokenSource();
+        var source = new FakeSource { WaitForCancelExcept = "a" }.Returns("a", Job("1"), Job("2"));
+        var run = Processor(db, source).RunSlotAsync("morning", stop.Token);
+        for (var i = 0; i < 100 && !await PostgresFixture.NewContext(cs).Companies.AnyAsync(c => c.Name == "a" && c.LastFetchStatus == "ok"); i++)
+            await Task.Delay(50);
+        stop.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+
+        var read = PostgresFixture.NewContext(cs);
+        Assert.Equal(2, await read.Jobs.CountAsync());
+        Assert.Equal(2, await read.JobRoleMatches.CountAsync(m => m.RoleId == 1));
+    }
+
+    [Fact]
+    public async Task A_new_title_gets_new_role_matches()
+    {
+        var cs = await _pg.CreateDatabaseAsync();
+        await using var db = PostgresFixture.NewContext(cs);
+        await AddCompanyAsync(db, "acme");
+        await Processor(db, new FakeSource().Returns("acme", Job("1", "Backend Engineer"), Job("2", "Backend Engineer"))).RunSlotAsync("morning", default);
+
+        await Processor(db, new FakeSource().Returns("acme", Job("1", "Frontend Engineer"), Job("2", "Backend Engineer"))).RunSlotAsync("afternoon", default);
+
+        var read = PostgresFixture.NewContext(cs);
+        var matches = await (from m in read.JobRoleMatches join j in read.Jobs on m.JobId equals j.Id
+                             orderby j.ExternalId select new { j.ExternalId, m.RoleId }).ToListAsync();
+        Assert.Equal([("1", 2), ("2", 1)], matches.Select(m => (m.ExternalId, m.RoleId)));
+    }
+
+    [Fact]
     public async Task Stores_where_a_remote_job_is_open_to_and_updates_it()
     {
         var cs = await _pg.CreateDatabaseAsync();

@@ -121,7 +121,7 @@ public class DashboardReader(AppDbContext db, PhoneProtector phones, IOptions<Ra
         var jobs = db.Jobs.Where(j =>
             j.IsActive && j.FirstSeenAt > since
             && db.JobRoleMatches.Any(m => m.JobId == j.Id && roleIds.Contains(m.RoleId))
-            && db.Companies.Any(c => c.Id == j.CompanyId && companyTypeIds.Contains(c.CompanyTypeId)));
+            && db.Companies.Any(c => c.Id == j.CompanyId && c.IsActive && companyTypeIds.Contains(c.CompanyTypeId)));
 
         if (preferences.WorkModes is { Length: > 0 } workModes)
             jobs = jobs.Where(j => workModes.Contains(j.WorkMode));

@@ -17,7 +17,7 @@ namespace JobAlert.Workers.Send;
 /// Per run: count what was sent in the last 24 h and claim at most (DailyLimit - sent) rows, up to
 /// <see cref="SendOptions.BatchSize"/>, with FOR UPDATE SKIP LOCKED. For each claimed row:
 ///  1. Load the delivery, its jobs (by position) and the user.
-///  2. Pre-send checks: user inactive or unsubscribed, or prepared more than MaxAgeHours ago: failed, jobs released.
+///  2. Pre-send checks: user inactive, unsubscribed or with paused alerts, or prepared more than MaxAgeHours ago: failed, jobs released.
 ///  3. Render by plan_code and build the Message-ID (hash of the delivery identity).
 ///  4. Send. 5a accepted: sent. 5b transient: ready with a later next_attempt_at. 5c permanent or
 ///     MaxAttempts used: failed, jobs released.

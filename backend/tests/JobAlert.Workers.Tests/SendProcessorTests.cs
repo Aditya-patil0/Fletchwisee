@@ -264,6 +264,21 @@ public class SendProcessorTests
     }
 
     [Fact]
+    public async Task A_user_who_paused_alerts_is_dropped_without_sending()
+    {
+        var cs = await _pg.CreateDatabaseAsync();
+        await using var db = PostgresFixture.NewContext(cs);
+        var id = await SeedDeliveryAsync(db, user: u => u.AlertsEnabled = false);
+        var sender = new FakeSender();
+
+        await Processor(db, sender, Fast()).ProcessBatchAsync(default);
+
+        Assert.Empty(sender.Sent);
+        Assert.Equal(("failed", "Dropped: user paused alerts"), ((await LoadAsync(cs, id)).Status, (await LoadAsync(cs, id)).Error));
+        Assert.Equal(0, await JobLinksAsync(cs, id)); // the jobs can go out once alerts are on again
+    }
+
+    [Fact]
     public async Task Inactive_user_is_dropped_without_sending()
     {
         var cs = await _pg.CreateDatabaseAsync();

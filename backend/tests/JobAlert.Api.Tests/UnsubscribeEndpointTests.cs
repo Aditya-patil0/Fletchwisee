@@ -45,6 +45,17 @@ public class UnsubscribeEndpointTests(PostgresFixture pg)
     }
 
     [Fact]
+    public async Task A_mail_app_may_send_the_one_click_form_as_multipart()
+    {
+        var (api, _, _, token) = await SetUpAsync(pg);
+        await using var _api = api;
+        var oneClick = new MultipartFormDataContent { { new StringContent("One-Click"), "List-Unsubscribe" } };
+
+        Assert.Equal(HttpStatusCode.NoContent, (await api.CreateClient().PostAsync($"/api/unsubscribe?token={token}", oneClick)).StatusCode);
+        Assert.NotNull(await UnsubscribedAtAsync(api));
+    }
+
+    [Fact]
     public async Task Opening_the_link_or_a_bad_token_changes_nothing()
     {
         var (api, _, _, token) = await SetUpAsync(pg);

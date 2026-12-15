@@ -167,7 +167,7 @@ Indexes: UNIQUE on `google_sub` and `email`; `(plan_id)`.
 | ats_slug | varchar(100) | N | none | Board token, for example `stripe` |
 | company_type_id | smallint | N | none | FK company_types(id) |
 | website | text | Y | none | |
-| is_active | boolean | N | true | Inactive companies are skipped by the fetch worker |
+| is_active | boolean | N | true | Inactive companies are skipped by the fetch worker, and their jobs are not shown or emailed |
 | last_fetched_at | timestamptz | Y | none | |
 | last_fetch_status | varchar(10) | Y | none | CHECK in ('ok','failed') |
 | last_error | text | Y | none | |
@@ -287,7 +287,7 @@ id uuid PK; subscription_id (FK subscriptions, SET NULL); user_id (FK users, CAS
 
 ## 17. audit_log
 
-id bigint PK; actor_user_id (FK users, SET NULL); action varchar(100), for example `company.update`; entity_type varchar(50); entity_id varchar(64); before_json, after_json jsonb; created_at. Index `(entity_type, entity_id, created_at DESC)`.
+id bigint PK; actor_user_id (FK users, SET NULL); action varchar(100), for example `company.update`; entity_type varchar(50); entity_id varchar(64); before_json, after_json jsonb; created_at. Index `(entity_type, entity_id, created_at DESC)`. The snapshots of rows about a user are emptied when the account is deleted.
 
 ## 18. user_jobs
 
