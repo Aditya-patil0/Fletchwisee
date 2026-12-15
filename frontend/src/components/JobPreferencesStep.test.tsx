@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
+import { setProfileLimits } from '../data/limits'
 import { SAMPLE_ROLES } from '../data/roles'
 import { JobPreferencesStep, type JobPreferencesData } from './JobPreferencesStep'
 
@@ -68,6 +69,13 @@ describe('JobPreferencesStep', () => {
     fireEvent.click(screen.getByRole('option', { name: /backend engineer/i }))
     click('Next')
     expect(onNext).toHaveBeenCalledWith({ ...VALID, primaryRole: 'Backend Engineer', secondaryRole: '' })
+  })
+
+  it('allows as many cities as the admins set', () => {
+    setProfileLimits({ skillsMin: 3, skillsMax: 6, locationsMax: 3, dreamCompaniesMax: 20 })
+    setup({ preferredLocations: ['Pune', 'Mumbai'] })
+    expect(screen.getByText('2/3 selected')).toBeInTheDocument()
+    expect(screen.getByRole('combobox')).not.toBeDisabled()
   })
 
   it('stops at two cities', () => {

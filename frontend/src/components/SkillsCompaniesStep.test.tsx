@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
+import { setProfileLimits } from '../data/limits'
 import { SkillsCompaniesStep, type SkillsCompaniesData } from './SkillsCompaniesStep'
 
 const VALID: SkillsCompaniesData = {
@@ -65,6 +66,36 @@ describe('SkillsCompaniesStep', () => {
     expect(screen.queryByLabelText(/top skills/i)).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Remove F' }))
     expect(screen.getByLabelText(/top skills/i)).toBeInTheDocument()
+  })
+
+  it('follows the limits the admins set for skills and dream companies', () => {
+    setProfileLimits({ skillsMin: 2, skillsMax: 3, locationsMax: 2, dreamCompaniesMax: 2 })
+    setup({ dreamCompanies: ['Google', 'Uber'] })
+    expect(screen.getByText('Top skills (2–3)')).toBeInTheDocument()
+    expect(screen.getByText('3/3')).toBeInTheDocument()
+    expect(screen.getByText('2/2')).toBeInTheDocument()
+    // Both lists are full, so neither shows its search box.
+    expect(screen.queryByLabelText(/top skills/i)).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Dream companies')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Uber' }))
+    expect(screen.getByLabelText('Dream companies')).toBeInTheDocument()
+  })
+
+  it('asks for as many skills as the admins require', () => {
+    setProfileLimits({ skillsMin: 4, skillsMax: 6, locationsMax: 2, dreamCompaniesMax: 20 })
+    const onNext = setup()
+    next()
+    expect(screen.getByText('Add at least 4 top skills.')).toBeInTheDocument()
+    expect(onNext).not.toHaveBeenCalled()
+  })
+
+  it('takes more than eight dream companies, up to the default of twenty', () => {
+    setup({ dreamCompanies: Array.from({ length: 19 }, (_, i) => `Company ${i + 1}`) })
+    const input = screen.getByLabelText('Dream companies')
+    fireEvent.change(input, { target: { value: 'Company 20' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(screen.getByText('20/20')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Dream companies')).not.toBeInTheDocument()
   })
 
   it('accepts exact years, and clears them when a range is chosen', () => {

@@ -20,6 +20,12 @@ describe('describeActivity', () => {
     ).toBe('Sent Ravi Kumar the morning email again')
   })
 
+  it('describes a change of the profile limits', () => {
+    expect(describeActivity({ ...entry, action: 'limits.update', entityType: 'limits', entityId: 'profile', entityName: null })).toBe(
+      'Changed the profile limits'
+    )
+  })
+
   it('falls back to the action and id for anything unknown', () => {
     expect(describeActivity({ ...entry, action: 'plan.export', entityType: 'plan', entityName: null })).toBe(
       'plan.export: plan x'

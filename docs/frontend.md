@@ -32,6 +32,7 @@ The React app in `frontend/`: what is built, how it is organised, and what is st
 | Dashboard: profile | `DashboardProfileTab`, `EditDetailsDialog` | Built, connected to the API |
 | Admin: health, catalog, users, plans and billing, activity log | `AdminDashboardView`, `AdminHealthTab`, `AdminCatalogTab`, `AdminCompanies`, `AdminRoles`, `AdminUsersTab`, `AdminBillingTab`, `AdminActivityTab` | Built, connected to the API. Admins only. Billing is "Coming soon" |
 | Admin: insights | `AdminInsightsTab`, `AdminCharts` | Built, connected to the API. Admins only |
+| Admin: limits | `AdminLimitsTab` | Built, connected to the API. Admins only |
 
 ### Page addresses
 
@@ -43,6 +44,7 @@ The React app in `frontend/`: what is built, how it is organised, and what is st
 | `/dashboard/jobs`, `saved`, `resume`, `alerts`, `plan`, `profile` | The other dashboard tabs. `resume` opens Home while it is switched off |
 | `/admin`, `/admin/catalog`, `users`, `billing`, `activity` | Admin tabs, for admins only. `/admin/catalog?filter=failing` opens the failing companies, `/admin/users?filter=failed-email` the users with a failed email |
 | `/admin/insights` | Admin Insights |
+| `/admin/limits` | Admin Limits: how much a user may enter in the profile |
 
 - **Where it lives.** `lib/navigation.ts`, without a router library. Use `navigate(path)` to open a page and `usePath()` to read the address. nginx and Vite return `index.html` for every address.
 - **Signed out.** Every address shows the sign-in screen, then opens that page after sign-in. Logout returns to `/`.
@@ -110,6 +112,7 @@ frontend/
       AdminRoles.tsx         role list and keyword form
       AdminUsersTab.tsx      user list, details, plan, admin access, disabling
       AdminInsightsTab.tsx   revenue, emails, new jobs, fetch runs, top roles and companies
+      AdminLimitsTab.tsx     the profile limits: skills, cities, dream companies
       AdminCharts.tsx        column chart and bar list
       AdminBillingTab.tsx    plans, their limits and users
       AdminActivityTab.tsx   all admin changes, with what changed
@@ -203,7 +206,7 @@ Razorpay checks, before it allows live payments, that the site has terms, a priv
 | Primary role | Yes | One role |
 | Secondary role | No | Cannot be the same as the primary role |
 | Work mode | Yes | One or more of Remote, Hybrid, Onsite |
-| Preferred locations | With Hybrid or Onsite | 1 or 2 cities. Hidden, and cleared on Next, when only Remote is chosen |
+| Preferred locations | With Hybrid or Onsite | 1 to the admins' limit (2 by default). Hidden, and cleared on Next, when only Remote is chosen |
 
 A new user starts with Full Stack Engineer, Backend Engineer and Hybrid already selected, and the current city from step 1 as the first location. City search uses the same outside services as step 1.
 
@@ -213,10 +216,10 @@ A new user starts with Full Stack Engineer, Backend Engineer and Hybrid already 
 
 | Field | Required | Rules |
 |---|---|---|
-| Top skills | Yes | 3 to 6. Pick from the list or type your own |
+| Top skills | Yes | The admins' range (3 to 6 by default). Pick from the list or type your own |
 | Experience | Yes | A range, or exact years up to 50 with one decimal place |
 | Company types | Yes | At least 2 of Startup, GCC, Product-based, Service-based |
-| Dream companies | No | Up to 8. Pick from the list or type your own |
+| Dream companies | No | Up to the admins' limit (20 by default). Pick from the list or type your own. A counter shows how many are used |
 | Highest qualification | Yes | One from the list |
 | Resume, when switched on | No | PDF, DOC or DOCX, up to 5 MB, checked by file name and size only |
 
@@ -299,11 +302,13 @@ Open `/admin`, or the "Admin" button in the dashboard's sidebar. "User view" ret
 | Users | Search, filters (plan, status, admins, failed email), pages of 10, and a panel with preferences, alert times and the last 10 emails. The plan can be changed, admin access given or taken, and the user disabled (after asking) or enabled. A failed email has "Send again" | `/api/admin/users`, `POST /api/admin/emails/{id}/resend` |
 | Activity log | Every admin change, newest first, 20 a page, filtered by companies, roles or users. Opening one shows the fields that changed, before and after | `/api/admin/activity` |
 | Insights | For 7, 14 or 30 days: revenue, paid users, payments to review, emails delivered, bounced or spam, average send delay, successful fetch runs, sign-ups; charts of revenue, emails and new jobs by day; the fetch runs of each slot; the top roles and companies. "Export CSV" downloads the days | `GET /api/admin/insights?days=7, 14 or 30` |
+| Limits | Four numbers: fewest and most top skills, most preferred cities, most dream companies. Each shows its default and range; "Use the defaults" fills them in, and Save stays off until every value is in range and something changed. Saved answers of users are not touched | `GET` and `PUT /api/admin/limits` |
 
 - **API calls.** Each tab loads its own data when it opens: Health 1 call (and 1 more for another period), the company list 1 call per page, filter or search (after 300 ms without typing), the company types once, roles 1 call, billing 1 call, the user list 1 call per page, filter or search, a user's panel 1 call, the activity log 1 call per page or filter, Insights 1 call per period. Saving makes 1 call and puts the answer in place, without reloading the list. Adding or deleting a company loads the page again. In development the browser shows the first call twice, because of React's strict mode.
 - **Checks.** The forms check what they can at once (a name, the slug's form, a web address). The API checks again, and also that a name or slug is not taken; its message shows in the form, which stays open.
 - **Needs attention** shows the API's list as it is. A failing company has "Open", which shows the failing companies; a failed or stuck fetch run has "View".
 - **Deleting a company** asks first, because its jobs go too, also from the users' saved lists. Setting it to inactive is the usual way to stop it. A role that users follow cannot be deleted; the API says so, and the form shows it.
+- **Limits.** The Limits tab sets how much a user may enter in the profile. The forms read the numbers from the dashboard (`useProfileLimits()` in `data/limits.ts`, filled by `readDashboard`), so a change shows on the user's next load, and the API checks them again on every save. The step texts, counters ("3/6", "2/20") and the point where the search box disappears follow the numbers.
 - **Saving a role's keywords** matches the jobs of the last 48 hours again, and the message says how many matches were added and removed.
 - **Activity lines** read like "Edited company Stripe" or "Changed the plan of Ravi Kumar to pro" (`lib/adminActivity.ts`). The name is the one at the time of the change, so deleted things keep theirs.
 - **Users.** Changing a plan here gives it without a payment (Razorpay is not involved); a smaller plan switches off the later alert times. A disabled user is signed out at their next request and gets no more emails. An admin cannot take away their own access or disable themselves, and an address in `Admin__Emails` keeps its admin access (the API explains why). Phone numbers are never sent to the admin pages.
@@ -372,7 +377,8 @@ Run `npm test` in `frontend/`. CI runs lint, tests and the build on every pull r
 | `src/components/DashboardProfileTab.test.tsx` | Summaries, editing with the onboarding checks, staying open when saving fails, cancelling, data download, confirming deletion |
 | `src/components/AdminDashboardView.test.tsx` | Against an admin API in memory: health counts, periods, attention links and run details, running a failed slot again and a refusal, empty and failed states; companies filtered, searched and paged by the API, adding with checks and a refused duplicate, the board check, the active switch, resetting failures, deleting after asking, focus; the plans with their user counts, and payments filtered to review on the server; roles with keywords, rebuilt matches, a refused duplicate and a followed role that cannot be deleted; users filtered on the server, opened from Health, details without a phone number, plan and admin changes, disabling after asking, a refused change, sending a failed email again; the activity log with names, changed fields, filters and pages; billing user counts; Insights figures and charts from the API, another period, and a failed load |
 | `src/lib/chart.test.ts` | Axis values, money and percentages |
-| `src/lib/adminActivity.test.ts` | How the repair actions and unknown actions read in the activity log |
+| `src/lib/adminActivity.test.ts` | How the repair actions, a change of the profile limits and unknown actions read in the activity log |
+| `src/data/limits.test.ts` | The profile limits: defaults, following a dashboard answer, reset |
 | `src/App.admin.test.tsx` | `/admin` opens for admins only, its tabs from the address, the Admin button, signed-out and ordinary users sent elsewhere, every tab and no sample user in a production build |
 | `src/lib/navigation.test.ts` | Which page each address opens, and browser history |
 | `src/main.test.tsx` | The app mounts into the real `index.html`; page title and language |
