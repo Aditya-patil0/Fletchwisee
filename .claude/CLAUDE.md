@@ -8,7 +8,7 @@ Stack: React + TypeScript (Vite, nginx) frontend; ASP.NET Core (.NET 8) modular 
 
 - @../docs/backend-architecture.md : projects, rules, migrations, configuration
 - @../docs/frontend.md : stack, screens, layout, mocked parts, UI tests
-- @../docs/schema.md : all 20 tables, constraints, indexes, migrations, status flows
+- @../docs/schema.md : all 21 tables, constraints, indexes, migrations, status flows
 - @../docs/workers.md : W0 to W3 behaviour, claim SQL, failure handling, tests, build order
 - @../docs/flows.md : end-to-end flows, Mermaid diagrams, state machines, crash recovery map, planned user flows
 
@@ -44,7 +44,7 @@ docs/                               design docs
 
 ## Current status
 
-- Done: schema (20 tables, 16 migrations: InitCore, JobsAndCompanies, Notifications, BillingAndAudit, WorkerOutbox, PasswordSignIn, ProfileAndDashboard, RemovePasswordSignIn, BillingWebhook, UpdatePlanPrices, UpdateFreeJobsPerEmail, ClearGoogleIdPlaceholders, PaymentReceiptSentAt, AllowOnDemandSlot, AdminAlerts, SeedCompanies); recovery migrations plus statements A to C; `/health`.
+- Done: schema (21 tables, 17 migrations: InitCore, JobsAndCompanies, Notifications, BillingAndAudit, WorkerOutbox, PasswordSignIn, ProfileAndDashboard, RemovePasswordSignIn, BillingWebhook, UpdatePlanPrices, UpdateFreeJobsPerEmail, ClearGoogleIdPlaceholders, PaymentReceiptSentAt, AllowOnDemandSlot, AdminAlerts, SeedCompanies, AppLimits); recovery migrations plus statements A to C; `/health`.
 - Done: `SendWorker` and `SendProcessor` (W3), `IEmailSender` with the Brevo SMTP sender (MailKit), the three HTML email templates and renderer, `GET /api/admin/settings` (read-only, admins only, secrets masked).
 - Done: Google sign-in in the API (`JobAlert.Api/Auth/`): `POST /api/auth/google`, `POST /api/auth/logout`, `GET /api/me`. Session is a JWT in an httpOnly cookie. Every new endpoint needs a session unless marked `[AllowAnonymous]`; admin ones add `[Authorize(Roles = "admin")]`.
 - Google is the only sign-in. Password sign-in was built and then removed on purpose (`RemovePasswordSignIn`); do not add it back without asking. Accounts made with a password have no `google_sub` and get one at their first Google sign-in, by email.
@@ -76,6 +76,7 @@ docs/                               design docs
 - Done: paid plan choice in onboarding: Pro or Premium can be chosen on the plan step; the All set step leads to that plan's payment page (`/dashboard/plan`). The account stays on Free until Razorpay confirms the payment.
 - Done: admin monitoring (`Workers/Alerts/HealthMonitor`, every 5 minutes by `MonitorWorker`, W7): emails the admins once per problem (key stored in `admin_alerts`) when a slot's fetch did not run, a run is stuck, alerts or emails wait too long, many emails fail, or the API has many server errors (`ApiErrorMiddleware` records them in `ApiErrorLog`); a daily report on the three slots at 21:00. `/api/health` checks the database, for an outside uptime monitor.
 - Done: starter companies. `SeedCompanies` (data only) adds 48 product-based and startup companies with a Greenhouse board (each checked against the board API), so a new install has jobs to fetch; existing names and slugs are left alone. The DB tests clear them in `PostgresFixture` and add their own. There are no Service-based or GCC companies, because those firms mostly do not use Greenhouse; they need another job source.
+- Done: admin-set profile limits (`ProfileLimits`, `LimitsAdmin`, `AdminLimitsController`, table `app_limits`): fewest and most top skills, most preferred cities, most dream companies (default 20, it was a fixed 8). `GET` and `PUT /api/admin/limits`, audited as `limits.update`; the admin Limits tab; `GET /api/dashboard` carries `limits` (read in the same statement, no new query) and the forms use them through `useProfileLimits()` (`data/limits.ts`). `ProfileWriter` enforces them; `SaveDetailsRequest` only keeps the fixed ceilings. Add a new limit to `ProfileLimits`, not to a form.
 - Not started: a rate limit on `POST /api/billing/subscribe`.
 
 ## Commands

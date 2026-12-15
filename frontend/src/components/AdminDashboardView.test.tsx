@@ -338,6 +338,53 @@ describe('AdminDashboardView', () => {
     expect(api.state.calls).toContain('GET /api/admin/payments?status=review&page=1&pageSize=20')
   })
 
+  describe('limits', () => {
+    it('shows the current limits, saves a change and tells the admin', async () => {
+      const props = renderAdmin('/admin/limits')
+      expect(await screen.findByLabelText('Most dream companies')).toHaveValue('20')
+      expect(screen.getByLabelText('Fewest top skills')).toHaveValue('3')
+      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+
+      type('Most dream companies', '35')
+      type('Most preferred cities', '4')
+      click('Save')
+
+      await waitFor(() => expect(props.onNotify).toHaveBeenCalledWith('Profile limits saved'))
+      expect(api.state.limits).toEqual({ skillsMin: 3, skillsMax: 6, locationsMax: 4, dreamCompaniesMax: 35 })
+      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    })
+
+    it('checks each value against its range before it asks the API', async () => {
+      renderAdmin('/admin/limits')
+      await screen.findByLabelText('Most dream companies')
+
+      type('Most dream companies', '101')
+      expect(screen.getByText('Enter a whole number from 1 to 100.')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+      type('Most dream companies', 'many')
+      expect(screen.getByLabelText('Most dream companies')).toHaveAttribute('aria-invalid', 'true')
+
+      type('Most dream companies', '20')
+      type('Fewest top skills', '8')
+      expect(screen.getByText('This cannot be less than the fewest skills.')).toBeInTheDocument()
+      expect(api.state.limits.skillsMin).toBe(3)
+    })
+
+    it('goes back to the defaults on request and shows the reason when the API refuses', async () => {
+      renderAdmin('/admin/limits')
+      await screen.findByLabelText('Most dream companies')
+      type('Most dream companies', '50')
+      click('Use the defaults')
+      expect(screen.getByLabelText('Most dream companies')).toHaveValue('20')
+
+      type('Most dream companies', '50')
+      api.state.limitsRefusal = 'Most dream companies must be between 1 and 100.'
+      click('Save')
+      expect(await screen.findByRole('alert')).toHaveTextContent('must be between 1 and 100')
+      expect(screen.getByLabelText('Most dream companies')).toHaveValue('50')
+    })
+  })
+
   it('says when there are no payments yet', async () => {
     renderAdmin('/admin/billing', { payments: [] })
     expect(await screen.findByText('No payments yet.')).toBeInTheDocument()

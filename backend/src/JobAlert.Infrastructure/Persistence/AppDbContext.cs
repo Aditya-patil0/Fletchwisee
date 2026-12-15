@@ -32,6 +32,7 @@ public class AppDbContext : DbContext
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<WebhookEvent> WebhookEvents => Set<WebhookEvent>();
     public DbSet<AdminAlert> AdminAlerts => Set<AdminAlert>();
+    public DbSet<AppLimit> AppLimits => Set<AppLimit>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowRight, CheckCircle2 } from 'lucide-react';
+import { useProfileLimits } from '../data/limits';
 import { RoleSelect } from './RoleSelect';
 import { MultiCityCombobox } from './MultiCityCombobox';
 
@@ -26,7 +27,7 @@ interface JobPreferencesStepProps {
 const WORK_MODES: WorkMode[] = ['Remote', 'Hybrid', 'Onsite'];
 
 /**
- * Onboarding step 2: main role, optional second role, work modes, and up to two preferred cities.
+ * Onboarding step 2: main role, optional second role, work modes, and the preferred cities (as many as the admins allow).
  * Cities are asked for only with Hybrid or Onsite; choosing Remote alone clears them on submit.
  */
 export function JobPreferencesStep({
@@ -37,6 +38,7 @@ export function JobPreferencesStep({
   onBack,
   onNext,
 }: JobPreferencesStepProps) {
+  const limits = useProfileLimits();
   const [errors, setErrors] = useState<{
     primaryRole?: string;
     workModes?: string;
@@ -217,7 +219,7 @@ export function JobPreferencesStep({
                   Preferred locations (max 2)
                 </label>
                 <span className="text-[12px] tabular-nums text-[#7D8496]">
-                  {data.preferredLocations.length}/2 selected
+                  {data.preferredLocations.length}/{limits.locationsMax} selected
                 </span>
               </div>
 
@@ -229,7 +231,7 @@ export function JobPreferencesStep({
                     setErrors((prev) => ({ ...prev, preferredLocations: undefined }));
                   }
                 }}
-                maxCities={2}
+                maxCities={limits.locationsMax}
                 error={Boolean(errors.preferredLocations)}
               />
 
