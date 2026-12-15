@@ -20,6 +20,7 @@ namespace JobAlert.Workers.Recovery;
 ///  E) Stale emails: "ready" with queued_at older than StaleAfterHours becomes "failed" and the jobs are
 ///     released (a late "morning" email is worse than none). Runs after D, so a stuck email that is also stale fails.
 ///  F) Orphan fetch runs.
+/// A, B and D are in <see cref="StuckWorkRepair"/>, because the workers run them too.
 ///
 /// Each repair is one set-based UPDATE (ExecuteUpdateAsync), so no rows are loaded
 /// into memory. Npgsql translates DateTimeOffset.UtcNow to the database's now(), so
@@ -48,7 +49,7 @@ public sealed class StartupRecoveryService : IHostedService
 
         await db.Database.MigrateAsync(cancellationToken);
 
-        var result = await RecoverAsync(db, cancellationToken);
+        var result = await RecoverAsync(db, scope.ServiceProvider.GetRequiredService<StuckWorkRepair>(), cancellationToken);
 
         _logger.LogInformation(
             "Startup recovery done: {Reset} reset, {Failed} failed, {Skipped} skipped, {OrphanRuns} orphan fetch runs, "
@@ -60,38 +61,16 @@ public sealed class StartupRecoveryService : IHostedService
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
-    private async Task<RecoveryResult> RecoverAsync(AppDbContext db, CancellationToken ct)
+    private async Task<RecoveryResult> RecoverAsync(AppDbContext db, StuckWorkRepair repair, CancellationToken ct)
     {
-        var maxAttempts = (short)_options.MaxAttempts;
-        var stuckMinutes = _options.StuckAfterMinutes;
         var staleHours = _options.StaleAfterHours;
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
 
         // Order matters: reset, then fail exhausted, then skip stale.
 
-        // A) Stuck with attempts left: back to the queue. next_run_at is kept on purpose,
-        //    so statement C can still judge how overdue the row is.
-        var reset = await db.NotificationSchedules
-            .Where(s => s.Status == "processing"
-                        && s.LockedAt < DateTimeOffset.UtcNow.AddMinutes(-stuckMinutes)
-                        && s.Attempts < maxAttempts)
-            .ExecuteUpdateAsync(set => set
-                .SetProperty(s => s.Status, "pending")
-                .SetProperty(s => s.LockedAt, (DateTimeOffset?)null)
-                .SetProperty(s => s.LastError, "Recovered after crash")
-                .SetProperty(s => s.UpdatedAt, DateTimeOffset.UtcNow), ct);
-
-        // B) Stuck with attempts exhausted.
-        var failed = await db.NotificationSchedules
-            .Where(s => s.Status == "processing"
-                        && s.LockedAt < DateTimeOffset.UtcNow.AddMinutes(-stuckMinutes)
-                        && s.Attempts >= maxAttempts)
-            .ExecuteUpdateAsync(set => set
-                .SetProperty(s => s.Status, "failed")
-                .SetProperty(s => s.LockedAt, (DateTimeOffset?)null)
-                .SetProperty(s => s.LastError, "Attempts exhausted after crash")
-                .SetProperty(s => s.UpdatedAt, DateTimeOffset.UtcNow), ct);
+        // A and B) Stuck schedule rows.
+        var (reset, failed) = await repair.RepairSchedulesAsync(ct);
 
         // C) Stale pending rows (includes rows just recovered by A). Skipped, not sent late.
         var skipped = await db.NotificationSchedules
@@ -104,35 +83,8 @@ public sealed class StartupRecoveryService : IHostedService
                 .SetProperty(s => s.LastError, "Skipped: overdue more than threshold")
                 .SetProperty(s => s.UpdatedAt, DateTimeOffset.UtcNow), ct);
 
-        // D) Stuck emails (W3 crashed after the claim). Attempts left: back to the queue, due now.
-        //    The crashed attempt stays counted.
-        var emailMaxAttempts = (short)_options.EmailMaxAttempts;
-        var emailsReset = await db.EmailDeliveries
-            .Where(d => d.Status == "sending"
-                        && d.LockedAt < DateTimeOffset.UtcNow.AddMinutes(-stuckMinutes)
-                        && d.Attempts < emailMaxAttempts)
-            .ExecuteUpdateAsync(set => set
-                .SetProperty(d => d.Status, "ready")
-                .SetProperty(d => d.LockedAt, (DateTimeOffset?)null)
-                .SetProperty(d => d.NextAttemptAt, DateTimeOffset.UtcNow)
-                .SetProperty(d => d.Error, "Recovered after crash"), ct);
-
-        // D) Stuck with attempts used: fail it. The job links go first, while the rows can still be found
-        //    by their status; both steps are in this transaction.
-        var jobsReleased = await db.UserJobDeliveries
-            .Where(u => db.EmailDeliveries.Any(d => d.Id == u.DeliveryId
-                                                    && d.Status == "sending"
-                                                    && d.LockedAt < DateTimeOffset.UtcNow.AddMinutes(-stuckMinutes)
-                                                    && d.Attempts >= emailMaxAttempts))
-            .ExecuteDeleteAsync(ct);
-        var emailsFailed = await db.EmailDeliveries
-            .Where(d => d.Status == "sending"
-                        && d.LockedAt < DateTimeOffset.UtcNow.AddMinutes(-stuckMinutes)
-                        && d.Attempts >= emailMaxAttempts)
-            .ExecuteUpdateAsync(set => set
-                .SetProperty(d => d.Status, "failed")
-                .SetProperty(d => d.LockedAt, (DateTimeOffset?)null)
-                .SetProperty(d => d.Error, "Attempts exhausted after crash"), ct);
+        // D) Stuck emails (W3 crashed after the claim).
+        var (emailsReset, emailsFailed, jobsReleased) = await repair.RepairEmailsAsync(ct);
 
         // E) Stale emails (includes rows just reset by D): failed and released, not sent late.
         jobsReleased += await db.UserJobDeliveries

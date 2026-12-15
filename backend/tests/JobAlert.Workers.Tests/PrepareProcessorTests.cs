@@ -1,7 +1,9 @@
 using JobAlert.Core.Entities;
 using JobAlert.Infrastructure.Persistence;
 using JobAlert.Workers.Prepare;
+using JobAlert.Workers.Recovery;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -173,6 +175,32 @@ public class PrepareProcessorTests(PostgresFixture pg) : IAsyncLifetime
 
         Assert.False(await _db.EmailDeliveries.AnyAsync());
         Assert.Equal("idle", (await SlotAsync(user.Id)).Status);
+    }
+
+    [Fact]
+    public async Task The_worker_takes_over_a_row_that_a_crash_left_behind()
+    {
+        var user = await AddUserAsync();
+        var busy = await AddUserAsync();
+        var job = await AddJobAsync();
+        Task LockAsync(User u, int minutesAgo) => _db.NotificationSchedules.Where(s => s.UserId == u.Id).ExecuteUpdateAsync(set => set
+            .SetProperty(s => s.Status, "processing").SetProperty(s => s.Attempts, (short)1)
+            .SetProperty(s => s.LockedAt, DateTimeOffset.UtcNow.AddMinutes(-minutesAgo)));
+        await LockAsync(user, 16);
+        await LockAsync(busy, 14); // maybe another instance
+        var services = new ServiceCollection().AddLogging();
+        services.AddOptions<RecoveryOptions>();
+        services.AddOptions<PrepareOptions>();
+        services.AddScoped(_ => PostgresFixture.NewContext(_cs)).AddScoped<StuckWorkRepair>().AddScoped<PrepareProcessor>();
+        await using var provider = services.BuildServiceProvider();
+        using var worker = ActivatorUtilities.CreateInstance<PrepareWorker>(provider);
+
+        await worker.StartAsync(default);
+        for (var i = 0; i < 100 && (await SlotAsync(user.Id)).Status != "idle"; i++) await Task.Delay(100);
+        await worker.StopAsync(default);
+
+        Assert.Equal([job], await SentJobsAsync(user.Id));
+        Assert.Equal("processing", (await SlotAsync(busy.Id)).Status);
     }
 
     [Fact]

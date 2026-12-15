@@ -1,3 +1,4 @@
+using JobAlert.Workers.Recovery;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -14,7 +15,7 @@ namespace JobAlert.Workers.Prepare;
 /// after batch until no row is due.
 ///
 /// Several instances can run together: each row is claimed by only one of them. Rows left
-/// in "processing" by a crash are repaired by recovery statements A and B.
+/// in "processing" by a crash are repaired first in every run, once they are locked for 15 minutes (statements A and B).
 /// </remarks>
 public class PrepareWorker : BackgroundService
 {
@@ -54,6 +55,7 @@ public class PrepareWorker : BackgroundService
         try
         {
             using var scope = _scopeFactory.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<StuckWorkRepair>().RepairSchedulesAsync(ct);
             var processor = scope.ServiceProvider.GetRequiredService<PrepareProcessor>();
             while (true)
             {

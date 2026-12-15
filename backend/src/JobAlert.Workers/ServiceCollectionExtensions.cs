@@ -34,6 +34,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<AdminAlerts>();
         services.AddScoped<FetchProcessor>();
         services.AddSingleton<ManualFetch>();
+        services.AddScoped<StuckWorkRepair>();
         services.AddScoped<PrepareProcessor>();
         services.AddScoped<SendProcessor>();
         services.AddScoped<PaymentReceipts>();

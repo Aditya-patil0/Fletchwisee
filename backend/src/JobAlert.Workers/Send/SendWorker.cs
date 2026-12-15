@@ -1,3 +1,4 @@
+using JobAlert.Workers.Recovery;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -23,7 +24,8 @@ namespace JobAlert.Workers.Send;
 ///
 /// Bounces and complaints are handled by an API webhook, not by this worker. A crash between the provider
 /// accepting the email and step 5a can cause one duplicate; the same Message-ID on the retry lets the
-/// provider and the recipient's server spot it. Stuck "sending" rows are repaired by recovery statement D.
+/// provider and the recipient's server spot it. Rows left in "sending" by a crash are repaired first in every run,
+/// once they are locked for 15 minutes (statement D). A normal stop gives the rest of the batch back itself.
 /// </remarks>
 public class SendWorker : BackgroundService
 {
@@ -63,6 +65,7 @@ public class SendWorker : BackgroundService
         try
         {
             using var scope = _scopeFactory.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<StuckWorkRepair>().RepairEmailsAsync(ct);
             var processor = scope.ServiceProvider.GetRequiredService<SendProcessor>();
             var r = await processor.ProcessBatchAsync(ct);
             if (r.Claimed > 0)

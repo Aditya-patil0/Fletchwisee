@@ -61,6 +61,8 @@ Options classes: `FetchOptions`, `PrepareOptions`, `SendOptions`, `RecoveryOptio
 | E | Stale emails | `ready` with `queued_at` older than 3 h goes to `failed`, jobs released (a late "morning" email is worse than none). Runs after D, so a stuck email that is also stale fails | done |
 | F | Orphan fetch runs | `fetch_runs` `running` older than 1 h goes to `failed` (`finished_at` stays empty, so W1 retries that slot at once) | done |
 
+**A, B and D also run while the app runs** (`Recovery/StuckWorkRepair`): W2 runs A and B, and W3 runs D, before each of their runs. After a quick restart the rows are not 15 minutes old yet, so the startup step alone would leave them stuck until the next restart.
+
 Run A to F in one transaction, in that order. Log one summary line with all counts. All statements are idempotent, so two instances starting together are safe. Use set-based `ExecuteUpdateAsync` and `ExecuteDeleteAsync`; `DateTimeOffset.UtcNow` translates to the database's `now()`.
 
 ## W1: Fetch worker
@@ -198,7 +200,7 @@ The salary filter is not applied, because `jobs` has no salary. `experience_year
 | Preparing a batch fails | Nothing is saved. The rows are tried again one by one, so one bad row does not hold up the others. A batch of one row is not tried twice |
 | One row fails | Back to `pending` with `next_run_at = now() + BackoffMinutes[attempts - 1]` (1, 5, 15 min) and `last_error`. After `MaxAttempts` (3): `failed`, until W1 plans it again |
 | Host shutdown, or the recent jobs cannot be loaded | Unfinished rows go back to `pending` and get their attempt back |
-| Crash mid-claim | W0 statements A and B |
+| Crash mid-claim | Statements A and B, at the next start or the first W2 run after 15 minutes |
 
 **Speed.** A batch of 50 users takes about 0.4 s with 4 jobs per email, so less than 1.5 minutes for 10,000 users due at the same time. Most of the time goes into saving the job links, so it grows with the number of jobs: about 6.5 s when every user gets around 770 jobs, which only happens when nobody on a plan without a limit has had the last 48 hours of jobs yet. Measured on a laptop with 60,000 jobs (2,900 of them recent) and 1.2 million past deliveries.
 
@@ -221,6 +223,8 @@ WHERE id IN (SELECT id FROM email_deliveries
              ORDER BY next_attempt_at LIMIT 20 FOR UPDATE SKIP LOCKED)
 RETURNING id;
 ```
+
+**Stopping.** A normal stop gives the rest of the batch back to `ready` with its attempt, so the next start sends it at once. After a crash, statement D does it in the first run after 15 minutes.
 
 | Step | Action |
 |------|--------|
