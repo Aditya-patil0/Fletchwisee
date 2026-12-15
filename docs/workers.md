@@ -244,7 +244,7 @@ The bounce and complaint webhook is an API endpoint, not a worker (`POST /api/we
 
 ## W4: Billing expiry
 
-Every hour `BillingExpiryWorker` runs `SubscriptionExpiry` (Infrastructure/Billing), in its own scope, catching all exceptions. It sets a subscription to `expired` and the user back to Free (`PlanChanger`, which also switches off alert times the Free plan does not allow) when a cancelled subscription's paid period has ended, or an active or past-due one is 2 days past its end without a renewal. A webhook normally does this first; the worker catches a lost one. It reads and writes tables only, like the other workers.
+Every hour `BillingExpiryWorker` runs `SubscriptionExpiry` (Infrastructure/Billing), in its own scope, catching all exceptions. It sets a subscription to `expired` and the user back to Free (`PlanChanger`, which also switches off alert times the Free plan does not allow) when a cancelled subscription's paid period has ended, or an active or past-due one is 2 days past its end without a renewal. A webhook normally does this first; the worker catches a lost one. Before an unpaid subscription expires, the worker asks Razorpay about it and ends it there (see [backend-architecture.md](backend-architecture.md#billing)); without Razorpay keys it only changes the tables.
 
 ## W5: Payment receipts
 

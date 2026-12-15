@@ -330,6 +330,115 @@ public class BillingEndpointTests(PostgresFixture pg)
         Assert.Equal("expired", (await check.Subscriptions.SingleAsync()).Status);
     }
 
+    /// <summary>Signs asha in with a Pro plan whose renewal failed, its period having ended some time ago.</summary>
+    private static async Task<HttpClient> UnpaidRenewalAsync(ApiFactory api, TimeSpan overdue)
+    {
+        var id = await SignInAsync(api, "asha");
+        await PostWebhookAsync(api.CreateClient(), Event("subscription.charged", "sub_1", id.ToString()), "evt_1");
+        await PostWebhookAsync(api.CreateClient(), Event("subscription.pending", "sub_1", id.ToString(), paymentId: null, status: "pending"), "evt_2");
+        await using var db = api.NewContext();
+        await db.Subscriptions.ExecuteUpdateAsync(s => s.SetProperty(x => x.CurrentPeriodEnd, DateTimeOffset.UtcNow - overdue));
+        return await api.SignedInClientAsync("asha");
+    }
+
+    private static async Task<int> ExpireAsync(ApiFactory api)
+    {
+        await using var scope = api.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<SubscriptionExpiry>().RunAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Activated_and_charged_at_the_same_moment_keep_the_payment()
+    {
+        await using var api = new ApiFactory(await pg.CreateDatabaseAsync());
+        var id = await SignInAsync(api, "asha");
+        var client = api.CreateClient();
+
+        for (var i = 0; i < 10; i++)
+        {
+            var responses = await Task.WhenAll(
+                PostWebhookAsync(client, Event("subscription.activated", $"sub_{i}", id.ToString(), paymentId: null), $"evt_a{i}"),
+                PostWebhookAsync(client, Event("subscription.charged", $"sub_{i}", id.ToString(), paymentId: $"pay_{i}"), $"evt_c{i}"));
+            Assert.All(responses, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
+        }
+
+        await using var db = api.NewContext();
+        Assert.Equal(10, await db.Subscriptions.CountAsync());
+        Assert.Equal(10, await db.Payments.CountAsync(p => p.SubscriptionId != null && p.Status == "captured"));
+        Assert.Equal(20, await db.WebhookEvents.CountAsync());
+    }
+
+    [Fact]
+    public async Task While_a_renewal_is_unpaid_the_plan_can_be_cancelled_and_only_then_bought_again()
+    {
+        await using var api = new ApiFactory(await pg.CreateDatabaseAsync());
+        var client = await UnpaidRenewalAsync(api, TimeSpan.FromHours(5));
+
+        var shown = (await Json(await client.GetAsync("/api/dashboard"))).GetProperty("billing").GetProperty("subscription");
+        Assert.Equal("past_due", shown.GetProperty("status").GetString());
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync("/api/billing/subscribe", new { plan = "pro" })).StatusCode);
+
+        // Razorpay cannot be reached: it could still charge, so nothing changes.
+        api.Payments.Fails = true;
+        Assert.Equal(HttpStatusCode.BadGateway, (await client.PostAsync("/api/billing/cancel", null)).StatusCode);
+        api.Payments.Fails = false;
+
+        var cancelled = await Json(await client.PostAsync("/api/billing/cancel", null));
+        Assert.Equal(["sub_1"], api.Payments.EndedNow);
+        Assert.Equal(JsonValueKind.Null, cancelled.GetProperty("billing").GetProperty("subscription").ValueKind);
+        Assert.Equal("free", cancelled.GetProperty("user").GetProperty("plan").GetString());
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync("/api/billing/subscribe", new { plan = "pro" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task An_unpaid_plan_is_ended_at_razorpay_before_it_expires()
+    {
+        await using var api = new ApiFactory(await pg.CreateDatabaseAsync());
+        var client = await UnpaidRenewalAsync(api, TimeSpan.FromDays(3));
+
+        // Razorpay cannot be reached: the plan waits for the next run.
+        api.Payments.Fails = true;
+        Assert.Equal(0, await ExpireAsync(api));
+        api.Payments.Fails = false;
+        Assert.Equal(1, await ExpireAsync(api));
+
+        Assert.Equal(["sub_1"], api.Payments.EndedNow);
+        // Nothing is left to end when the account is deleted.
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync("/api/me")).StatusCode);
+        Assert.Equal(["sub_1"], api.Payments.EndedNow);
+    }
+
+    [Fact]
+    public async Task An_unpaid_plan_ends_here_after_a_week_without_razorpay_and_is_ended_there_on_deletion()
+    {
+        await using var api = new ApiFactory(await pg.CreateDatabaseAsync());
+        var client = await UnpaidRenewalAsync(api, TimeSpan.FromDays(8));
+        api.Payments.Fails = true;
+        Assert.Equal(1, await ExpireAsync(api));
+        api.Payments.Fails = false;
+
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync("/api/me")).StatusCode);
+        Assert.Equal(["sub_1"], api.Payments.EndedNow);
+    }
+
+    [Fact]
+    public async Task A_renewal_whose_webhook_was_lost_keeps_the_plan()
+    {
+        await using var api = new ApiFactory(await pg.CreateDatabaseAsync());
+        await UnpaidRenewalAsync(api, TimeSpan.FromDays(3));
+        api.Payments.StatusWhenEndingRefused = "active";
+        api.Payments.PeriodEnd = DateTimeOffset.UtcNow.AddDays(27);
+
+        Assert.Equal(0, await ExpireAsync(api));
+
+        Assert.Empty(api.Payments.EndedNow);
+        await using var db = api.NewContext();
+        var subscription = await db.Subscriptions.SingleAsync();
+        Assert.Equal("active", subscription.Status);
+        Assert.True(subscription.CurrentPeriodEnd > DateTimeOffset.UtcNow.AddDays(26));
+        Assert.Equal(Pro, await db.Users.Select(u => u.PlanId).SingleAsync());
+    }
+
     [Fact]
     public async Task A_cancelled_plan_ends_when_its_paid_period_does_and_not_before()
     {

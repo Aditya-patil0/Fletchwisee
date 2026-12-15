@@ -129,10 +129,13 @@ public class ApiFactory(string connectionString, string environment = "Developme
         /// <summary>When set, ending a subscription now is refused, and this is what the provider reports about it.</summary>
         public string? StatusWhenEndingRefused { get; set; }
 
-        public Task<string> GetStatusAsync(string subscriptionId, CancellationToken cancellationToken) =>
-            StatusWhenEndingRefused is { } status && !Fails
-                ? Task.FromResult(status)
-                : throw new PaymentProviderException("down");
+        /// <summary>The end of the paid period the provider reports.</summary>
+        public DateTimeOffset? PeriodEnd { get; set; }
+
+        public Task<ProviderSubscription> GetSubscriptionAsync(string subscriptionId, CancellationToken cancellationToken) =>
+            Fails
+                ? throw new PaymentProviderException("down")
+                : Task.FromResult(new ProviderSubscription(StatusWhenEndingRefused ?? "halted", PeriodEnd?.AddDays(-30), PeriodEnd));
 
         public Task CancelNowAsync(string subscriptionId, CancellationToken cancellationToken)
         {
