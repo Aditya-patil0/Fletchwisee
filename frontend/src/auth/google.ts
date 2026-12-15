@@ -70,8 +70,3 @@ export async function renderGoogleButton(
   });
 }
 
-/** Opens Google's official prompt from the visible custom-styled button. */
-export function clickGoogleButton(container: HTMLElement): void {
-  const button = container.querySelector<HTMLElement>('div[role="button"], iframe');
-  button?.click();
-}

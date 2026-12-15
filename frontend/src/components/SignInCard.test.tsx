@@ -8,11 +8,12 @@ vi.mock('../auth/google', () => ({
   renderGoogleButton: vi.fn(),
 }));
 
-describe('SignInCard without a Google client id', () => {
-  it('shows where the Google button goes, switched off, and says why', () => {
+describe('SignInCard provider buttons', () => {
+  it('shows Apple and no Google button when Google is not configured', () => {
     render(<SignInCard onSignedIn={vi.fn()} />);
 
-    expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Sign up with Apple' })).toBeEnabled();
+    expect(screen.queryByText('Sign up with Google')).not.toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent('Google sign-in is not set up yet.');
   });
 });

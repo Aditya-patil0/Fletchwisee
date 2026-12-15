@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { signInWithApple, signInWithGoogle } from '../api/auth';
 import type { Dashboard } from '../api/dashboard';
-import { clickGoogleButton, isGoogleConfigured, renderGoogleButton } from '../auth/google';
+import { isGoogleConfigured, renderGoogleButton } from '../auth/google';
 import { signInWithApple as openAppleSignIn } from '../auth/apple';
 import { PrivacyShieldIcon } from './Icons';
 
@@ -81,7 +81,7 @@ export function SignInCard({ onSignedIn }: SignInCardProps) {
             type="button"
             onClick={() => void handleAppleSignIn()}
             disabled={isSigningIn}
-            className="flex h-[48px] w-full items-center justify-center gap-2.5 rounded-[24px] bg-black text-[14px] font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60"
+            className="flex h-[48px] w-full cursor-pointer items-center justify-center gap-2.5 rounded-[24px] bg-black text-[14px] font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60"
           >
             <svg aria-hidden="true" viewBox="0 0 24 24" className="h-[18px] w-[18px] fill-current">
               <path d="M17.05 20.28c-.98.95-2.05.8-3.08.35-1.09-.46-2.09-.48-3.21 0-1.44.62-2.2.44-3.06-.35C2.79 15.25 3.51 7.59 9.05 7.31c1.36.07 2.31.68 3.1.73 1.19-.23 2.33-.88 3.61-.79 1.53.12 2.68.72 3.44 1.81-3.12 1.87-2.38 5.98.48 7.13-.57 1.5-1.31 2.99-2.63 4.09zM12.03 7.25C11.88 5.02 13.69 3.18 15.77 3c.29 2.58-2.34 4.5-3.74 4.25z" />
@@ -90,12 +90,10 @@ export function SignInCard({ onSignedIn }: SignInCardProps) {
           </button>
           {/* Google draws its button in here. It stays mounted, so it is still there after an error. */}
           {isGoogleConfigured && (
-            <>
-              <button
-                type="button"
-                onClick={() => buttonRef.current && clickGoogleButton(buttonRef.current)}
-                disabled={isSigningIn}
-                className="flex h-[48px] w-full items-center justify-center gap-2.5 rounded-[24px] border-2 border-[#CACACA] bg-white text-[14px] font-semibold text-[#3C4043] disabled:cursor-not-allowed disabled:opacity-60"
+            <div className="relative h-[48px] w-full">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 flex h-[48px] w-full items-center justify-center gap-2.5 rounded-[24px] border-2 border-[#CACACA] bg-white text-[14px] font-semibold text-[#3C4043]"
               >
                 <svg aria-hidden="true" viewBox="0 0 48 48" className="h-[20px] w-[20px]">
                   <path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9 3.6l6.7-6.7C35.6 2.4 30.2 0 24 0 14.6 0 6.6 5.4 2.6 13.2l7.8 6.1C12.3 13.4 17.7 9.5 24 9.5z" />
@@ -104,13 +102,13 @@ export function SignInCard({ onSignedIn }: SignInCardProps) {
                   <path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.8c-2.1 1.4-4.8 2.3-8.5 2.3-6.3 0-11.7-4.2-13.6-9.9l-7.8 6.1C6.6 42.6 14.6 48 24 48z" />
                 </svg>
                 Sign up with Google
-              </button>
+              </div>
               <div
                 ref={buttonRef}
-                aria-hidden="true"
-                className="pointer-events-none fixed left-[-1000px] top-0 h-[48px] w-[48px] overflow-hidden"
+                aria-label="Continue with Google"
+                className="absolute inset-0 z-10 h-[48px] w-full cursor-pointer overflow-hidden rounded-[24px] opacity-0"
               />
-            </>
+            </div>
           )}
         </div>
 
