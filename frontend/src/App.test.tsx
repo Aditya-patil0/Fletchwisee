@@ -1,7 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
-import { loadSampleAnswers } from './lib/onboarding'
 import { loadTheme } from './lib/theme'
 import { API_USER, apiDashboard, apiJob } from './test/apiDashboard'
 
@@ -259,20 +258,10 @@ describe('App', () => {
     expect(await screen.findByRole('heading', { name: 'Welcome' })).toBeInTheDocument()
   })
 
-  it('can be opened in development without the API', async () => {
-    for (const url of Object.keys(answers)) delete answers[url]
+  it('has no way in without Google, not even in development', async () => {
     render(<App />)
-    fireEvent.click(await screen.findByRole('button', { name: /sample user/ }))
-    expect(await screen.findByLabelText('Full name')).toHaveValue('Sample User')
-    fireEvent.change(screen.getByLabelText('Mobile number'), { target: { value: '9000000000' } })
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'Pune' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
-    expect(await screen.findByRole('heading', { name: 'What roles are you looking for?' })).toBeInTheDocument()
-    // Kept in this browser only, because there is no account.
-    expect(loadSampleAnswers().profile?.city).toBe('Pune')
-    expect(calledUrls()).not.toContain('/api/me/details')
-    fireEvent.click(screen.getByRole('button', { name: 'Switch account' }))
     expect(await screen.findByRole('heading', { name: 'Welcome' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /sample user/i })).not.toBeInTheDocument()
   })
 
   it('moves through the onboarding steps and saves the answers', async () => {

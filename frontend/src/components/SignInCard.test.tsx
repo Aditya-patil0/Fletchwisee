@@ -10,7 +10,7 @@ vi.mock('../auth/google', () => ({
 
 describe('SignInCard without a Google client id', () => {
   it('shows where the Google button goes, switched off, and says why', () => {
-    render(<SignInCard onSignedIn={vi.fn()} onUseSampleUser={vi.fn()} />);
+    render(<SignInCard onSignedIn={vi.fn()} />);
 
     expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBeDisabled();
     expect(screen.getByRole('alert')).toHaveTextContent('Google sign-in is not set up yet.');

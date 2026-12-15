@@ -284,11 +284,11 @@ Never deleted: users, payments, subscriptions, plans, companies, roles, open job
 | Emails failing | `FailedEmailThreshold` or more emails queued in the last hour are failed, bounced or complained | once an hour |
 | API errors | `ApiErrorThreshold` or more requests ended in 500 or above within `ApiErrorWindowMinutes`; the email lists the latest five | once an hour |
 
-**Once per problem.** Each problem has a key (`fetch-missed:morning:2026-12-14`, `send-late:2026-12-14T09`). The monitor stores the key in `admin_alerts` before it sends; the unique index means a second server or a restart never sends it again. Company failures and failed runs are already emailed by the fetch worker and are not repeated.
+**Once per problem.** Each problem has a key (`fetch-missed:morning:2026-12-14`, `send-late:2026-12-14T09`). The monitor stores the key in `admin_alerts` before it sends; the unique index means a second server or a restart never sends it again. When the email reached no admin (the provider is down, email is not set up, or there is no admin), the key is deleted again, so the next check retries it instead of losing the alert. Company failures and failed runs are already emailed by the fetch worker and are not repeated.
 
 **Daily report.** The first check after `DailyReportTime` (21:00, after the evening slot) sends one report, key `daily-report:<date>`. For each slot: the fetch result (new and seen jobs, companies failed) and its emails (sent, waiting, failed, bounced or spam), plus on-demand emails, alert times marked failed, failing companies, API errors today, new users, payments, and the alerts sent today. The subject is "all clear" or lists the problems. A missing report means the backend or its email is down.
 
-**API errors.** `ApiErrorMiddleware` (in `JobAlert.Api/Monitoring`) records every request that throws or answers 500 or above in `ApiErrorLog`, a singleton that keeps the last day (at most 1000). It is per server and lost on restart, and it is read only where the workers run (`Workers:Enabled`).
+**API errors.** `ApiErrorMiddleware` (in `JobAlert.Api/Monitoring`) records every request that throws or answers 500 or above in `ApiErrorLog`, a singleton that keeps the last day (at most 1000). It is per server and lost on restart, and it is read only where the workers run (`Workers:Enabled`). `/health` and `/api/health` are not recorded, so a flood of health checks while the database is down cannot send "The API is failing".
 
 **Clock.** Uses the app clock (`TimeProvider`) and `Fetch:TimeZone` for the day; the checks work in minutes.
 

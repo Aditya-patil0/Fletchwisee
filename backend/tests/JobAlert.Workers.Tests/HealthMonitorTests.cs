@@ -26,8 +26,12 @@ public class HealthMonitorTests(PostgresFixture pg)
     {
         public List<OutgoingEmail> Sent { get; } = [];
 
+        /// <summary>The email provider is down: every email is refused for now.</summary>
+        public bool Down { get; set; }
+
         public Task<SendResult> SendAsync(OutgoingEmail email, CancellationToken ct)
         {
+            if (Down) return Task.FromResult(SendResult.Transient("provider down"));
             Sent.Add(email);
             return Task.FromResult(SendResult.Accepted());
         }
@@ -77,6 +81,21 @@ public class HealthMonitorTests(PostgresFixture pg)
         s.Clock.Advance(TimeSpan.FromMinutes(30));
         Assert.Empty(await s.Monitor().RunAsync(default)); // still missing, but already emailed
         Assert.Single(s.Sender.Sent);
+    }
+
+    [Fact]
+    public async Task An_alert_that_reached_no_admin_is_tried_again_on_the_next_check()
+    {
+        var s = await SetUpAsync(India(6, 31));
+        s.Sender.Down = true;
+
+        Assert.Empty(await s.Monitor().RunAsync(default));
+        Assert.False(await s.Db.AdminAlerts.AnyAsync()); // the claim was removed
+
+        s.Sender.Down = false;
+        s.Clock.Advance(TimeSpan.FromMinutes(5));
+        Assert.Equal(["fetch-missed:morning:2026-12-14"], await s.Monitor().RunAsync(default));
+        Assert.Equal(["[Fletchwise] The morning fetch did not run"], s.Subjects);
     }
 
     [Fact]

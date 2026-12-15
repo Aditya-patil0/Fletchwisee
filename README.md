@@ -131,7 +131,7 @@ npm ci
 npm run dev                              # proxies /api to http://localhost:8080
 ```
 
-For Google sign-in, copy `frontend/.env.example` to `frontend/.env.local` and set the client id. Without it, or without the backend, use "Continue as sample user"; that button exists only in local development.
+For Google sign-in, copy `frontend/.env.example` to `frontend/.env.local` and set the client id. The only way in is Google sign-in, so the backend must be running (port 8080 for `npm run dev`).
 
 ## Tests
 

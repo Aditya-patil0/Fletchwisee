@@ -49,8 +49,7 @@ import { SignInCard } from './components/SignInCard';
 import { UnsubscribeCard } from './components/UnsubscribeCard';
 import { Toast } from './components/Toast';
 import { FREE_PLAN_ALERTS } from './data/alertOptions';
-import { SAMPLE_JOBS, type DashboardJob } from './data/dashboardJobs';
-import { SAMPLE_ROLES } from './data/roles';
+import type { DashboardJob } from './data/dashboardJobs';
 import {
   allowedPath,
   isAdminPath,
@@ -64,13 +63,7 @@ import {
   legalPath,
   usePath,
 } from './lib/navigation';
-import {
-  deleteSampleAnswers,
-  getMaxCompletedStep,
-  loadSampleAnswers,
-  saveSampleAnswers,
-  type OnboardingRecord,
-} from './lib/onboarding';
+import { getMaxCompletedStep, type OnboardingRecord } from './lib/onboarding';
 import { loadTheme, saveTheme, type Theme } from './lib/theme';
 
 // Only admins open it, so it is loaded only when one does.
@@ -98,8 +91,8 @@ const FEATURES: FeatureItem[] = [
   },
   {
     id: 'alerts',
-    title: 'Email & WhatsApp alerts',
-    description: 'Instant pings when a role matches you',
+    title: 'Email alerts',
+    description: 'Matching roles in your inbox at the times you pick',
     icon: <MailAlertFeatureIcon />,
   },
 ];
@@ -164,18 +157,6 @@ const FOOTER_LABELS = {
   contact: 'Contact',
 } as const;
 
-// Used by the development-only button on the sign-in screen. Has no session in the API.
-const SAMPLE_USER = { email: 'sample@example.com', fullName: 'Sample User' };
-const SAMPLE_LISTS: DashboardLists = import.meta.env.DEV
-  ? {
-      ...NO_LISTS,
-      roles: SAMPLE_ROLES,
-      jobs: SAMPLE_JOBS,
-      // Lets the sample user open the payment page. Paying needs the API, so it fails here.
-      billing: { availablePlans: ['pro'], subscription: null },
-    }
-  : NO_LISTS; // leaves the sample jobs out of a production build
-
 /** The starting answers of step 2, without roles that an admin removed. */
 function getDefaultPreferences(roles: string[], city = ''): JobPreferencesData {
   const { primaryRole, secondaryRole } = DEFAULT_PREFERENCES;
@@ -202,7 +183,7 @@ export default function App() {
   const path = usePath();
   // True until we know whether the browser still has a session from an earlier visit.
   const [checkingSession, setCheckingSession] = useState(true);
-  // The user as the API knows them. Null when signed out, and for the sample user.
+  // The user as the API knows them. Null when signed out.
   const [account, setAccount] = useState<CurrentUser | null>(null);
   const [lists, setLists] = useState<DashboardLists>(NO_LISTS);
   const [theme, setTheme] = useState<Theme>(loadTheme);
@@ -372,7 +353,7 @@ export default function App() {
         setAccount(user);
         setLists(newLists); // other preferences match other jobs
       } else {
-        saveSampleAnswers(changes);
+        return false; // signed out: there is nowhere to save
       }
       // Only the saved parts: another step may hold input that is not saved yet.
       if (changes.profile && stored.profile) setProfile(stored.profile);
@@ -421,7 +402,6 @@ export default function App() {
     setPlanChoice(plan);
     if (plan === 'free') sessionStorage.removeItem(PLAN_CHOICE_KEY);
     else sessionStorage.setItem(PLAN_CHOICE_KEY, plan);
-    if (!account) saveSampleAnswers({ selectedPlan: 'free' });
     setMaxCompletedStep((prev) => Math.max(prev, 3));
     goToStep(4);
   };
@@ -435,7 +415,6 @@ export default function App() {
   const handleResumeChange = (resume: ResumeFileData | null) => {
     const updated = { ...skillsCompanies, resume };
     setSkillsCompanies(updated);
-    if (!account) saveSampleAnswers({ skillsCompanies: updated });
   };
 
   /** Sends a change that the page shows already, and takes it back if it fails. */
@@ -455,10 +434,7 @@ export default function App() {
 
   const handleAlertsEnabledChange = (enabled: boolean) => {
     setAlertsEnabled(enabled);
-    if (!account) {
-      saveSampleAnswers({ alertsEnabled: enabled });
-      return;
-    }
+    if (!account) return;
     sendInBackground(
       () => saveAlertsEnabled(enabled),
       () => setAlertsEnabled(!enabled)
@@ -489,7 +465,7 @@ export default function App() {
         jobs: prev.jobs.map((other) => (other.id === job.id ? { ...other, ...shown } : other)),
       }));
     showMarks(marks);
-    if (!account) return; // the marks of the sample user are lost on reload
+    if (!account) return; // signed out: nothing to save
 
     const stored = storedMarksRef.current;
     if (!stored.has(job.id)) {
@@ -587,7 +563,6 @@ export default function App() {
   const handleDeleteAccount = async () => {
     try {
       if (account) await deleteAccount();
-      else deleteSampleAnswers();
     } catch (error) {
       showNotification(errorMessage(error));
       return;
@@ -796,10 +771,7 @@ export default function App() {
                 ) : showUnsubscribe ? (
                   <UnsubscribeCard onDone={() => navigate('/', { replace: true })} />
                 ) : (
-                  <SignInCard
-                    onSignedIn={openAccount}
-                    onUseSampleUser={() => openUser(SAMPLE_USER, loadSampleAnswers(), SAMPLE_LISTS)}
-                  />
+                  <SignInCard onSignedIn={openAccount} />
                 )}
               </motion.div>
             ) : (

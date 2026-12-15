@@ -1,4 +1,4 @@
-/** Roles for the sample user: the seeded rows of the `roles` table. Everyone else gets the API's list. */
+/** The seeded rows of the `roles` table, for tests. The app always gets the list from the API. */
 export const SAMPLE_ROLES: string[] = [
   'Software Engineer',
   'Backend Engineer',

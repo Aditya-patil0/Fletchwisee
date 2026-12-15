@@ -26,6 +26,8 @@ public class ApiErrorMiddlewareTests
             new ApiErrorMiddleware(_ => throw new InvalidOperationException("boom"), log).InvokeAsync(Request("/api/me")));
         await new ApiErrorMiddleware(c => { c.Response.StatusCode = 502; return Task.CompletedTask; }, log).InvokeAsync(Request("/api/billing/subscribe"));
         await new ApiErrorMiddleware(c => { c.Response.StatusCode = 404; return Task.CompletedTask; }, log).InvokeAsync(Request("/api/nothing"));
+        // A health check that finds the database down is not an API error.
+        await new ApiErrorMiddleware(c => { c.Response.StatusCode = 503; return Task.CompletedTask; }, log).InvokeAsync(Request("/api/health"));
 
         var errors = log.Since(clock.GetUtcNow().AddMinutes(-1));
         Assert.Equal(2, errors.Count);
