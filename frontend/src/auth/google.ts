@@ -11,8 +11,6 @@ interface GoogleIdentity {
 }
 
 const SCRIPT_URL = 'https://accounts.google.com/gsi/client';
-const MAX_BUTTON_WIDTH = 400; // Google's limit, in pixels
-
 // Public, not a secret. Must be the same id as Google__ClientId in the API.
 const CLIENT_ID: string = import.meta.env.VITE_GOOGLE_CLIENT_ID ?? '';
 
@@ -67,6 +65,13 @@ export async function renderGoogleButton(
     size: 'large',
     text: 'continue_with',
     logo_alignment: 'center',
-    width: Math.min(container.clientWidth, MAX_BUTTON_WIDTH),
+    width: 400,
+    height: 48,
   });
+}
+
+/** Opens Google's official prompt from the visible custom-styled button. */
+export function clickGoogleButton(container: HTMLElement): void {
+  const button = container.querySelector<HTMLElement>('div[role="button"], iframe');
+  button?.click();
 }

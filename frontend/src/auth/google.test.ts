@@ -58,4 +58,17 @@ describe('Google sign-in button', () => {
     void renderGoogleButton(document.createElement('div'), vi.fn())
     expect(getScript()).not.toBeNull()
   })
+
+  it('clicking an official Google button proxy triggers the provider button', async () => {
+    const { clickGoogleButton } = await loadModule(CLIENT_ID)
+    const container = document.createElement('div')
+    const providerButton = document.createElement('div')
+    providerButton.setAttribute('role', 'button')
+    providerButton.click = vi.fn()
+    container.append(providerButton)
+
+    clickGoogleButton(container)
+
+    expect(providerButton.click).toHaveBeenCalledOnce()
+  })
 })
