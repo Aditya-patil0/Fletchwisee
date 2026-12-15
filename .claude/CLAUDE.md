@@ -44,7 +44,7 @@ docs/                               design docs
 
 ## Current status
 
-- Done: schema (20 tables, 15 migrations: InitCore, JobsAndCompanies, Notifications, BillingAndAudit, WorkerOutbox, PasswordSignIn, ProfileAndDashboard, RemovePasswordSignIn, BillingWebhook, UpdatePlanPrices, UpdateFreeJobsPerEmail, ClearGoogleIdPlaceholders, PaymentReceiptSentAt, AllowOnDemandSlot, AdminAlerts); recovery migrations plus statements A to C; `/health`.
+- Done: schema (20 tables, 16 migrations: InitCore, JobsAndCompanies, Notifications, BillingAndAudit, WorkerOutbox, PasswordSignIn, ProfileAndDashboard, RemovePasswordSignIn, BillingWebhook, UpdatePlanPrices, UpdateFreeJobsPerEmail, ClearGoogleIdPlaceholders, PaymentReceiptSentAt, AllowOnDemandSlot, AdminAlerts, WidenJobMatching); recovery migrations plus statements A to C; `/health`.
 - Done: `SendWorker` and `SendProcessor` (W3), `IEmailSender` with the Brevo SMTP sender (MailKit), the three HTML email templates and renderer, `GET /api/admin/settings` (read-only, admins only, secrets masked).
 - Done: Google sign-in in the API (`JobAlert.Api/Auth/`): `POST /api/auth/google`, `POST /api/auth/logout`, `GET /api/me`. Session is a JWT in an httpOnly cookie. Every new endpoint needs a session unless marked `[AllowAnonymous]`; admin ones add `[Authorize(Roles = "admin")]`.
 - Google is the only sign-in. Password sign-in was built and then removed on purpose (`RemovePasswordSignIn`); do not add it back without asking. Accounts made with a password have no `google_sub` and get one at their first Google sign-in, by email.

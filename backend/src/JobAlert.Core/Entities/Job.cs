@@ -10,6 +10,8 @@ public class Job
     public string Title { get; set; } = string.Empty;
     public string? Location { get; set; }
     public string WorkMode { get; set; } = "unknown";
+    /// <summary>Countries a remote job can be done from, as two capital letters. Empty: anywhere, or not remote.</summary>
+    public string[] RemoteCountries { get; set; } = [];
     public string? Department { get; set; }
     public string Url { get; set; } = string.Empty;
     public string? DescriptionText { get; set; }

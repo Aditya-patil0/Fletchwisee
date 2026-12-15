@@ -78,12 +78,13 @@ public class PrepareProcessorTests(PostgresFixture pg) : IAsyncLifetime
     /// <summary>Adds a job at a product company that matches the backend role.</summary>
     private async Task<long> AddJobAsync(
         string title = "Backend Engineer", double hoursAgo = 1, short companyType = Product, int[]? roles = null,
-        string? location = "Pune, India", string workMode = "onsite", bool active = true)
+        string? location = "Pune, India", string workMode = "onsite", bool active = true,
+        string[]? countries = null)
     {
         var job = new Job
         {
             CompanyId = await _db.Companies.Where(c => c.CompanyTypeId == companyType).Select(c => c.Id).SingleAsync(),
-            ExternalId = Guid.NewGuid().ToString("N"), Title = title, Location = location, WorkMode = workMode,
+            ExternalId = Guid.NewGuid().ToString("N"), Title = title, Location = location, WorkMode = workMode, RemoteCountries = countries ?? [],
             Url = "https://example.com/job", IsActive = active,
             FirstSeenAt = Now.AddHours(-hoursAgo), LastSeenAt = Now,
         };
@@ -194,6 +195,26 @@ public class PrepareProcessorTests(PostgresFixture pg) : IAsyncLifetime
         await RunAsync();
 
         Assert.Equal([hybrid, remote], await SentJobsAsync(user.Id));
+    }
+
+    [Theory]
+    [InlineData(null)] // no country given: India
+    [InlineData("IN")]
+    public async Task A_remote_job_must_be_open_to_the_users_country(string? country)
+    {
+        // With and without a city the rule is the same.
+        var pune = await AddUserAsync(user: u => u.PhoneCountry = country, preferences: p => p.PreferredLocations = ["Pune, Maharashtra"]);
+        var remoteOnly = await AddUserAsync(user: u => u.PhoneCountry = country, preferences: p => p.WorkModes = ["remote"]);
+        var american = await AddUserAsync(user: u => u.PhoneCountry = "US", preferences: p => p.WorkModes = ["remote"]);
+        var anywhere = await AddJobAsync(hoursAgo: 1, workMode: "remote", location: "Remote");
+        var india = await AddJobAsync(hoursAgo: 2, workMode: "remote", location: "Remote - India", countries: ["IN"]);
+        var us = await AddJobAsync(hoursAgo: 3, workMode: "remote", location: "Remote - US", countries: ["US"]);
+
+        await RunAsync();
+
+        Assert.Equal([anywhere, india], await SentJobsAsync(pune.Id));
+        Assert.Equal([anywhere, india], await SentJobsAsync(remoteOnly.Id));
+        Assert.Equal([anywhere, us], await SentJobsAsync(american.Id));
     }
 
     [Fact]

@@ -319,6 +319,42 @@ public class FetchProcessorTests
     }
 
     [Fact]
+    public async Task Stores_where_a_remote_job_is_open_to_and_updates_it()
+    {
+        var cs = await _pg.CreateDatabaseAsync();
+        await using var db = PostgresFixture.NewContext(cs);
+        await AddCompanyAsync(db, "acme");
+        FetchedJob Remote(string id, string location) => Job(id) with { Location = location, WorkMode = "remote" };
+
+        await Processor(db, new FakeSource().Returns("acme", Remote("1", "Remote - US"), Remote("2", "Remote"), Job("3"))).RunSlotAsync("morning", default);
+
+        async Task<Dictionary<string, string>> StoredAsync() => await PostgresFixture.NewContext(cs).Jobs
+            .ToDictionaryAsync(j => j.ExternalId, j => string.Join(',', j.RemoteCountries));
+        Assert.Equal(new() { ["1"] = "US", ["2"] = "", ["3"] = "" }, await StoredAsync());
+
+        await Processor(db, new FakeSource().Returns("acme", Remote("1", "Remote - US or India"), Remote("2", "Remote"), Job("3"))).RunSlotAsync("afternoon", default);
+        Assert.Equal("IN,US", (await StoredAsync())["1"]);
+    }
+
+    [Theory]
+    [InlineData("Software Engineer II", "software-engineer")]
+    [InlineData("SDE-2", "software-engineer")]
+    [InlineData("Member of Technical Staff", "software-engineer")]
+    [InlineData("Senior Java Engineer", "backend-engineer")]
+    [InlineData("AI Engineer", "data-scientist")]
+    public async Task Common_engineering_titles_match_a_role(string title, string role)
+    {
+        var cs = await _pg.CreateDatabaseAsync();
+        await using var db = PostgresFixture.NewContext(cs);
+        await AddCompanyAsync(db, "acme");
+
+        await Processor(db, new FakeSource().Returns("acme", Job("1", title))).RunSlotAsync("morning", default);
+
+        var read = PostgresFixture.NewContext(cs);
+        Assert.Contains(role, await read.Roles.Where(r => read.JobRoleMatches.Any(m => m.RoleId == r.Id)).Select(r => r.Slug).ToListAsync());
+    }
+
+    [Fact]
     public async Task Stopping_the_run_stops_the_requests_that_are_still_going_and_frees_the_lock()
     {
         var cs = await _pg.CreateDatabaseAsync();

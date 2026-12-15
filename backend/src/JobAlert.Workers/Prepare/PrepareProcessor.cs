@@ -1,4 +1,5 @@
 using JobAlert.Core.Entities;
+using JobAlert.Infrastructure.Jobs;
 using JobAlert.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -50,10 +51,11 @@ public sealed class PrepareProcessor
     /// <summary>A claimed row with the user's plan and filters.</summary>
     private sealed record DueSlot(
         long Id, Guid UserId, string SlotType, DateTimeOffset NextRunAt, DateTimeOffset LockedAt, string Timezone,
-        string PlanCode, short? MaxJobs, string[]? WorkModes, string[]? Locations, string[]? ExcludedWords);
+        string PlanCode, short? MaxJobs, string[]? WorkModes, string[]? Locations, string[]? ExcludedWords, string Country);
 
     private sealed record RecentJob(
-        long Id, string Title, string? Location, string WorkMode, DateTimeOffset FirstSeenAt, short CompanyTypeId, List<int> RoleIds);
+        long Id, string Title, string? Location, string WorkMode, string[] RemoteCountries, DateTimeOffset FirstSeenAt,
+        short CompanyTypeId, List<int> RoleIds);
 
     public async Task<PrepareBatchResult> ProcessBatchAsync(CancellationToken ct)
     {
@@ -146,7 +148,7 @@ public sealed class PrepareProcessor
                && _db.JobRoleMatches.Any(r => r.JobId == job.Id)
          orderby job.FirstSeenAt descending, job.Id descending
          select new RecentJob(
-             job.Id, job.Title, job.Location, job.WorkMode, job.FirstSeenAt, company.CompanyTypeId,
+             job.Id, job.Title, job.Location, job.WorkMode, job.RemoteCountries, job.FirstSeenAt, company.CompanyTypeId,
              _db.JobRoleMatches.Where(r => r.JobId == job.Id).Select(r => r.RoleId).ToList()))
         .ToListAsync(ct);
 
@@ -249,7 +251,8 @@ public sealed class PrepareProcessor
          select new DueSlot(
              slot.Id, user.Id, slot.SlotType, slot.NextRunAt!.Value, slot.LockedAt!.Value, user.Timezone,
              plan.Code, plan.MaxJobsPerEmail,
-             preference.WorkModes, preference.PreferredLocations, preference.ExcludedKeywords))
+             preference.WorkModes, preference.PreferredLocations, preference.ExcludedKeywords,
+             user.PhoneCountry ?? RemoteRegions.DefaultCountry))
         .ToListAsync(ct);
 
     /// <summary>
@@ -271,7 +274,8 @@ public sealed class PrepareProcessor
     }
 
     /// <summary>
-    /// The jobs for one user, newest first, without those the user already got. An empty filter means no filter.
+    /// The jobs for one user, newest first, without those the user already got. An empty filter means no filter, but a
+    /// remote job must be open to the user's country, or name one of their cities. The dashboard uses the same rules.
     /// </summary>
     private static List<RecentJob> Match(
         DueSlot slot, List<RecentJob> recentJobs, HashSet<int> roleIds, HashSet<short> companyTypeIds, HashSet<long> delivered)
@@ -286,10 +290,13 @@ public sealed class PrepareProcessor
                 && companyTypeIds.Contains(job.CompanyTypeId)
                 && job.RoleIds.Any(roleIds.Contains)
                 && (workModes.Length == 0 || workModes.Contains(job.WorkMode))
-                && (cities.Count == 0 || job.WorkMode == "remote" || ContainsAny(job.Location, cities))
+                && ((job.WorkMode == "remote" ? IsOpenTo(slot.Country, job) : cities.Count == 0) || ContainsAny(job.Location, cities))
                 && !ContainsAny(job.Title, excludedWords))
             .ToList();
     }
+
+    private static bool IsOpenTo(string country, RecentJob job) =>
+        job.RemoteCountries.Length == 0 || job.RemoteCountries.Contains(country);
 
     private static List<string> NotBlank(IEnumerable<string> values) =>
         values.Select(v => v.Trim()).Where(v => v.Length > 0).ToList();

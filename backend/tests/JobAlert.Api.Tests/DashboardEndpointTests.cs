@@ -52,7 +52,7 @@ public class DashboardEndpointTests(PostgresFixture pg)
     /// <summary>Adds a job and returns its id. By default one that matches <see cref="OnboardedClientAsync"/>.</summary>
     private static async Task<long> AddJobAsync(
         AppDbContext db, string title, string workMode = "hybrid", string? location = "Pune, India", short companyType = 2,
-        int role = Backend, double daysOld = 1, bool active = true)
+        int role = Backend, double daysOld = 1, bool active = true, string[]? countries = null)
     {
         var company = await db.Companies.FirstOrDefaultAsync(c => c.CompanyTypeId == companyType);
         if (company is null)
@@ -62,7 +62,7 @@ public class DashboardEndpointTests(PostgresFixture pg)
         }
         var job = new Job
         {
-            CompanyId = company.Id, ExternalId = Guid.NewGuid().ToString("N"), Title = title, Location = location, WorkMode = workMode,
+            CompanyId = company.Id, ExternalId = Guid.NewGuid().ToString("N"), Title = title, Location = location, WorkMode = workMode, RemoteCountries = countries ?? [],
             Url = "https://jobs.example.com/1", DescriptionText = new string('x', 5000), IsActive = active,
             FirstSeenAt = DateTimeOffset.UtcNow.AddDays(-daysOld),
         };
@@ -92,7 +92,7 @@ public class DashboardEndpointTests(PostgresFixture pg)
         Assert.Equal("asha@example.com", dashboard.GetProperty("user").GetProperty("email").GetString());
         foreach (var part in new[] { "profile", "preferences", "skills" })
             Assert.Equal(JsonValueKind.Null, dashboard.GetProperty(part).ValueKind);
-        Assert.Equal(8, dashboard.GetProperty("roles").GetArrayLength());
+        Assert.Equal(9, dashboard.GetProperty("roles").GetArrayLength());
         Assert.Empty(Titles(dashboard));
     }
 
@@ -265,6 +265,8 @@ public class DashboardEndpointTests(PostgresFixture pg)
         await using var db = api.NewContext();
         await AddJobAsync(db, "Older match", daysOld: 5);
         await AddJobAsync(db, "Remote anywhere", workMode: "remote", location: "Berlin", role: Frontend, daysOld: 2);
+        await AddJobAsync(db, "Remote in another country", workMode: "remote", location: "Remote - US", countries: ["US"]);
+        await AddJobAsync(db, "Remote in India", workMode: "remote", location: "Remote - India", daysOld: 3, countries: ["IN", "SG"]);
         await AddJobAsync(db, "Other city", location: "Mumbai, India");
         await AddJobAsync(db, "Other work mode", workMode: "onsite");
         await AddJobAsync(db, "Other role", role: 5);
@@ -274,7 +276,7 @@ public class DashboardEndpointTests(PostgresFixture pg)
 
         var dashboard = await GetAsync(await OnboardedClientAsync(api));
 
-        Assert.Equal(["Remote anywhere", "Older match"], Titles(dashboard));
+        Assert.Equal(["Remote anywhere", "Remote in India", "Older match"], Titles(dashboard));
         Assert.False(dashboard.GetProperty("hasMoreJobs").GetBoolean());
         var job = dashboard.GetProperty("jobs")[0];
         Assert.Equal("Company 2", job.GetProperty("company").GetString());

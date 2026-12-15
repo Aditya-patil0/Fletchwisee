@@ -56,7 +56,7 @@ public class AdminRolesEndpointTests(PostgresFixture pg)
         Assert.Equal(HttpStatusCode.Forbidden, (await user.PostAsync(Url + "/1/backfill", null)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await user.DeleteAsync(Url + "/1")).StatusCode);
         await using var db = api.NewContext();
-        Assert.Equal(8, await db.Roles.CountAsync()); // only the seeded ones
+        Assert.Equal(9, await db.Roles.CountAsync()); // only the seeded ones
     }
 
     [Fact]
@@ -75,12 +75,13 @@ public class AdminRolesEndpointTests(PostgresFixture pg)
 
         var list = (await Json(await admin.GetAsync(Url))).EnumerateArray().ToList();
 
-        Assert.Equal(8, list.Count);
-        Assert.Equal("Backend Engineer", list[0].GetProperty("name").GetString());
-        Assert.Equal(1, list[0].GetProperty("followers").GetInt32());
-        Assert.Equal(1, list[0].GetProperty("matchedLast24h").GetInt32()); // the 10-day-old job does not count
-        Assert.Contains("backend", list[0].GetProperty("titleKeywords").EnumerateArray().Select(k => k.GetString()));
-        Assert.Equal(0, list[1].GetProperty("followers").GetInt32());
+        Assert.Equal(9, list.Count);
+        Assert.Equal("Software Engineer", list[0].GetProperty("name").GetString()); // by sort order
+        Assert.Equal("Backend Engineer", list[1].GetProperty("name").GetString());
+        Assert.Equal(1, list[1].GetProperty("followers").GetInt32());
+        Assert.Equal(1, list[1].GetProperty("matchedLast24h").GetInt32()); // the 10-day-old job does not count
+        Assert.Contains("backend", list[1].GetProperty("titleKeywords").EnumerateArray().Select(k => k.GetString()));
+        Assert.Equal(0, list[0].GetProperty("followers").GetInt32());
         Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync(Url + "/999")).StatusCode);
     }
 
@@ -190,7 +191,7 @@ public class AdminRolesEndpointTests(PostgresFixture pg)
         Assert.Equal(HttpStatusCode.NotFound, (await admin.PutAsJsonAsync(Url + "/999", Body())).StatusCode);
 
         await using var db = api.NewContext();
-        Assert.Equal(8, await db.Roles.CountAsync());
+        Assert.Equal(9, await db.Roles.CountAsync());
         Assert.Equal(["frontend"], (await db.Roles.SingleAsync(r => r.Id == 2)).TitleKeywords);
     }
 
@@ -232,7 +233,7 @@ public class AdminRolesEndpointTests(PostgresFixture pg)
         Assert.Equal(HttpStatusCode.OK, deleted.StatusCode);
         Assert.Empty(await MatchesAsync(api, id));
         await using var db2 = api.NewContext();
-        Assert.Equal(8, await db2.Roles.CountAsync());
+        Assert.Equal(9, await db2.Roles.CountAsync());
         Assert.Contains("role.delete", await db2.AuditLogs.Select(a => a.Action).ToListAsync());
         Assert.Equal(HttpStatusCode.NotFound, (await admin.DeleteAsync($"{Url}/{id}")).StatusCode);
     }
@@ -259,7 +260,7 @@ public class AdminRolesEndpointTests(PostgresFixture pg)
         counter.Count = 0;
         var many = await Json(await client.GetAsync(Url));
 
-        Assert.Equal(48, many.GetArrayLength());
+        Assert.Equal(49, many.GetArrayLength());
         Assert.Equal(few, counter.Count);
         Assert.Equal(4, few); // session, roles, followers, matches
     }

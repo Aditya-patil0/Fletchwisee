@@ -77,7 +77,8 @@ internal class JobRoleConfiguration : IEntityTypeConfiguration<JobRole>
         b.HasIndex(x => x.Name).IsUnique();
         b.HasIndex(x => x.Slug).IsUnique();
 
-        // Starter list. The title keywords are a product decision: review them.
+        // Starter list. The title keywords are a product decision: review them. Admins can edit roles, so later additions
+        // are not made here, where EF would overwrite their edits, but in the migration WidenJobMatching.
         b.HasData(
             Role(1, "Backend Engineer", "backend-engineer", 10, "backend", "back end", "back-end", "server side", ".net developer", "java developer"),
             Role(2, "Frontend Engineer", "frontend-engineer", 20, "frontend", "front end", "front-end", "react developer", "ui engineer"),

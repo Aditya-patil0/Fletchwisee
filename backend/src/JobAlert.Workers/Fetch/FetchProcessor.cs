@@ -402,6 +402,8 @@ public sealed class FetchProcessor
         var titles = batch.Select(j => j.Title).ToArray();
         var locations = batch.Select(j => j.Location).ToArray();
         var modes = batch.Select(j => j.WorkMode).ToArray();
+        // As text, because unnest would flatten an array of arrays.
+        var countries = batch.Select(j => string.Join(',', RemoteRegions.For(j.WorkMode, j.Location, j.Title))).ToArray();
         var departments = batch.Select(j => j.Department).ToArray();
         var urls = batch.Select(j => j.Url).ToArray();
         var descriptions = batch.Select(j => j.DescriptionText).ToArray();
@@ -412,17 +414,17 @@ public sealed class FetchProcessor
 
         // xmax = 0 is true for a row that was inserted and false for one that was updated by ON CONFLICT.
         var rows = await _db.Database.SqlQuery<UpsertedJob>($"""
-            INSERT INTO jobs (company_id, external_id, title, location, work_mode, department, url,
+            INSERT INTO jobs (company_id, external_id, title, location, work_mode, remote_countries, department, url,
                               description_text, posted_at, first_seen_at, last_seen_at, is_active)
-            SELECT {companyId}, x.external_id, x.title, x.location, x.work_mode, x.department, x.url,
+            SELECT {companyId}, x.external_id, x.title, x.location, x.work_mode, string_to_array(x.remote_countries, ','), x.department, x.url,
                    x.description_text, x.posted_at,
                    CASE WHEN x.posted_at < now() - ({oldAfterHours} * interval '1 hour') THEN x.posted_at ELSE now() END,
                    now(), true
-            FROM unnest({externalIds}, {titles}, {locations}, {modes}, {departments}, {urls}, {descriptions}, {posted})
-                 AS x(external_id, title, location, work_mode, department, url, description_text, posted_at)
+            FROM unnest({externalIds}, {titles}, {locations}, {modes}, {countries}, {departments}, {urls}, {descriptions}, {posted})
+                 AS x(external_id, title, location, work_mode, remote_countries, department, url, description_text, posted_at)
             ON CONFLICT (company_id, external_id) DO UPDATE
               SET last_seen_at = now(), is_active = true, title = EXCLUDED.title, location = EXCLUDED.location,
-                  work_mode = EXCLUDED.work_mode, department = EXCLUDED.department, url = EXCLUDED.url,
+                  work_mode = EXCLUDED.work_mode, remote_countries = EXCLUDED.remote_countries, department = EXCLUDED.department, url = EXCLUDED.url,
                   description_text = EXCLUDED.description_text
             RETURNING id AS "Id", (xmax = 0) AS "Inserted"
             """).ToListAsync(ct);
