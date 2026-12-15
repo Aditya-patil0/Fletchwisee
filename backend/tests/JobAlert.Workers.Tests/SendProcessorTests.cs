@@ -178,6 +178,42 @@ public class SendProcessorTests
     }
 
     [Fact]
+    public async Task An_email_prepared_without_jobs_is_sent_and_tells_the_user_there_are_none()
+    {
+        var cs = await _pg.CreateDatabaseAsync();
+        await using var db = PostgresFixture.NewContext(cs);
+        var id = await SeedDeliveryAsync(db, plan: "free", delivery: d => { d.JobCount = 0; d.TotalMatches = 0; });
+        await db.UserJobDeliveries.ExecuteDeleteAsync();
+        var sender = new FakeSender();
+
+        var result = await Processor(db, sender, Fast()).ProcessBatchAsync(default);
+
+        Assert.Equal(new SendBatchResult(1, 1, 0, 0), result);
+        Assert.Equal("sent", (await LoadAsync(cs, id)).Status);
+        var mail = Assert.Single(sender.Sent);
+        Assert.Equal("No new jobs for your morning alert", mail.Subject);
+        Assert.Contains("no new jobs this time", mail.HtmlBody);
+        // The plan link comes from App:PublicUrl.
+        Assert.Contains("href=\"https://fletchwise.example/dashboard/plan\"", mail.HtmlBody);
+    }
+
+    [Fact]
+    public async Task An_email_that_should_have_jobs_but_lost_them_still_fails()
+    {
+        var cs = await _pg.CreateDatabaseAsync();
+        await using var db = PostgresFixture.NewContext(cs);
+        var id = await SeedDeliveryAsync(db);
+        await db.UserJobDeliveries.ExecuteDeleteAsync();
+        var sender = new FakeSender();
+
+        var result = await Processor(db, sender, Fast()).ProcessBatchAsync(default);
+
+        Assert.Equal(new SendBatchResult(1, 0, 0, 1), result);
+        Assert.Empty(sender.Sent);
+        Assert.Equal(("failed", "Failed: delivery has no jobs"), ((await LoadAsync(cs, id)).Status, (await LoadAsync(cs, id)).Error));
+    }
+
+    [Fact]
     public async Task Without_the_site_address_nothing_is_sent_because_the_unsubscribe_link_would_break()
     {
         var cs = await _pg.CreateDatabaseAsync();

@@ -63,9 +63,9 @@ public class PrepareWorker : BackgroundService
                 var r = await processor.ProcessBatchAsync(ct);
                 if (r.Claimed == 0) return;
                 _logger.LogInformation(
-                    "Prepare batch: {Claimed} claimed, {Prepared} prepared, {NoJobs} skipped: no jobs, {Inactive} inactive, "
+                    "Prepare batch: {Claimed} claimed, {Prepared} prepared ({Empty} without jobs), {NoJobs} skipped: no jobs, {Inactive} inactive, "
                     + "{Duplicates} already prepared, {Errors} errors in {Ms:F0} ms",
-                    r.Claimed, r.Prepared, r.NoJobs, r.Inactive, r.Duplicates, r.Errors,
+                    r.Claimed, r.Prepared, r.Empty, r.NoJobs, r.Inactive, r.Duplicates, r.Errors,
                     System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
             }
         }

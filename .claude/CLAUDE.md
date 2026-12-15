@@ -8,7 +8,7 @@ Stack: React + TypeScript (Vite, nginx) frontend; ASP.NET Core (.NET 8) modular 
 
 - @../docs/backend-architecture.md : projects, rules, migrations, configuration
 - @../docs/frontend.md : stack, screens, layout, mocked parts, UI tests
-- @../docs/schema.md : all 20 tables, constraints, indexes, migrations, status flows
+- @../docs/schema.md : all 21 tables, constraints, indexes, migrations, status flows
 - @../docs/workers.md : W0 to W3 behaviour, claim SQL, failure handling, tests, build order
 - @../docs/flows.md : end-to-end flows, Mermaid diagrams, state machines, crash recovery map, planned user flows
 
@@ -44,7 +44,7 @@ docs/                               design docs
 
 ## Current status
 
-- Done: schema (20 tables, 17 migrations: InitCore, JobsAndCompanies, Notifications, BillingAndAudit, WorkerOutbox, PasswordSignIn, ProfileAndDashboard, RemovePasswordSignIn, BillingWebhook, UpdatePlanPrices, UpdateFreeJobsPerEmail, ClearGoogleIdPlaceholders, PaymentReceiptSentAt, AllowOnDemandSlot, AdminAlerts, SeedCompanies, WidenJobMatching); recovery migrations plus statements A to C; `/health`.
+- Done: schema (21 tables, 18 migrations: InitCore, JobsAndCompanies, Notifications, BillingAndAudit, WorkerOutbox, PasswordSignIn, ProfileAndDashboard, RemovePasswordSignIn, BillingWebhook, UpdatePlanPrices, UpdateFreeJobsPerEmail, ClearGoogleIdPlaceholders, PaymentReceiptSentAt, AllowOnDemandSlot, AdminAlerts, SeedCompanies, WidenJobMatching, AppLimits); recovery migrations plus statements A to C; `/health`.
 - Done: `SendWorker` and `SendProcessor` (W3), `IEmailSender` with the Brevo SMTP sender (MailKit), the three HTML email templates and renderer, `GET /api/admin/settings` (read-only, admins only, secrets masked).
 - Done: Google sign-in in the API (`JobAlert.Api/Auth/`): `POST /api/auth/google`, `POST /api/auth/logout`, `GET /api/me`. Session is a JWT in an httpOnly cookie. Every new endpoint needs a session unless marked `[AllowAnonymous]`; admin ones add `[Authorize(Roles = "admin")]`.
 - Google is the only sign-in. Password sign-in was built and then removed on purpose (`RemovePasswordSignIn`); do not add it back without asking. Accounts made with a password have no `google_sub` and get one at their first Google sign-in, by email.
@@ -65,6 +65,7 @@ docs/                               design docs
 - Done: on-demand emails for Premium (`OnDemandAlerts`, `POST /api/me/alerts/now`): sets the user's `on_demand` schedule row to pending, and W2 and W3 send it like a slot. One a day; nothing is sent without new jobs. The Alerts tab has the button.
 - Done: alert times for paid plans. The dashboard returns `alertSlots`; the Alerts tab lets a plan with more times a day choose them (saved through `PUT /api/me/details`). Switching off a pending time sets it idle.
 - Done: billing with Razorpay Subscriptions (`JobAlert.Api/Billing/`, `BillingController`, `Infrastructure/Billing/`, `BillingExpiryWorker`, our own payment page `CheckoutPage`). The webhook gives and ends plans, never the browser. Plans are bought only when their Razorpay plan id is set (`Razorpay__Plans__pro`, `__premium`), so leave premium empty until on-demand alerts exist. Details in the Billing section of backend-architecture.md.
+- Done: an alert that finds no new job still sends an email that says so (`Prepare:SendWhenNoJobs`, default true, in `appsettings.json`; `empty.html`), for slots and on-demand requests, once per slot and day. A free email has a "See plans" button to `{App:PublicUrl}/dashboard/plan` (`UnsubscribeLinks.PlansUrl`), and its "+N more" is the real count of hidden matches. Do not show invented job counts.
 - Done: unsubscribe. `UnsubscribeLinks` (Infrastructure/Email) signs the user id; the link is in every email footer and the `List-Unsubscribe` headers; `POST /api/unsubscribe` (no session) and the `/unsubscribe` page. Switching alerts back on resubscribes. The send worker sends nothing without `App:PublicUrl`.
 - Done: the Brevo webhook (`POST /api/webhooks/brevo?key=`, `BrevoEvents`): bounces mark the email, a dead address also pauses the user's alerts, spam complaints and Brevo unsubscribes also unsubscribe the user. Off without `Email__WebhookKey`.
 - Done: rate limits (`Auth/RateLimits.cs`): 300 a minute per user or address, 20 for sign-in and unsubscribe per address, 10 board checks per admin, 5 subscription starts per user; health checks and the Brevo and Razorpay webhooks are exempt. Add `[EnableRateLimiting(...)]` to any new endpoint that calls an outside service or works without a session.
@@ -76,6 +77,7 @@ docs/                               design docs
 - Done: paid plan choice in onboarding: Pro or Premium can be chosen on the plan step; the All set step leads to that plan's payment page (`/dashboard/plan`). The account stays on Free until Razorpay confirms the payment.
 - Done: admin monitoring (`Workers/Alerts/HealthMonitor`, every 5 minutes by `MonitorWorker`, W7): emails the admins once per problem (key stored in `admin_alerts`) when a slot's fetch did not run, a run is stuck, alerts or emails wait too long, many emails fail, or the API has many server errors (`ApiErrorMiddleware` records them in `ApiErrorLog`); a daily report on the three slots at 21:00. `/api/health` checks the database, for an outside uptime monitor.
 - Done: starter companies. `SeedCompanies` (data only) adds 48 product-based and startup companies with a Greenhouse board (each checked against the board API), so a new install has jobs to fetch; existing names and slugs are left alone. The DB tests clear them in `PostgresFixture` and add their own. There are no Service-based or GCC companies, because those firms mostly do not use Greenhouse; they need another job source.
+- Done: admin-set profile limits (`ProfileLimits`, `LimitsAdmin`, `AdminLimitsController`, table `app_limits`): fewest and most top skills, most preferred cities, most dream companies (default 20, it was a fixed 8). `GET` and `PUT /api/admin/limits`, audited as `limits.update`; the admin Limits tab; `GET /api/dashboard` carries `limits` (read in the same statement, no new query) and the forms use them through `useProfileLimits()` (`data/limits.ts`). `ProfileWriter` enforces them; `SaveDetailsRequest` only keeps the fixed ceilings. Add a new limit to `ProfileLimits`, not to a form.
 - Not started: a rate limit on `POST /api/billing/subscribe`.
 
 ## Commands

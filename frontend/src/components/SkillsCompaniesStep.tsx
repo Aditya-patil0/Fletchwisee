@@ -27,6 +27,7 @@ import {
   type CompanyTypeId,
   type ExperienceLevel,
 } from '../data/skillsAndCompanies';
+import { useProfileLimits } from '../data/limits';
 import { isResumeEnabled } from '../lib/features';
 import { formatFileSize, readResumeFile } from '../lib/resume';
 
@@ -64,8 +65,9 @@ const COMPANY_ICONS: Record<CompanyTypeId, React.ComponentType<{ className?: str
 };
 
 /**
- * Onboarding step 3: skills (3 to 6), experience, company types (at least 2), dream companies
- * (up to 8), highest qualification, and an optional resume.
+ * Onboarding step 3: top skills, experience, company types (at least 2), dream companies, highest
+ * qualification, and an optional resume. How many skills and dream companies are allowed comes from the limits the
+ * admins set (`useProfileLimits`).
  */
 export function SkillsCompaniesStep({
   editing = false,
@@ -74,6 +76,11 @@ export function SkillsCompaniesStep({
   onBack,
   onNext,
 }: SkillsCompaniesStepProps) {
+  const limits = useProfileLimits();
+  const skillsRange =
+    limits.skillsMin === limits.skillsMax
+      ? `${limits.skillsMax}`
+      : `${limits.skillsMin}–${limits.skillsMax}`;
   const [skillQuery, setSkillQuery] = useState('');
   const [skillOpen, setSkillOpen] = useState(false);
 
@@ -144,10 +151,10 @@ export function SkillsCompaniesStep({
     return () => document.removeEventListener('mousedown', handleOutside);
   }, []);
 
-  // Skills helpers (max 6)
+  // Skills helpers
   const addSkill = (raw: string) => {
     const clean = raw.trim();
-    if (!clean || data.skills.length >= 6) return;
+    if (!clean || data.skills.length >= limits.skillsMax) return;
     if (data.skills.some((s) => s.toLowerCase() === clean.toLowerCase())) {
       setSkillQuery('');
       return;
@@ -170,7 +177,7 @@ export function SkillsCompaniesStep({
   // Dream companies helpers
   const addDreamCompany = (raw: string) => {
     const clean = raw.trim();
-    if (!clean || data.dreamCompanies.length >= 8) return;
+    if (!clean || data.dreamCompanies.length >= limits.dreamCompaniesMax) return;
     if (data.dreamCompanies.some((c) => c.toLowerCase() === clean.toLowerCase())) {
       setCompanyQuery('');
       return;
@@ -207,8 +214,8 @@ export function SkillsCompaniesStep({
     e.preventDefault();
     const nextErrors: typeof errors = {};
 
-    if (data.skills.length < 3) {
-      nextErrors.skills = 'Add at least 3 top skills (5–6 recommended for best matching).';
+    if (data.skills.length < limits.skillsMin) {
+      nextErrors.skills = `Add at least ${limits.skillsMin} top skills.`;
     }
     if (!data.experience.trim()) {
       nextErrors.experience = 'Select an experience range or enter exact years.';
@@ -241,18 +248,18 @@ export function SkillsCompaniesStep({
       )}
 
       <form onSubmit={handleSubmit} className="mt-5 space-y-4 sm:space-y-5" noValidate>
-        {/* 1. Top skills (5–6) */}
+        {/* 1. Top skills */}
         <div ref={skillBoxRef} className="relative">
           <div className="mb-1.5 flex items-center justify-between gap-2">
             <label htmlFor="top-skills-input" className="text-[13px] font-semibold text-[#1B1F2A]">
-              Top skills (5–6)
+              Top skills ({skillsRange})
             </label>
             <span
               className={`text-[12px] font-medium tabular-nums ${
-                data.skills.length >= 5 ? 'text-[#15803D]' : 'text-[#7D8496]'
+                data.skills.length >= limits.skillsMin ? 'text-[#15803D]' : 'text-[#7D8496]'
               }`}
             >
-              {data.skills.length}/6
+              {data.skills.length}/{limits.skillsMax}
             </span>
           </div>
 
@@ -287,7 +294,7 @@ export function SkillsCompaniesStep({
                 </span>
               ))}
 
-              {data.skills.length < 6 && (
+              {data.skills.length < limits.skillsMax && (
                 <input
                   ref={skillInputRef}
                   id="top-skills-input"
@@ -319,7 +326,7 @@ export function SkillsCompaniesStep({
             </div>
           </div>
 
-          {skillOpen && data.skills.length < 6 && (
+          {skillOpen && data.skills.length < limits.skillsMax && (
             <div className="absolute left-0 right-0 z-30 mt-1.5 max-h-[196px] overflow-y-auto rounded-[11px] border border-[#DFE3EC] bg-white py-1.5 shadow-[0_18px_40px_-12px_rgba(15,23,42,0.22)]">
               {filteredSkills.length > 0 ? (
                 filteredSkills.map((skill) => (
@@ -497,12 +504,17 @@ export function SkillsCompaniesStep({
 
         {/* 4. Dream companies */}
         <div ref={companyBoxRef} className="relative">
-          <label
-            htmlFor="dream-companies-input"
-            className="mb-1.5 block text-[13px] font-semibold text-[#1B1F2A]"
-          >
-            Dream companies
-          </label>
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <label
+              htmlFor="dream-companies-input"
+              className="text-[13px] font-semibold text-[#1B1F2A]"
+            >
+              Dream companies
+            </label>
+            <span className="text-[12px] font-medium tabular-nums text-[#7D8496]">
+              {data.dreamCompanies.length}/{limits.dreamCompaniesMax}
+            </span>
+          </div>
           <div
             onClick={() => companyInputRef.current?.focus()}
             className={`flex min-h-[44px] w-full cursor-text flex-wrap items-center gap-1.5 rounded-[10px] border bg-white px-3 py-1.5 transition-all duration-150 ${
@@ -532,7 +544,7 @@ export function SkillsCompaniesStep({
               </span>
             ))}
 
-            {data.dreamCompanies.length < 8 && (
+            {data.dreamCompanies.length < limits.dreamCompaniesMax && (
               <input
                 ref={companyInputRef}
                 id="dream-companies-input"
@@ -567,7 +579,7 @@ export function SkillsCompaniesStep({
             )}
           </div>
 
-          {companyOpen && data.dreamCompanies.length < 8 && (
+          {companyOpen && data.dreamCompanies.length < limits.dreamCompaniesMax && (
             <div className="absolute left-0 right-0 z-30 mt-1.5 max-h-[192px] overflow-y-auto rounded-[11px] border border-[#DFE3EC] bg-white py-1.5 shadow-[0_18px_40px_-12px_rgba(15,23,42,0.22)]">
               {filteredCompanies.length > 0 ? (
                 filteredCompanies.map((company) => (

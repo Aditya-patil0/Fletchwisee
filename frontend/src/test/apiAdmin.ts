@@ -329,9 +329,13 @@ export function fakeAdminApi({
     users: [...users],
     activity: [...activity],
     payments: [...payments],
+    /** The profile limits. The same ranges as the API's. */
+    limits: { skillsMin: 3, skillsMax: 6, locationsMax: 2, dreamCompaniesMax: 20 },
     calls: [] as string[],
     /** When set, the API refuses to start a fetch with this reason. */
     fetchRefusal: null as string | null,
+    /** When set, the API refuses to save the limits with this reason. */
+    limitsRefusal: null as string | null,
   };
 
   const handle = (method: string, url: URL, body: Record<string, unknown>): Response => {
@@ -446,6 +450,19 @@ export function fakeAdminApi({
       return Response.json({ message: 'The morning email will be prepared and sent within a few minutes.' });
     if (path === '/api/admin/insights')
       return Response.json(apiInsights(Number(url.searchParams.get('days'))));
+    if (path === '/api/admin/limits') {
+      const answer = () =>
+        Response.json({
+          limits: state.limits,
+          defaults: { skillsMin: 3, skillsMax: 6, locationsMax: 2, dreamCompaniesMax: 20 },
+          min: { skillsMin: 1, skillsMax: 1, locationsMax: 1, dreamCompaniesMax: 1 },
+          max: { skillsMin: 10, skillsMax: 30, locationsMax: 10, dreamCompaniesMax: 100 },
+        });
+      if (method === 'GET') return answer();
+      if (state.limitsRefusal) return problem(400, state.limitsRefusal);
+      state.limits = body as typeof state.limits;
+      return answer();
+    }
     if (path === '/api/admin/payments') {
       const q = url.searchParams;
       const rows = state.payments.filter((p) => !q.has('status') || p.status === q.get('status'));

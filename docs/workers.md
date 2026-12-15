@@ -40,7 +40,7 @@ Registration order (in `ServiceCollectionExtensions.AddJobAlertWorkers`): recove
 | `Workers` | `Enabled` |
 | `Fetch` | `SlotTimes` (06:00, 12:00, 17:00; empty means these), `TimeZone` Asia/Kolkata, `CheckIntervalSec` 60, `Concurrency` 5, `DelayMs` 150, `TimeoutSec` 20, `Retries` 3, `BackoffBaseMs` 500, `MaxLatenessHours` 2, `RetryFailedRunAfterMinutes` 15, `MaxRunsPerSlot` 3, `OrphanRunAfterMinutes` 60, `FirstFetchHours` 24, `FailureFlagThreshold` 5, `UpsertBatchSize` 200 |
 | `Greenhouse` | `BaseUrl` (https://boards-api.greenhouse.io/v1/boards), `UserAgent`, `DescriptionMaxChars` 20000. The client reads `TimeoutSec`, `Retries` and `BackoffBaseMs` from `Fetch` |
-| `Prepare` | `IntervalSec` 60, `BatchSize` 50, `CutoffHours` 48, `MaxAttempts` 3, `BackoffMinutes` [1, 5, 15] |
+| `Prepare` | `IntervalSec` 60, `BatchSize` 50, `CutoffHours` 48, `MaxAttempts` 3, `BackoffMinutes` [1, 5, 15], `SendWhenNoJobs` true |
 | `Send` | `IntervalSec` 150, `BatchSize` 20, `RatePerSec` 10, `MaxAttempts` 5, `BackoffMinutes` [1, 5, 15, 30, 60] (last value repeats), `DailyLimit` 300, `MaxAgeHours` 3 |
 | `Email` | `Provider` (Brevo), `FromAddress`, `FromName`, `MessageIdDomain`, `Smtp`: `Host` smtp-relay.brevo.com, `Port` 587, `SecureSocketOptions` StartTls, `Username`, `Password` (SMTP key), `TimeoutSec` 30. Secrets come from `Email__Smtp__Username` and `Email__Smtp__Password` |
 | `Cleanup` | `IntervalHours` 24, `BatchSize` 2000, `ClosedJobDays` 30, `EmailDays` 180, `FetchRunDays` 90, `AuditDays` 365, `WebhookEventDays` 30, `AdminAlertDays` 90. 0 or less keeps that table forever |
@@ -190,7 +190,7 @@ The salary filter is not applied, because `jobs` has no salary. `experience_year
 
 **Other rules**
 
-- **No jobs:** no email; the row goes to `idle`.
+- **No jobs:** with `Prepare:SendWhenNoJobs` (default true) an email without jobs is prepared (`job_count` 0, `total_matches` 0), so the user knows the alert ran: "No new jobs this time". It is unique by user, slot and day like any other, so a slot that was already prepared today is not doubled. With the option off, no email, and the row goes to `idle`. Either way the row goes to `idle`. The log line counts these as "N without jobs".
 - **Already prepared:** the unique key `(user_id, slot_type, local_date)` keeps the first email, and the row goes to `idle`. If another worker adds the email between steps 5 and 6, the insert fails and the retry finds it.
 - **`local_date`** is the day the slot was planned for, in the user's timezone, even if the worker runs after midnight. An unknown `users.timezone` counts as Asia/Kolkata and logs a warning, so the user still gets the email.
 - **Two due slots of one user** are prepared one after the other, so the second does not repeat the jobs of the first.
@@ -229,7 +229,7 @@ RETURNING id;
 | Step | Action |
 |------|--------|
 | 1 | Load the delivery, its jobs (`user_job_deliveries` joined to `jobs`, ordered by `position`) and the user |
-| 2 | Pre-send checks: if the user is missing, deactivated, unsubscribed or has paused alerts, or the email was queued more than `MaxAgeHours` (3) ago, or it has no jobs: mark `failed` with the reason and release the jobs |
+| 2 | Pre-send checks: if the user is missing, deactivated, unsubscribed or has paused alerts, or the email was queued more than `MaxAgeHours` (3) ago, or it should have jobs (`job_count` or `total_matches` above 0) but has none: mark `failed` with the reason and release the jobs. An email prepared without jobs (`SendWhenNoJobs`) is sent with the "no new jobs" template (`empty.html`) |
 | 3 | Render the template by `plan_code` (free: 3 jobs plus "total_matches - job_count more, upgrade"; pro and premium: full list). Every email has an unsubscribe link in its footer (`{App:PublicUrl}/unsubscribe?token=…`) and the `List-Unsubscribe` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` headers pointing at `POST /api/unsubscribe` (RFC 8058, required by Gmail and Yahoo for bulk senders). The token is from `UnsubscribeLinks` (Infrastructure/Email). There are no preferences, upgrade or on-demand links yet. An unknown `plan_code` is a permanent failure |
 | 4 | Build the Message-ID, then send via `IEmailSender` (`SmtpEmailSender`, MailKit). Message-ID = `SHA-256("deliveryId\|userId\|slotType\|localDate")` in hex, as `<hash@Email:MessageIdDomain>` (`MessageIdFactory`). It is the same on every retry |
 | 5a | Accepted: `sent`, `provider_message_id` (the Message-ID, without angle brackets), `sent_at` |
@@ -300,9 +300,10 @@ Never deleted: users, payments, subscriptions, plans, companies, roles, open job
 
 | Plan | Content |
 |------|---------|
-| free | Jobs shown (3) and a "+N more" box (no button yet) |
+| free | Jobs shown (3) and a "+N more" box with a "See plans" button to `{App:PublicUrl}/dashboard/plan` (`{{PlansUrl}}`). N is the real number of matching jobs the plan hides, never an invented one |
 | pro | Full list |
 | premium | Stats (jobs, companies) and the full list |
+| any, no jobs | `empty.html`: "No new jobs this time", the same for every plan. Only a free email has the note about upgrading, with the "See plans" button |
 
 Every email ends with "This is an automated email from Fletchwise. Please do not reply to this message." The footer also has the unsubscribe link (`{{UnsubscribeUrl}}`, the same in the plain-text body). Links to preferences, upgrade and on-demand fetch will come with those features.
 

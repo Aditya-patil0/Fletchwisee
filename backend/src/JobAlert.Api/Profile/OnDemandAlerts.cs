@@ -1,3 +1,5 @@
+using JobAlert.Workers.Prepare;
+using Microsoft.Extensions.Options;
 using JobAlert.Api.Admin;
 using JobAlert.Core.Entities;
 using JobAlert.Infrastructure.Persistence;
@@ -11,11 +13,13 @@ namespace JobAlert.Api.Profile;
 /// the jobs the user has not had yet, and W3 sends it, usually within two minutes.
 /// </summary>
 /// <remarks>
-/// One on-demand email a day (the user's day), because emails are unique by user, slot and day. Asking when there is
-/// no new job sends nothing and does not use up the day's email, so the user can ask again later. Nor does one that
-/// failed: it is deleted, as when an admin sends a failed email again, and its jobs were released already.
+/// One on-demand email a day (the user's day), because emails are unique by user, slot and day. When there is no new job
+/// the user still gets an email that says so (<c>Prepare:SendWhenNoJobs</c>, on by default), and that uses up the day's
+/// email. With the option off nothing is sent and the day is not used up, so the user can ask again later.
+/// Nor does an email that failed use up the day: it is deleted, as when an admin sends a failed email again, and its jobs
+/// were released already.
 /// </remarks>
-public sealed class OnDemandAlerts(AppDbContext db)
+public sealed class OnDemandAlerts(AppDbContext db, IOptions<PrepareOptions> prepare)
 {
     private const string FallbackTimezone = "Asia/Kolkata";
 
@@ -72,6 +76,8 @@ public sealed class OnDemandAlerts(AppDbContext db)
         {
             return Outcome<string>.Fail(StatusCodes.Status409Conflict, "Your on-demand email is already on its way."); // two clicks at once
         }
-        return Outcome<string>.Ok("We are looking for new jobs for you. If there are any, the email arrives within a few minutes.");
+        return Outcome<string>.Ok(prepare.Value.SendWhenNoJobs
+            ? "We are looking for new jobs for you. The email arrives within a few minutes, with the new jobs or to tell you there are none."
+            : "We are looking for new jobs for you. If there are any, the email arrives within a few minutes.");
     }
 }

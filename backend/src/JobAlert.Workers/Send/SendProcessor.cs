@@ -142,7 +142,9 @@ public sealed class SendProcessor
                 join c in _db.Companies on j.CompanyId equals c.Id
                 select new EmailJobItem(c.Name, j.Title, j.Location, j.WorkMode, j.PostedAt, j.Url))
                 .AsNoTracking().ToListAsync(ct);
-            if (jobs.Count == 0)
+            // An email without jobs is on purpose when nothing matched (see Prepare:SendWhenNoJobs). One that should
+            // have jobs but lost them is a mistake.
+            if (jobs.Count == 0 && (delivery.JobCount > 0 || delivery.TotalMatches > 0))
                 return await FailAndReleaseAsync(id, "Failed: delivery has no jobs");
 
             // Step 3: render and build the Message-ID.
@@ -151,7 +153,7 @@ public sealed class SendProcessor
             {
                 rendered = _renderer.Render(new EmailTemplateModel(
                     delivery.PlanCode, user.FullName, delivery.SlotType, delivery.TotalMatches, jobs,
-                    _unsubscribe.PageUrl(user.Id)));
+                    _unsubscribe.PageUrl(user.Id), _unsubscribe.PlansUrl));
             }
             catch (ArgumentException ex)
             {

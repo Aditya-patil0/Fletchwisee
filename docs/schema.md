@@ -1,6 +1,6 @@
 # Database schema
 
-PostgreSQL 16, accessed only through EF Core (Npgsql). 20 tables, created by 17 migrations. This is the v2 schema for the 3-worker flow.
+PostgreSQL 16, accessed only through EF Core (Npgsql). 21 tables, created by 18 migrations. This is the v2 schema for the 3-worker flow.
 
 Flow diagrams are in [flows.md](flows.md).
 
@@ -41,6 +41,7 @@ Source of truth in code: entities in `backend/src/JobAlert.Core/Entities/`, mapp
 | 18 | user_jobs | ProfileAndDashboard | Jobs | Jobs a user saved or marked as applied |
 | 19 | webhook_events | BillingWebhook | Billing | Ids of Razorpay webhooks already handled |
 | 20 | admin_alerts | AdminAlerts | Audit | Alerts already emailed to the admins, one per key |
+| 21 | app_limits | AppLimits | Settings | Admin-set limits on what a user may enter in the profile |
 
 ## Migrations
 
@@ -60,6 +61,7 @@ Source of truth in code: entities in `backend/src/JobAlert.Core/Entities/`, mapp
 | `PaymentReceiptSentAt` | `payments.receipt_sent_at` (nullable). Payments already stored are set to their `created_at`, so nobody gets a late receipt. `Down` drops the column |
 | `AdminAlerts` | Creates `admin_alerts` with a unique index on `key` and an index on `sent_at`. `Down` drops it |
 | `SeedCompanies` | Data only. Inserts 48 companies with a Greenhouse board (34 product-based, 14 startups; none Service-based or GCC) with `ON CONFLICT DO NOTHING`, so a company with the same name or slug is left as it is. `Down` deletes only those slugs that were never fetched (`last_fetched_at` is null) and have no `created_by`, so a company with jobs stays |
+| `AppLimits` | Creates `app_limits` (key, value, updated_at) with a CHECK that the value is not negative. No rows are inserted: the defaults live in the API. `Down` drops the table |
 | `AllowOnDemandSlot` | `notification_schedule.slot_type` also allows `on_demand`. `Down` deletes the on-demand rows first (their emails keep their slot type), then puts the old rule back |
 | `WidenJobMatching` | Adds `jobs.remote_countries`. Adds the role Software Engineer and more title keywords for five others, without touching what an admin changed, and matches the jobs of the last 30 days again. `Down` drops the column only |
 | `BillingWebhook` | `payments`: `user_id` becomes nullable (a payment nobody was matched to), adds `email` and `provider_subscription_id`. Creates `webhook_events`. `Down` deletes payments without a user |
@@ -349,3 +351,6 @@ email_deliveries
 
 `id` bigint identity PK, `key` varchar(200) unique (for example `fetch-missed:morning:2026-12-14`, `send-late:2026-12-14T09`, `daily-report:2026-12-14`), `subject` varchar(300), `sent_at` timestamptz default now(), index `(sent_at)`. The health monitor (W7) stores the key before it emails the admins; the unique index makes sure one problem is emailed once, even with several servers. The admin Health page lists the latest. Deleted after 90 days by the cleanup (W6).
 
+## 21. app_limits
+
+`key` varchar(50) PK, `value` int CHECK >= 0 (`ck_app_limits_value`), `updated_at` timestamptz default now(). One row per limit the admins changed: `skills_min`, `skills_max`, `locations_max`, `dream_companies_max`. The table starts empty; a key without a row uses the default in `ProfileLimits.Defaults` (3, 6, 2, 20), so a new limit needs no migration of data. The API accepts a value only between `ProfileLimits.Floors` and `Ceilings`. Not deleted by the cleanup.

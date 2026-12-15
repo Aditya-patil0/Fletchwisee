@@ -14,12 +14,15 @@ public sealed record EmailJobItem(
 /// <param name="SlotType">morning, afternoon, evening, or on_demand for an email the user asked for.</param>
 /// <param name="TotalMatches">All matches, from email_deliveries.total_matches. Free shows "total - shown more".</param>
 /// <param name="UnsubscribeUrl">The page that unsubscribes the user, linked in the footer of every email.</param>
+/// <param name="PlansUrl">The plan page of the app, built from <c>App:PublicUrl</c>. The upgrade note of a free email links to it.</param>
+/// <remarks>An empty <c>Jobs</c> list is an email that tells the user there was no new job.</remarks>
 public sealed record EmailTemplateModel(
     string PlanCode,
     string? FullName,
     string SlotType,
     int TotalMatches,
     IReadOnlyList<EmailJobItem> Jobs,
-    string UnsubscribeUrl);
+    string UnsubscribeUrl,
+    string? PlansUrl = null);
 
 public sealed record RenderedEmail(string Subject, string HtmlBody, string TextBody);

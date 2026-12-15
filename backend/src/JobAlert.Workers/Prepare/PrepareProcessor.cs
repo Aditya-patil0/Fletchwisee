@@ -9,11 +9,12 @@ namespace JobAlert.Workers.Prepare;
 
 /// <param name="Claimed">Schedule rows taken from Queue 1.</param>
 /// <param name="Prepared">Emails added to Queue 2.</param>
-/// <param name="NoJobs">Rows without any new matching job, so no email.</param>
+/// <param name="NoJobs">Rows without any new matching job that got no email (only when <c>Prepare:SendWhenNoJobs</c> is off).</param>
+/// <param name="Empty">Emails prepared without any job, to tell the user there was none. Counted in <c>Prepared</c> too.</param>
 /// <param name="Inactive">Rows of users who are disabled, unsubscribed or have paused alerts.</param>
 /// <param name="Duplicates">Rows whose email for this slot and day already existed.</param>
 /// <param name="Errors">Rows that failed, and will be retried or were given up.</param>
-public sealed record PrepareBatchResult(int Claimed, int Prepared, int NoJobs, int Inactive, int Duplicates, int Errors);
+public sealed record PrepareBatchResult(int Claimed, int Prepared, int NoJobs, int Inactive, int Duplicates, int Errors, int Empty = 0);
 
 /// <summary>
 /// The work of W2: claim a batch of due schedule rows (Queue 1), match jobs to their users and add the emails
@@ -209,7 +210,7 @@ public sealed class PrepareProcessor
             var matches = Match(
                 slot, _recentJobs, roles[slot.UserId].ToHashSet(), companyTypes[slot.UserId].ToHashSet(),
                 delivered[slot.UserId].ToHashSet());
-            if (matches.Count == 0) continue;
+            if (matches.Count == 0 && !_options.SendWhenNoJobs) continue;
 
             var included = matches.Take(slot.MaxJobs ?? int.MaxValue).ToList();
             emails.Add((new EmailDelivery
@@ -234,6 +235,7 @@ public sealed class PrepareProcessor
         return total with
         {
             Prepared = total.Prepared + emails.Count,
+            Empty = total.Empty + emails.Count(e => e.Email.JobCount == 0),
             NoJobs = total.NoJobs + due.Count - matched,
             Inactive = total.Inactive + slots.Count - due.Count,
             Duplicates = total.Duplicates + matched - emails.Count,

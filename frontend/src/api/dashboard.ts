@@ -3,6 +3,7 @@ import type { WorkMode } from '../components/JobPreferencesStep';
 import { FREE_PLAN_ALERTS } from '../data/alertOptions';
 import { COUNTRY_DIAL_CODES } from '../data/locations';
 import { setPlanLimits, type PlanLimits } from '../data/plans';
+import { setProfileLimits, type ProfileLimits } from '../data/limits';
 import type { DashboardJob } from '../data/dashboardJobs';
 import { COMPANY_TYPES, type CompanyTypeId } from '../data/skillsAndCompanies';
 import { formatTimeAgo } from '../lib/timeAgo';
@@ -96,6 +97,8 @@ interface ApiDashboard {
   hasMoreJobs: boolean;
   recentAlerts: RecentAlert[];
   billing?: Billing;
+  /** How much the profile forms accept. Older answers do not have it. */
+  limits?: ProfileLimits;
 }
 
 const WORK_MODES: Record<string, WorkMode> = {
@@ -137,6 +140,7 @@ export async function readDashboard(response: Response): Promise<Dashboard> {
   const { user, profile, preferences, skills, alertsEnabled, alertSlots, jobs, ...rest } =
     (await response.json()) as ApiDashboard;
   setPlanLimits(rest.billing?.plans);
+  setProfileLimits(rest.limits);
   return {
     user,
     saved: {
