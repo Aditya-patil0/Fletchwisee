@@ -71,7 +71,7 @@ function Terms() {
       </Section>
       <Section title="Your account">
         <p>
-          You sign in with your Google account. Keep your details accurate, use the service only for
+          You sign in with your Google or Apple account. Keep your details accurate, use the service only for
           your own job search, and do not try to disrupt it or read data that is not yours. We may
           disable an account that breaks these terms.
         </p>
@@ -114,7 +114,7 @@ function Privacy() {
     <>
       <Section title="What we collect">
         <p>
-          Your name and email from Google sign-in. What you enter during setup: phone number (stored
+          Your name and email from Google or Apple sign-in. What you enter during setup: phone number (stored
           encrypted), city, LinkedIn address, photo, the roles, places, skills and companies you are
           looking for, and your alert times. Which jobs we sent you and which you saved or applied
           to. For payments, the payment and subscription records Razorpay sends us; we never see or
@@ -129,7 +129,7 @@ function Privacy() {
       </Section>
       <Section title="Who else handles it">
         <p>
-          Google (sign-in), Brevo (sending emails) and Razorpay (payments), each only for that
+          Google and Apple (sign-in), Brevo (sending emails) and Razorpay (payments), each only for that
           purpose, and our hosting provider.
         </p>
       </Section>

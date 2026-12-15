@@ -50,7 +50,8 @@ function loadGoogle(): Promise<GoogleIdentity> {
 
 /**
  * Draws Google's button inside `container`. `onCredential` gets the ID token after the user signs in.
- * Google does not give an ID token to a button of our own, so its look can only be changed a little.
+ * Google does not give an ID token to a button of our own, so its look can only be changed a little. Never hide it or
+ * lay it invisibly over another button: Google then ignores the clicks.
  */
 export async function renderGoogleButton(
   container: HTMLElement,
@@ -65,8 +66,9 @@ export async function renderGoogleButton(
     size: 'large',
     text: 'continue_with',
     logo_alignment: 'center',
-    width: 400,
-    height: 48,
+    shape: 'pill',
+    // Google allows 200 to 400 pixels. A wider button than the card would stick out on phones.
+    width: Math.min(400, Math.max(200, container.clientWidth)),
   });
 }
 

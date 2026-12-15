@@ -17,7 +17,7 @@ The React app in `frontend/`: what is built, how it is organised, and what is st
 
 | Screen | Component | Status |
 |---|---|---|
-| Sign-in | `SignInCard` | Built, connected to the API. Google only |
+| Sign-in | `SignInCard` | Built, connected to the API. Google and Apple; Apple is switched off until its Services ID is set |
 | Unsubscribe | `UnsubscribeCard` | Built, connected to the API. Opens from the link in every email, for everyone, signed in or not |
 | Policy pages | `LegalPage` | Built. `/legal/terms`, `/legal/privacy`, `/legal/refunds`, `/legal/contact`, for everyone, signed in or not. See [Policy pages](#policy-pages) |
 | Onboarding 1: personal details | `PersonalDetailsCard`, `OnboardingSidebar` | Built, connected to the API |
@@ -64,6 +64,7 @@ frontend/
     api/admin.ts             admin API calls: health, companies, roles, users, activity
     api/unsubscribe.ts       stops the alert emails with the token from an email link
     auth/google.ts           loads Google's script and draws its button
+    auth/apple.ts            loads Apple's script on the first click and opens its window
     lib/onboarding.ts        which onboarding step is done
     lib/photo.ts             makes a chosen photo small
     lib/timeAgo.ts           "2h ago"
@@ -86,7 +87,7 @@ frontend/
     test/apiDashboard.ts     answers of the API for tests
     test/apiAdmin.ts         an admin API in memory, for tests
     components/
-      SignInCard.tsx         sign-in with Google
+      SignInCard.tsx         sign-in with Google or Apple
       UnsubscribeCard.tsx    the page behind the unsubscribe link in every email
       OnboardingSidebar.tsx  onboarding progress
       PersonalDetailsCard.tsx  onboarding step 1
@@ -149,15 +150,16 @@ frontend/
 
 ## Sign-in
 
-Google is the only way to sign in. The first sign-in also creates the account.
+Google and Apple are the only ways to sign in. The first sign-in also creates the account.
 
 1. On load, `App` asks `GET /api/dashboard`, which also tells whether there is still a session. If so, the sign-in screen is skipped.
-2. Otherwise `SignInCard` shows Google's button. Google returns an ID token.
-3. The token goes to `POST /api/auth/google`. The API sets the session cookie, which scripts cannot read, so the frontend stores no token.
+2. Otherwise `SignInCard` shows both buttons. Google or Apple returns an ID token.
+3. The token goes to `POST /api/auth/google` or `POST /api/auth/apple`. The API sets the session cookie, which scripts cannot read, so the frontend stores no token.
 4. "Log out" and "Switch account" call `POST /api/auth/logout`. If that fails, the user stays on the page and sees a message, because the session is still open.
 
-- **Client id.** `VITE_GOOGLE_CLIENT_ID`, the same id as the API's `Google__ClientId`. It is public. Vite builds it into the page, so a new id needs a new build. Docker takes it from the root `.env`; for `npm run dev`, copy `frontend/.env.example` to `frontend/.env.local`. Without it Google draws no button, so the card shows a greyed-out "Sign in with Google" button and says that sign-in is not set up. How to get one: [backend-architecture.md](backend-architecture.md#sign-in).
-- **The button is Google's.** Google does not give an ID token to a custom button, so its look can only be changed a little.
+- **Client id.** `VITE_GOOGLE_CLIENT_ID`, the same id as the API's `Google__ClientId`. It is public. Vite builds it into the page, so a new id needs a new build. Docker takes it from the root `.env`; for `npm run dev`, copy `frontend/.env.example` to `frontend/.env.local`. Without it Google draws no button, and the card says that Google sign-in is not set up. How to get one: [backend-architecture.md](backend-architecture.md#sign-in).
+- **The button is Google's.** Google does not give an ID token to a custom button, so its look can only be changed a little. Never make it transparent or cover it: Google then ignores the clicks.
+- **Apple.** `VITE_APPLE_CLIENT_ID` is the Services ID, the same as the API's `Apple__ClientId`. Without it the button is switched off, with a note. Apple accepts only a real `https` domain, so it cannot be tested on `localhost`.
 - **API errors.** The messages for 400, 401, 403, 404, 409, 429, 502 and 503 come from the API (502 is the API's own answer when Razorpay cannot be reached; a 502 page from nginx has no message and gets the general one). Anything else shows a general message.
 
 ## Switching features on
@@ -327,7 +329,7 @@ nginx adds these to every answer, pages and API alike. They are in `frontend/sec
 
 | Header | Value and why |
 |---|---|
-| `Content-Security-Policy` | Only our own scripts run, plus Google sign-in (`accounts.google.com/gsi`) and Razorpay checkout (`*.razorpay.com`). Fonts come from Google Fonts. The city search may call Photon and Open-Meteo (`connect-src`); without them the browser would block it and only the built-in cities would show. Any https image is allowed, for Google profile photos. `style-src` allows inline styles, which React uses. `frame-ancestors 'none'`: no site may frame ours |
+| `Content-Security-Policy` | Only our own scripts run, plus Google sign-in (`accounts.google.com/gsi`), Apple sign-in (`appleid.cdn-apple.com`) and Razorpay checkout (`*.razorpay.com`). Fonts come from Google Fonts. The city search may call Photon and Open-Meteo (`connect-src`); without them the browser would block it and only the built-in cities would show. Any https image is allowed, for Google profile photos. `style-src` allows inline styles, which React uses. `frame-ancestors 'none'`: no site may frame ours |
 | `X-Frame-Options` | `DENY`, the same for older browsers |
 | `X-Content-Type-Options` | `nosniff` |
 | `Referrer-Policy` | `strict-origin-when-cross-origin`: other sites never see a path such as an unsubscribe link |
@@ -356,7 +358,8 @@ Run `npm test` in `frontend/`. CI runs lint, tests and the build on every pull r
 | `src/App.test.tsx` | Signing in with Google, sign-in errors, opening everything with one call, page addresses and the Back button, the policy pages from the footer and while signed in, signing out, the sample user, the onboarding steps and what each one sends, a step that cannot be saved, dashboard changes with one call each, loading new jobs on request and on coming back, a refresh that fails, taking back a refused change, deleting the account, the theme, the Terms dialog, unsubscribing from an email link and a link that is not valid |
 | `src/components/LegalPage.test.tsx` | The business details that are set, the refund rule, links between the policies |
 | `src/api/dashboard.test.ts` | Turning the API's answers into what the screens use and back, jobs with missing parts, links that are not web pages, a session that has ended |
-| `src/components/SignInCard.test.tsx` | The switched-off Google button and the message when no client id is set |
+| `src/components/SignInCard.test.tsx` | Google's button is never hidden, the messages when Google or Apple is not set up, trying Apple again after its window was closed |
+| `src/auth/apple.test.ts` | Services ID checks, the token and name from Apple |
 | `src/auth/google.test.ts` | Client id checks, loading Google's script once, trying again after a failure |
 | `src/components/PersonalDetailsCard.test.tsx` | Required fields, LinkedIn validation, clearing errors, city search while offline |
 | `src/components/JobPreferencesStep.test.tsx` | Required fields, when a city is needed, clearing cities for Remote, choosing two different roles, the two-city limit |

@@ -73,6 +73,7 @@ dotnet ef migrations has-pending-model-changes --project src/JobAlert.Infrastruc
 | `Proxy:TrustedNetworks` | `Proxy__TrustedNetworks`, comma-separated networks such as `172.16.0.0/12`. Only proxies there may name the client's address. Empty means only this computer. docker-compose sets the private networks, because nginx connects from one |
 | `Proxy:Hops` | `Proxy__Hops`, 1. The number of proxies in front of the API. With a load balancer before nginx: 2, and add its network |
 | `Google:ClientId` | `Google__ClientId`. Until it is real, sign-in returns 503. Docker also builds it into the frontend, so rebuild after changing it |
+| `Apple:ClientId` | `Apple__ClientId`, the Services ID. Until it is real, Apple sign-in returns 503. Docker also builds it into the frontend |
 | `Jwt:Key` | `Jwt__Key`. Secret, at least 32 characters. The app does not start with a short key or the dummy one. Changing it signs everyone out, and makes the unsubscribe links in emails already sent stop working (their signature is derived from it) |
 | `Jwt:LifetimeDays` | `appsettings.json`, 7. How long a session lasts |
 | `Encryption:Key` | `Encryption__Key`. Secret, 32 random bytes in base64. Encrypts phone numbers. The app does not start without it. Keep it safe: with another key, saved numbers cannot be read any more |
@@ -92,6 +93,7 @@ Google only. Password sign-in existed for a while and was removed (migration `Re
 
 - **Google token.** The signature, issuer, audience (`Google:ClientId`) and expiry are checked, and Google must have verified the email.
 - **Finding the user.** By `google_sub`, never by email. A different Google account with an email that is already in use gets 409. The exception is an account made when password sign-up existed: it has no `google_sub`, and its owner proved the email then, as Google does now, so Google is added to it at the first Google sign-in.
+- **Apple.** The user is found by `apple_sub`. If there is none, Apple is added to the account with the same email, which Apple must have verified; otherwise a new account is made. An Apple user who hides their email gets a separate account with Apple's relay address.
 - **Session.** A JWT with only the user id, in the cookie `fletchwise_session`: httpOnly, SameSite=Strict, and Secure outside Development. SameSite is also the protection against CSRF, so do not loosen it.
 - **Checked on every request.** The user is read from the database each time. Disabling a user or removing the admin role works at once.
 - **Logout** clears the cookie. A copied token stays valid until it expires.
@@ -107,7 +109,7 @@ Google only. Password sign-in existed for a while and was removed (migration `Re
 | Limit | Counts per | Default a minute | Applies to |
 |---|---|---|---|
 | `PerMinute` | signed-in user, or client address without a session | 300 | every request except `/health`, `/api/health` and the Brevo and Razorpay webhooks |
-| `SignInPerMinute` | client address | 20 | `POST /api/auth/google`, `POST /api/unsubscribe`, which need no session |
+| `SignInPerMinute` | client address | 20 | `POST /api/auth/google`, `POST /api/auth/apple`, `POST /api/unsubscribe`, which need no session |
 | `SlugChecksPerMinute` | admin | 10 | `POST /api/admin/companies/check-slug`, which calls Greenhouse each time |
 | `SubscribesPerMinute` | user | 5 | `POST /api/billing/subscribe`, which creates a Razorpay subscription each time |
 
@@ -160,6 +162,7 @@ Code is in `JobAlert.Api/Profile/`. The app makes one call to open, and one for 
 |-------|--------|
 | `GET /health`, `GET /api/health` | Done, returns `{ "status": "healthy" }`. `/health` only says the process runs. `/api/health` also checks the database and answers 503 `database unreachable` when it cannot be reached. It needs no session and is not rate limited, so it never opens a connection per request: `DatabaseHealth` (`Monitoring/`) keeps the answer for 5 seconds, calls that arrive together share one check, and a check that takes more than 3 seconds counts as down |
 | `POST /api/auth/google` | Done. Body `{ "credential": "<Google ID token>" }`. Sets the session cookie and returns the dashboard. 401 invalid token, 403 disabled user, 409 email in use, 503 Google not set up or not reachable |
+| `POST /api/auth/apple` | Done. Body `{ "identityToken": "<Apple ID token>", "name": "<name or null>" }`. Answers like the Google one. Not tested with a real Services ID yet |
 | `POST /api/auth/logout` | Done. Clears the cookie, 204 |
 | `GET /api/dashboard` | Done. Everything the app shows; see [Dashboard and profile](#dashboard-and-profile). 401 without a session |
 | `POST /api/billing/subscribe` | Done. Body `{ "plan": "pro" }`. Creates a monthly Razorpay subscription for the signed-in user and returns `{ keyId, subscriptionId }` for the checkout. Nothing is charged yet. 400 plan cannot be bought, 409 a paid plan already runs, 502 Razorpay failed, 503 payments not set up |

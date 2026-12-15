@@ -131,7 +131,7 @@ npm run dev                              # proxies /api to http://localhost:8080
 
 For Google sign-in, copy `frontend/.env.example` to `frontend/.env.local` and set the Google client id.
 
-For Apple sign-in, create a Services ID in Apple Developer, add `http://localhost` and `http://localhost:5173` to its web domains and return URLs, then set `Apple__ClientId` in the root `.env` and `VITE_APPLE_CLIENT_ID` in `frontend/.env.local` to the same Services ID. Rebuild Docker after changing either value.
+For Apple sign-in, create a Services ID in a paid Apple Developer account, add the site's domain and return URL (the site's address, such as `https://example.com`) to it, and set `Apple__ClientId` in the root `.env` to the Services ID. Then rebuild Docker. Apple accepts only a real domain on `https`, not `localhost`, so test it on a deployed site or through an https tunnel. Until it is set, the Apple button is switched off.
 
 The backend must be running on port 8080 for `npm run dev`.
 

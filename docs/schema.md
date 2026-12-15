@@ -1,6 +1,6 @@
 # Database schema
 
-PostgreSQL 16, accessed only through EF Core (Npgsql). 20 tables, created by 15 migrations. This is the v2 schema for the 3-worker flow.
+PostgreSQL 16, accessed only through EF Core (Npgsql). 20 tables, created by 16 migrations. This is the v2 schema for the 3-worker flow.
 
 Flow diagrams are in [flows.md](flows.md).
 
@@ -58,6 +58,7 @@ Source of truth in code: entities in `backend/src/JobAlert.Core/Entities/`, mapp
 | `UpdateFreeJobsPerEmail` | `plans`: Free from 4 to 3 jobs per email (data only, no schema change). `Down` puts 4 back |
 | `ClearGoogleIdPlaceholders` | `users`: sets `google_sub` back to NULL where an undo of `RemovePasswordSignIn` left the placeholder `none-<id>`, so the owner is linked to Google by email at the next sign-in (data only). `Down` does nothing |
 | `PaymentReceiptSentAt` | `payments.receipt_sent_at` (nullable). Payments already stored are set to their `created_at`, so nobody gets a late receipt. `Down` drops the column |
+| `AddAppleSignIn` | `users.apple_sub` (nullable) with a unique index. `Down` drops both |
 | `AdminAlerts` | Creates `admin_alerts` with a unique index on `key` and an index on `sent_at`. `Down` drops it |
 | `AllowOnDemandSlot` | `notification_schedule.slot_type` also allows `on_demand`. `Down` deletes the on-demand rows first (their emails keep their slot type), then puts the old rule back |
 | `BillingWebhook` | `payments`: `user_id` becomes nullable (a payment nobody was matched to), adds `email` and `provider_subscription_id`. Creates `webhook_events`. `Down` deletes payments without a user |
@@ -106,7 +107,8 @@ Seed: (1, service, Service-based), (2, product, Product-based), (3, startup, Sta
 | Column | Type | Null | Default | Notes |
 |--------|------|------|---------|-------|
 | id | uuid | N | gen_random_uuid() | PK |
-| google_sub | varchar(64) | Y | none | UNIQUE, the login key. NULL only for an account made when password sign-up existed, until its owner signs in with Google |
+| google_sub | varchar(64) | Y | none | UNIQUE, the Google login key. NULL for an account made with Apple or an old password, until its owner signs in with Google |
+| apple_sub | varchar(64) | Y | none | UNIQUE, the Apple login key. NULL until the owner signs in with Apple |
 | email | varchar(320) | N | none | UNIQUE, lower-case. CHECK `email = lower(email)` |
 | full_name | varchar(200) | Y | none | |
 | avatar_url | text | Y | none | |
@@ -129,7 +131,7 @@ Seed: (1, service, Service-based), (2, product, Product-based), (3, startup, Sta
 | last_login_at | timestamptz | Y | none | |
 | created_at, updated_at | timestamptz | N | now() | |
 
-Indexes: UNIQUE on `google_sub` and `email`; `(plan_id)`.
+Indexes: UNIQUE on `google_sub`, `apple_sub` and `email`; `(plan_id)`.
 
 ## 5. user_preferences
 
