@@ -102,7 +102,19 @@ public class DashboardController(
         // A paid plan is ended at Razorpay first; otherwise it would keep charging someone who has no account.
         if (await billing.EndSubscriptionsForDeletionAsync(userId, ct) is { } problem)
             return Problem(statusCode: StatusCodes.Status502BadGateway, title: problem);
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // The activity log keeps that something was changed, but not the name and email in its snapshots.
+        var entityId = userId.ToString();
+        await db.AuditLogs.Where(a => a.EntityType == "user" && a.EntityId == entityId).ExecuteUpdateAsync(set => set
+            .SetProperty(a => a.BeforeJson, (string?)null)
+            .SetProperty(a => a.AfterJson, (string?)null), ct);
+        // A payment that was never matched to a user has no link to this one, only the payer's email.
+        await db.Payments.Where(p => p.UserId == null && db.Users.Any(u => u.Id == userId && u.Email == p.Email)).ExecuteUpdateAsync(set => set
+            .SetProperty(p => p.Email, (string?)null)
+            .SetProperty(p => p.RawPayload, (string?)null), ct);
         await db.Users.Where(u => u.Id == userId).ExecuteDeleteAsync(ct); // the other tables follow by cascade
+        await tx.CommitAsync(ct);
         session.Delete(Response);
         return NoContent();
     }

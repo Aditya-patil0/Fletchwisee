@@ -24,7 +24,7 @@ public record Dashboard(
     ProfileLimits Limits);
 
 /// <param name="AvailablePlans">Plan codes that can be bought now. Empty while payments are not set up.</param>
-/// <param name="Subscription">The paid plan that is running, or null.</param>
+/// <param name="Subscription">The paid plan that is running, or whose renewal is still open (then PeriodEnd is past), or null.</param>
 /// <param name="Plans">Every active plan with its price and limits, from the plans table, cheapest first.</param>
 public record BillingDetails(IReadOnlyList<string> AvailablePlans, SubscriptionDetails? Subscription, IReadOnlyList<PlanDetails> Plans);
 

@@ -1,6 +1,6 @@
 # Database schema
 
-PostgreSQL 16, accessed only through EF Core (Npgsql). 21 tables, created by 17 migrations. This is the v2 schema for the 3-worker flow.
+PostgreSQL 16, accessed only through EF Core (Npgsql). 21 tables, created by 18 migrations. This is the v2 schema for the 3-worker flow.
 
 Flow diagrams are in [flows.md](flows.md).
 
@@ -63,6 +63,7 @@ Source of truth in code: entities in `backend/src/JobAlert.Core/Entities/`, mapp
 | `SeedCompanies` | Data only. Inserts 48 companies with a Greenhouse board (34 product-based, 14 startups; none Service-based or GCC) with `ON CONFLICT DO NOTHING`, so a company with the same name or slug is left as it is. `Down` deletes only those slugs that were never fetched (`last_fetched_at` is null) and have no `created_by`, so a company with jobs stays |
 | `AppLimits` | Creates `app_limits` (key, value, updated_at) with a CHECK that the value is not negative. No rows are inserted: the defaults live in the API. `Down` drops the table |
 | `AllowOnDemandSlot` | `notification_schedule.slot_type` also allows `on_demand`. `Down` deletes the on-demand rows first (their emails keep their slot type), then puts the old rule back |
+| `WidenJobMatching` | Adds `jobs.remote_countries`. Adds the role Software Engineer and more title keywords for five others, without touching what an admin changed, and matches the jobs of the last 30 days again. `Down` drops the column only |
 | `BillingWebhook` | `payments`: `user_id` becomes nullable (a payment nobody was matched to), adds `email` and `provider_subscription_id`. Creates `webhook_events`. `Down` deletes payments without a user |
 
 Rules: migrations are generated with `dotnet ef migrations add <Name> --project src/JobAlert.Infrastructure --startup-project src/JobAlert.Api` from `backend/`, committed, and applied by the startup recovery service (`Database.MigrateAsync()`). Never edit a migration that has already been committed; add a new one. No hand-run SQL against a shared database.
@@ -168,7 +169,7 @@ Indexes: UNIQUE on `google_sub` and `email`; `(plan_id)`.
 | ats_slug | varchar(100) | N | none | Board token, for example `stripe` |
 | company_type_id | smallint | N | none | FK company_types(id) |
 | website | text | Y | none | |
-| is_active | boolean | N | true | Inactive companies are skipped by the fetch worker |
+| is_active | boolean | N | true | Inactive companies are skipped by the fetch worker, and their jobs are not shown or emailed |
 | last_fetched_at | timestamptz | Y | none | |
 | last_fetch_status | varchar(10) | Y | none | CHECK in ('ok','failed') |
 | last_error | text | Y | none | |
@@ -188,6 +189,7 @@ Constraints and indexes: UNIQUE `(ats_type, ats_slug)`; index `(is_active)`; ind
 | title | varchar(500) | N | none | |
 | location | varchar(300) | Y | none | |
 | work_mode | varchar(10) | N | 'unknown' | CHECK in ('remote','hybrid','onsite','unknown') |
+| remote_countries | text[] | N | '{}' | Countries a remote job can be done from, two capital letters. Empty: anywhere, or not remote. `ZZ`: a place we do not know. Filled by each fetch |
 | department | varchar(200) | Y | none | |
 | url | text | N | none | Application link |
 | description_text | text | Y | none | Plain text, truncated to about 20 KB |
@@ -287,7 +289,7 @@ id uuid PK; subscription_id (FK subscriptions, SET NULL); user_id (FK users, CAS
 
 ## 17. audit_log
 
-id bigint PK; actor_user_id (FK users, SET NULL); action varchar(100), for example `company.update`; entity_type varchar(50); entity_id varchar(64); before_json, after_json jsonb; created_at. Index `(entity_type, entity_id, created_at DESC)`.
+id bigint PK; actor_user_id (FK users, SET NULL); action varchar(100), for example `company.update`; entity_type varchar(50); entity_id varchar(64); before_json, after_json jsonb; created_at. Index `(entity_type, entity_id, created_at DESC)`. The snapshots of rows about a user are emptied when the account is deleted.
 
 ## 18. user_jobs
 
@@ -295,18 +297,19 @@ id bigint PK; actor_user_id (FK users, SET NULL); action varchar(100), for examp
 
 ## Seed data
 
-`plans` and `company_types` are listed in their sections above. `roles` is seeded with a starter list. The title keywords are a product decision and should be reviewed; they are matched as phrases against `jobs.title_tsv` with `phraseto_tsquery('english', keyword)`. Seed timestamps are fixed (2026-01-01 UTC) so the rows are stable across migrations.
+`plans` and `company_types` are listed in their sections above. `roles` is seeded with a starter list. The title keywords are a product decision and should be reviewed; they are matched as phrases against `jobs.title_tsv` with `phraseto_tsquery('english', keyword)`. Seed timestamps are fixed (2026-01-01 UTC) so the rows are stable across migrations. `WidenJobMatching` added Software Engineer and the keywords after the semicolons.
 
 | id | Name | Slug | Sort | Title keywords |
 |----|------|------|------|----------------|
-| 1 | Backend Engineer | backend-engineer | 10 | backend, back end, back-end, server side, .net developer, java developer |
+| next free | Software Engineer | software-engineer | 5 | software engineer, software developer, software development engineer, sde, sde1, sde2, sde3, swe, application developer, application engineer, staff engineer, principal engineer, member of technical staff |
+| 1 | Backend Engineer | backend-engineer | 10 | backend, back end, back-end, server side, .net developer, java developer; java engineer, python developer, python engineer, golang, node.js developer |
 | 2 | Frontend Engineer | frontend-engineer | 20 | frontend, front end, front-end, react developer, ui engineer |
-| 3 | Full Stack Engineer | full-stack-engineer | 30 | full stack, fullstack, full-stack |
+| 3 | Full Stack Engineer | full-stack-engineer | 30 | full stack, fullstack, full-stack; web developer, mern |
 | 4 | Mobile Engineer | mobile-engineer | 40 | android, ios, mobile engineer, mobile developer |
 | 5 | Data Engineer | data-engineer | 50 | data engineer, etl developer, data platform |
-| 6 | Data Scientist | data-scientist | 60 | data scientist, machine learning, ml engineer |
-| 7 | DevOps Engineer | devops-engineer | 70 | devops, sre, site reliability, platform engineer, cloud engineer |
-| 8 | QA Engineer | qa-engineer | 80 | qa engineer, test engineer, sdet, quality engineer, automation engineer |
+| 6 | Data Scientist | data-scientist | 60 | data scientist, machine learning, ml engineer; ai engineer, applied scientist, applied ai, generative ai, artificial intelligence |
+| 7 | DevOps Engineer | devops-engineer | 70 | devops, sre, site reliability, platform engineer, cloud engineer; devsecops, production engineer, reliability engineer |
+| 8 | QA Engineer | qa-engineer | 80 | qa engineer, test engineer, sdet, quality engineer, automation engineer; quality assurance |
 
 Companies: `SeedCompanies` adds a starter list (48 Greenhouse boards, product-based and startups); admins add, edit or stop more from the UI. The DB tests delete the seeded rows in `PostgresFixture` and add the companies they need, because the fetch worker fetches every active company.
 

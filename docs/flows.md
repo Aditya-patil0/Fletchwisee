@@ -91,15 +91,14 @@ flowchart TD
     S1 --> S2[2. load active companies]
     S2 --> S3[3. fetch each company<br/>5 parallel, 150 ms spacing,<br/>20 s timeout, 3 retries on 429 and 5xx]
     S3 --> Ok{Company ok?}
-    Ok -->|yes| S4[4. upsert jobs<br/>ON CONFLICT DO UPDATE last_seen_at]
+    Ok -->|yes| S4[4 and 7. upsert jobs, ON CONFLICT DO UPDATE last_seen_at,<br/>and insert job_roles for new and retitled ones, in one transaction]
     S4 --> S5[5. mark vanished jobs inactive]
     S5 --> S6a[6. last_fetch_status=ok,<br/>consecutive_failures=0]
     Ok -->|no| S6b[6. store last_error,<br/>consecutive_failures + 1,<br/>at 5 flag for admin]
     S6a --> More{More companies?}
     S6b --> More
     More -->|yes| S3
-    More -->|no| S7[7. insert job_roles for new jobs]
-    S7 --> S8[8. close the run]
+    More -->|no| S8[8. close the run]
     S8 --> Res{Run status}
     Res -->|success or partial| S9[9. plan the slot:<br/>schedule rows idle or failed to pending]
     Res -->|failed: all companies failed| Alert[do not plan, email the admins]
@@ -147,7 +146,7 @@ Notes:
 flowchart TD
     T[Every 150 s] --> Quota[daily cap: 300 minus sent in the last 24 h] --> Claim[claim up to min of 20 and the quota<br/>ready and next_attempt_at due<br/>status to sending, attempts + 1]
     Claim --> Load[load delivery, jobs by position, user]
-    Load --> Pre{User unsubscribed or inactive,<br/>or email older than 3 h?}
+    Load --> Pre{User unsubscribed, paused or inactive,<br/>or email older than 3 h?}
     Pre -->|yes| FailRel[status failed with reason,<br/>release jobs]
     Pre -->|no| Render[render template by plan_code,<br/>build Message-ID from the delivery identity]
     Render --> Send[IEmailSender.SendAsync<br/>Brevo SMTP via MailKit]
@@ -213,14 +212,14 @@ stateDiagram-v2
 | Crash point | Left behind | Fixed by |
 |-------------|-------------|----------|
 | W1 mid-run | `fetch_runs` stuck `running` | Recovery F, then the next minute's check retries the slot |
-| W2 after claim, before commit | schedule row `processing` | Recovery A (attempts left) or B (attempts used). A normal shutdown gives the rows back itself |
+| W2 after claim, before commit | schedule row `processing` | Recovery A (attempts left) or B (attempts used), at the next start or by W2 itself after 15 minutes. A normal shutdown gives the rows back itself |
 | W2 before claim finishes retry | schedule row `pending` for hours | Recovery C: set to `idle`, skipped rather than sent late |
-| W3 after claim, before result | delivery `sending` | Recovery D: back to `ready`, or `failed` with jobs released |
+| W3 after claim, before result | delivery `sending` | Recovery D: back to `ready`, or `failed` with jobs released, at the next start or by W3 itself after 15 minutes. A normal shutdown gives the rows back itself |
 | Email prepared but never sent for 3 h | delivery `ready` | Recovery E: `failed`, jobs released |
 | W3 after provider accepted, before marking `sent` | delivery `sending`, email already delivered | Retry may send a duplicate. Accepted; the idempotency key reduces it |
 | Two app instances start together | none | Recovery statements are idempotent; W1 uses the advisory lock; W2 checks the status again when it claims; W3 uses `SKIP LOCKED` |
 
-Recovery A to F are implemented.
+Recovery A to F are implemented. They run at startup; A, B and D also run before each W2 and W3 run.
 
 ## 9. Plan limits
 
@@ -317,12 +316,12 @@ sequenceDiagram
     API-->>FE: plan is Pro
 ```
 
-Within a minute of the payment, `ReceiptWorker` emails the user a receipt. After the paid period, `BillingExpiryWorker` (or the cancel webhook) returns the user to Free. Cancelling stops renewal at Razorpay and keeps the plan to the end of the period.
+Within a minute of the payment, `ReceiptWorker` emails the user a receipt. After the paid period, `BillingExpiryWorker` (or the cancel webhook) returns the user to Free. Cancelling stops renewal at Razorpay and keeps the plan to the end of the period. A renewal that is not paid within 2 days is ended at Razorpay too.
 
 ### Changing a slot time or pausing alerts
 
 - A new `local_time` for a slot updates its `notification_schedule` row; if a slot is already due today the API may set it `pending` with the new `next_run_at`.
-- `users.alerts_enabled = false` is a global pause (built: the switch on the Alerts tab, `PUT /api/me/alerts`): W1 does not plan the user and W2 returns the row to `idle`.
+- `users.alerts_enabled = false` is a global pause (built: the switch on the Alerts tab, `PUT /api/me/alerts`): W1 does not plan the user, W2 returns the row to `idle`, and W3 drops an email that was already prepared. A hard bounce sets it too.
 - Unsubscribe (built: the link in every email and its `List-Unsubscribe` header, `POST /api/unsubscribe`; and the spam complaint or unsubscribe events of the Brevo webhook) sets `users.unsubscribed_at`: W1 does not plan, W2 and W3 drop the work. Switching alerts back on in the dashboard clears it.
 
 ### Admin: companies and roles
@@ -351,6 +350,9 @@ sequenceDiagram
     participant DB as PostgreSQL
     Mail->>API: bounce or complaint event (provider_message_id)
     API->>DB: email_deliveries.status = bounced or complained (lookup by provider_message_id)
+    opt address does not exist
+        API->>DB: users.alerts_enabled = false
+    end
     opt complaint
         API->>DB: users.unsubscribed_at = now()
     end

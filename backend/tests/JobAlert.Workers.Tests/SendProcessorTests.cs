@@ -22,11 +22,14 @@ public class SendProcessorTests
     {
         private readonly Queue<SendResult> _results = new();
         public List<OutgoingEmail> Sent { get; } = [];
+        /// <summary>Called after each email, with the number sent so far.</summary>
+        public Action<int>? OnSent { get; init; }
         public FakeSender Returns(SendResult r) { _results.Enqueue(r); return this; }
 
         public Task<SendResult> SendAsync(OutgoingEmail email, CancellationToken ct)
         {
             lock (Sent) Sent.Add(email);
+            OnSent?.Invoke(Sent.Count);
             return Task.FromResult(_results.Count > 0 ? _results.Dequeue() : SendResult.Accepted());
         }
     }
@@ -120,6 +123,30 @@ public class SendProcessorTests
     {
         var db = PostgresFixture.NewContext(cs);
         return db.UserJobDeliveries.CountAsync(x => x.DeliveryId == id);
+    }
+
+    [Fact]
+    public async Task Stopping_the_app_gives_the_rest_of_the_batch_back()
+    {
+        var cs = await _pg.CreateDatabaseAsync();
+        await using var db = PostgresFixture.NewContext(cs);
+        for (var i = 0; i < 4; i++) await SeedDeliveryAsync(db);
+        using var stop = new CancellationTokenSource();
+        var sender = new FakeSender { OnSent = count => { if (count == 2) stop.Cancel(); } };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => Processor(db, sender, Fast(o => o.RatePerSec = 100)).ProcessBatchAsync(stop.Token));
+
+        // The second email was out already, so it stays sent. The others wait, without a used attempt.
+        var rows = await PostgresFixture.NewContext(cs).EmailDeliveries.ToListAsync();
+        Assert.Equal(2, rows.Count(d => d.Status == "sent"));
+        Assert.Equal(2, rows.Count(d => d is { Status: "ready", Attempts: 0, LockedAt: null }));
+
+        // The next start sends them at once, and nobody gets an email twice.
+        await using var db2 = PostgresFixture.NewContext(cs);
+        var next = new FakeSender();
+        Assert.Equal(2, (await Processor(db2, next, Fast()).ProcessBatchAsync(default)).Sent);
+        Assert.Empty(sender.Sent.Select(e => e.ToAddress).Intersect(next.Sent.Select(e => e.ToAddress)));
     }
 
     [Fact]
@@ -270,6 +297,21 @@ public class SendProcessorTests
         Assert.Equal("failed", d.Status);
         Assert.Contains("unsubscribed", d.Error);
         Assert.Equal(0, await JobLinksAsync(cs, id));
+    }
+
+    [Fact]
+    public async Task A_user_who_paused_alerts_is_dropped_without_sending()
+    {
+        var cs = await _pg.CreateDatabaseAsync();
+        await using var db = PostgresFixture.NewContext(cs);
+        var id = await SeedDeliveryAsync(db, user: u => u.AlertsEnabled = false);
+        var sender = new FakeSender();
+
+        await Processor(db, sender, Fast()).ProcessBatchAsync(default);
+
+        Assert.Empty(sender.Sent);
+        Assert.Equal(("failed", "Dropped: user paused alerts"), ((await LoadAsync(cs, id)).Status, (await LoadAsync(cs, id)).Error));
+        Assert.Equal(0, await JobLinksAsync(cs, id)); // the jobs can go out once alerts are on again
     }
 
     [Fact]

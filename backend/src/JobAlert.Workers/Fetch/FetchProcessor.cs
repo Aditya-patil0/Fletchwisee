@@ -188,14 +188,14 @@ public sealed class FetchProcessor
 
         // Steps 3 to 6: HTTP in parallel, database work one company at a time.
         int failed = 0, seen = 0;
-        var newJobIds = new List<long>();
+        var created = 0;
         var failures = new List<string>();
         var startedFailing = new List<string>();
         await foreach (var (company, fetched) in FetchAllAsync(companies, ct))
         {
             var outcome = await StoreCompanyAsync(company, fetched, startedAt, ct);
             seen += outcome.Seen;
-            newJobIds.AddRange(outcome.NewJobIds);
+            created += outcome.Created;
             if (outcome.Error is not null)
             {
                 failed++;
@@ -204,12 +204,6 @@ public sealed class FetchProcessor
                     startedFailing.Add($"{company.Name} failed {_options.FailureFlagThreshold} times in a row: {outcome.Error}");
             }
         }
-
-        // Step 7: role matches for the jobs this run stored. By id, not by first_seen_at, because a job posted
-        // long ago is stored with its old first_seen_at (see UpsertAsync) and still needs its matches.
-        var created = newJobIds.Count;
-        var matchIds = newJobIds.ToArray();
-        await JobRoleMatcher.MatchJobsAsync(_db, matchIds, ct);
 
         // Step 8: close the run.
         var status = companies.Count > 0 && failed == companies.Count ? "failed" : failed > 0 ? "partial" : "success";
@@ -313,7 +307,7 @@ public sealed class FetchProcessor
     }
 
     /// <param name="StartedFailing">This failure made the company reach FailureFlagThreshold failures in a row.</param>
-    private sealed record CompanyOutcome(int Seen, IReadOnlyList<long> NewJobIds, string? Error, bool StartedFailing = false);
+    private sealed record CompanyOutcome(int Seen, int Created, string? Error, bool StartedFailing = false);
 
     private async Task AlertAsync(string subject, IReadOnlyList<string> lines)
     {
@@ -326,7 +320,7 @@ public sealed class FetchProcessor
     {
         string? error = fetched.IsSuccess ? null : fetched.Error ?? fetched.Failure.ToString();
         var seen = 0;
-        var newJobIds = new List<long>();
+        var created = 0;
         var startedFailing = false;
 
         if (fetched.IsSuccess)
@@ -342,7 +336,7 @@ public sealed class FetchProcessor
                     jobs = jobs.Where(j => j.PostedAt is not null).ToList();
 
                 foreach (var batch in jobs.Chunk(Math.Max(1, _options.UpsertBatchSize)))
-                    newJobIds.AddRange(await UpsertAsync(company.Id, batch, ct));
+                    created += await StoreBatchAsync(company.Id, batch, ct);
 
                 // Step 5: only now that this company's fetch worked, so an outage never deactivates real jobs.
                 await _db.Jobs
@@ -384,7 +378,34 @@ public sealed class FetchProcessor
                 _logger.LogInformation("Fetch: {Company} failed: {Error}", company.Name, message);
         }
 
-        return new CompanyOutcome(seen, newJobIds, error, startedFailing);
+        return new CompanyOutcome(seen, created, error, startedFailing);
+    }
+
+    /// <summary>
+    /// Steps 4 and 7 for one batch, in one transaction, so a job is never stored without its role matches: an existing
+    /// job is not matched again, so a run that stopped in between would hide it for ever. New jobs are matched, and
+    /// known ones whose title changed. Returns how many jobs are new.
+    /// </summary>
+    private async Task<int> StoreBatchAsync(int companyId, FetchedJob[] batch, CancellationToken ct)
+    {
+        await using var tx = await _db.Database.BeginTransactionAsync(ct);
+
+        var externalIds = batch.Select(j => j.ExternalId).ToList();
+        var titles = batch.ToDictionary(j => j.ExternalId, j => j.Title);
+        var stored = await _db.Jobs.AsNoTracking()
+            .Where(j => j.CompanyId == companyId && externalIds.Contains(j.ExternalId))
+            .Select(j => new { j.Id, j.ExternalId, j.Title }).ToListAsync(ct);
+        var retitled = stored.Where(j => titles[j.ExternalId] != j.Title).Select(j => j.Id).ToList();
+
+        var inserted = await UpsertAsync(companyId, batch, ct);
+        if (retitled.Count > 0)
+            await _db.JobRoleMatches.Where(m => retitled.Contains(m.JobId)).ExecuteDeleteAsync(ct);
+        // By id, not by first_seen_at, because a job posted long ago is stored with its old first_seen_at.
+        if (inserted.Count + retitled.Count > 0)
+            await JobRoleMatcher.MatchJobsAsync(_db, [.. inserted, .. retitled], ct);
+
+        await tx.CommitAsync(ct);
+        return inserted.Count;
     }
 
     /// <summary>
@@ -402,6 +423,8 @@ public sealed class FetchProcessor
         var titles = batch.Select(j => j.Title).ToArray();
         var locations = batch.Select(j => j.Location).ToArray();
         var modes = batch.Select(j => j.WorkMode).ToArray();
+        // As text, because unnest would flatten an array of arrays.
+        var countries = batch.Select(j => string.Join(',', RemoteRegions.For(j.WorkMode, j.Location, j.Title))).ToArray();
         var departments = batch.Select(j => j.Department).ToArray();
         var urls = batch.Select(j => j.Url).ToArray();
         var descriptions = batch.Select(j => j.DescriptionText).ToArray();
@@ -412,17 +435,17 @@ public sealed class FetchProcessor
 
         // xmax = 0 is true for a row that was inserted and false for one that was updated by ON CONFLICT.
         var rows = await _db.Database.SqlQuery<UpsertedJob>($"""
-            INSERT INTO jobs (company_id, external_id, title, location, work_mode, department, url,
+            INSERT INTO jobs (company_id, external_id, title, location, work_mode, remote_countries, department, url,
                               description_text, posted_at, first_seen_at, last_seen_at, is_active)
-            SELECT {companyId}, x.external_id, x.title, x.location, x.work_mode, x.department, x.url,
+            SELECT {companyId}, x.external_id, x.title, x.location, x.work_mode, string_to_array(x.remote_countries, ','), x.department, x.url,
                    x.description_text, x.posted_at,
                    CASE WHEN x.posted_at < now() - ({oldAfterHours} * interval '1 hour') THEN x.posted_at ELSE now() END,
                    now(), true
-            FROM unnest({externalIds}, {titles}, {locations}, {modes}, {departments}, {urls}, {descriptions}, {posted})
-                 AS x(external_id, title, location, work_mode, department, url, description_text, posted_at)
+            FROM unnest({externalIds}, {titles}, {locations}, {modes}, {countries}, {departments}, {urls}, {descriptions}, {posted})
+                 AS x(external_id, title, location, work_mode, remote_countries, department, url, description_text, posted_at)
             ON CONFLICT (company_id, external_id) DO UPDATE
               SET last_seen_at = now(), is_active = true, title = EXCLUDED.title, location = EXCLUDED.location,
-                  work_mode = EXCLUDED.work_mode, department = EXCLUDED.department, url = EXCLUDED.url,
+                  work_mode = EXCLUDED.work_mode, remote_countries = EXCLUDED.remote_countries, department = EXCLUDED.department, url = EXCLUDED.url,
                   description_text = EXCLUDED.description_text
             RETURNING id AS "Id", (xmax = 0) AS "Inserted"
             """).ToListAsync(ct);

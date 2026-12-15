@@ -110,6 +110,8 @@ When `Workers__Enabled=true`, the backend runs a recovery step at startup, befor
 
 Also done: D) stuck `sending` emails go back to `ready` or become `failed`, E) stale `ready` emails become `failed`, F) orphan `running` fetch runs become `failed`. For D and E the jobs are released by deleting that delivery's `user_job_deliveries` rows.
 
+Rows that are not stuck long enough at startup are repaired later: the prepare and send workers repeat steps 1, 2 and D before each run.
+
 It logs one line, for example `Startup recovery done: 0 reset, 0 failed, 0 skipped`. If the database is unreachable the backend fails to start. Thresholds are in the `Recovery` section of `backend/src/JobAlert.Api/appsettings.json` (defaults 15 minutes, 3 hours, 3 attempts). With workers disabled (for example API-only), neither migrations nor recovery run.
 
 ## Run without Docker

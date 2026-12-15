@@ -21,11 +21,16 @@ public enum BrevoOutcome { Bounced, Complained, Unsubscribed, Ignored, NotFound 
 /// The delivery is found by its Message-ID, which the send worker sets and stores in provider_message_id. Only a "sent"
 /// email changes status, so the same event twice changes nothing. A complaint or an unsubscribe also unsubscribes the
 /// user, found by the delivery or else by the email address: they do not want our emails, whichever email it was.
+/// An address that does not exist pauses the user's alerts, because sending to it every day harms the reputation of
+/// our own address. The user sees them paused on the dashboard, and switching them on tries again.
 /// </remarks>
 public sealed class BrevoEvents(AppDbContext db, ILogger<BrevoEvents> logger)
 {
     // "hard_bounce": the address does not exist. "invalid_email" and "blocked": Brevo refused to send it.
     private static readonly string[] BounceEvents = ["hard_bounce", "invalid_email", "blocked"];
+
+    // Not "blocked": Brevo also sends that for a problem on our side, which must not pause everyone's alerts.
+    private static readonly string[] DeadAddressEvents = ["hard_bounce", "invalid_email"];
 
     public async Task<BrevoOutcome> HandleAsync(BrevoEvent e, CancellationToken ct)
     {
@@ -54,9 +59,19 @@ public sealed class BrevoEvents(AppDbContext db, ILogger<BrevoEvents> logger)
             else
             {
                 var status = isBounce ? "bounced" : "complained";
-                await db.EmailDeliveries.Where(d => d.Id == delivery.Id && d.Status == "sent")
+                await using var tx = await db.Database.BeginTransactionAsync(ct);
+                var marked = await db.EmailDeliveries.Where(d => d.Id == delivery.Id && d.Status == "sent")
                     .ExecuteUpdateAsync(set => set.SetProperty(d => d.Status, status)
                         .SetProperty(d => d.Error, $"Brevo: {kind}"), ct);
+                // Only the first time: the same event again must not undo the user switching their alerts back on.
+                if (marked > 0 && DeadAddressEvents.Contains(kind))
+                {
+                    await db.Users.Where(u => u.Id == delivery.UserId && u.AlertsEnabled).ExecuteUpdateAsync(set => set
+                        .SetProperty(u => u.AlertsEnabled, false)
+                        .SetProperty(u => u.UpdatedAt, DateTimeOffset.UtcNow), ct);
+                    logger.LogInformation("Brevo {Event}: the alerts of a user were paused", kind);
+                }
+                await tx.CommitAsync(ct);
             }
             if (isBounce) return BrevoOutcome.Bounced;
         }

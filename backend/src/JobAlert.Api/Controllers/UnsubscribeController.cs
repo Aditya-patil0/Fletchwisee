@@ -20,12 +20,12 @@ public class UnsubscribeController(UnsubscribeLinks links, AppDbContext db) : Co
 {
     /// <summary>
     /// Sets users.unsubscribed_at. Doing it again changes nothing. The body is ignored: mail apps send
-    /// "List-Unsubscribe=One-Click" as a form, the page sends nothing. 204, or 400 for a token that is not ours.
+    /// "List-Unsubscribe=One-Click" as a form, urlencoded or multipart (RFC 8058), and the page sends nothing. So there is no
+    /// [Consumes] here: a type it does not list would be refused. 204, or 400 for a token that is not ours.
     /// </summary>
     [HttpPost]
     [EnableRateLimiting(RateLimits.SignIn)]
     [IgnoreAntiforgeryToken]
-    [Consumes("application/x-www-form-urlencoded", "application/json", "text/plain", IsOptional = true)]
     public async Task<IActionResult> Unsubscribe([FromQuery] string? token, CancellationToken ct)
     {
         if (links.Read(token) is not { } userId)

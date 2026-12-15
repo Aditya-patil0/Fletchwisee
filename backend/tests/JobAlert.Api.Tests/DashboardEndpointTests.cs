@@ -52,7 +52,7 @@ public class DashboardEndpointTests(PostgresFixture pg)
     /// <summary>Adds a job and returns its id. By default one that matches <see cref="OnboardedClientAsync"/>.</summary>
     private static async Task<long> AddJobAsync(
         AppDbContext db, string title, string workMode = "hybrid", string? location = "Pune, India", short companyType = 2,
-        int role = Backend, double daysOld = 1, bool active = true)
+        int role = Backend, double daysOld = 1, bool active = true, string[]? countries = null)
     {
         var company = await db.Companies.FirstOrDefaultAsync(c => c.CompanyTypeId == companyType);
         if (company is null)
@@ -62,7 +62,7 @@ public class DashboardEndpointTests(PostgresFixture pg)
         }
         var job = new Job
         {
-            CompanyId = company.Id, ExternalId = Guid.NewGuid().ToString("N"), Title = title, Location = location, WorkMode = workMode,
+            CompanyId = company.Id, ExternalId = Guid.NewGuid().ToString("N"), Title = title, Location = location, WorkMode = workMode, RemoteCountries = countries ?? [],
             Url = "https://jobs.example.com/1", DescriptionText = new string('x', 5000), IsActive = active,
             FirstSeenAt = DateTimeOffset.UtcNow.AddDays(-daysOld),
         };
@@ -92,7 +92,7 @@ public class DashboardEndpointTests(PostgresFixture pg)
         Assert.Equal("asha@example.com", dashboard.GetProperty("user").GetProperty("email").GetString());
         foreach (var part in new[] { "profile", "preferences", "skills" })
             Assert.Equal(JsonValueKind.Null, dashboard.GetProperty(part).ValueKind);
-        Assert.Equal(8, dashboard.GetProperty("roles").GetArrayLength());
+        Assert.Equal(9, dashboard.GetProperty("roles").GetArrayLength());
         Assert.Empty(Titles(dashboard));
     }
 
@@ -216,6 +216,19 @@ public class DashboardEndpointTests(PostgresFixture pg)
         }
         Assert.Equal("You already had today's on-demand email. You can ask again tomorrow.", await Title(await client.PostAsync(Url, null)));
 
+        // One that is still waiting is on its way; one that failed does not use up the day.
+        await using (var db = api.NewContext())
+            await db.EmailDeliveries.ExecuteUpdateAsync(s => s.SetProperty(e => e.Status, "ready"));
+        Assert.Equal("Your on-demand email is already on its way.", await Title(await client.PostAsync(Url, null)));
+        await using (var db = api.NewContext())
+            await db.EmailDeliveries.ExecuteUpdateAsync(s => s.SetProperty(e => e.Status, "failed"));
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsync(Url, null)).StatusCode);
+        await using (var db = api.NewContext())
+        {
+            Assert.False(await db.EmailDeliveries.AnyAsync()); // out of the way of the new one
+            Assert.Equal("pending", (await db.NotificationSchedules.SingleAsync(s => s.SlotType == "on_demand")).Status);
+        }
+
         Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsJsonAsync("/api/me/alerts", new { enabled = false })).StatusCode);
         Assert.Equal("Your alerts are paused. Switch them on first.", await Title(await client.PostAsync(Url, null)));
     }
@@ -265,6 +278,8 @@ public class DashboardEndpointTests(PostgresFixture pg)
         await using var db = api.NewContext();
         await AddJobAsync(db, "Older match", daysOld: 5);
         await AddJobAsync(db, "Remote anywhere", workMode: "remote", location: "Berlin", role: Frontend, daysOld: 2);
+        await AddJobAsync(db, "Remote in another country", workMode: "remote", location: "Remote - US", countries: ["US"]);
+        await AddJobAsync(db, "Remote in India", workMode: "remote", location: "Remote - India", daysOld: 3, countries: ["IN", "SG"]);
         await AddJobAsync(db, "Other city", location: "Mumbai, India");
         await AddJobAsync(db, "Other work mode", workMode: "onsite");
         await AddJobAsync(db, "Other role", role: 5);
@@ -274,12 +289,54 @@ public class DashboardEndpointTests(PostgresFixture pg)
 
         var dashboard = await GetAsync(await OnboardedClientAsync(api));
 
-        Assert.Equal(["Remote anywhere", "Older match"], Titles(dashboard));
+        Assert.Equal(["Remote anywhere", "Remote in India", "Older match"], Titles(dashboard));
         Assert.False(dashboard.GetProperty("hasMoreJobs").GetBoolean());
         var job = dashboard.GetProperty("jobs")[0];
         Assert.Equal("Company 2", job.GetProperty("company").GetString());
         Assert.Equal("product", job.GetProperty("companyType").GetString());
         Assert.Equal(400, job.GetProperty("summary").GetString()!.Length);
+    }
+
+    [Fact]
+    public async Task Hides_the_jobs_of_a_company_that_is_switched_off()
+    {
+        await using var api = await NewApiAsync();
+        await using var db = api.NewContext();
+        await AddJobAsync(db, "Matching");
+        await db.Companies.ExecuteUpdateAsync(s => s.SetProperty(c => c.IsActive, false));
+
+        Assert.Empty(Titles(await GetAsync(await OnboardedClientAsync(api))));
+    }
+
+    [Fact]
+    public async Task Deleting_the_account_leaves_no_name_or_email_behind()
+    {
+        await using var api = await NewApiAsync();
+        var client = await OnboardedClientAsync(api);
+        await using var db = api.NewContext();
+        var id = await db.Users.Select(u => u.Id).SingleAsync();
+        const string Snapshot = """{"email":"asha@example.com","fullName":"Asha Iyer"}""";
+        db.AuditLogs.AddRange(
+            new AuditLog { Action = "user.plan", EntityType = "user", EntityId = id.ToString(), BeforeJson = Snapshot, AfterJson = Snapshot },
+            new AuditLog { Action = "company.create", EntityType = "company", EntityId = "1", AfterJson = """{"name":"Acme"}""" });
+        Payment Unmatched(string n, string email) => new()
+        {
+            Id = Guid.NewGuid(), ProviderPaymentId = n, Email = email, AmountPaise = 100, Status = "review",
+            RawPayload = $$"""{"email":"{{email}}"}""", CreatedAt = DateTimeOffset.UtcNow,
+        };
+        db.Payments.AddRange(Unmatched("pay_1", "asha@example.com"), Unmatched("pay_2", "ravi@example.com"));
+        await db.SaveChangesAsync();
+
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync("/api/me")).StatusCode);
+
+        await using var read = api.NewContext();
+        Assert.Empty(read.Users);
+        var log = await read.AuditLogs.OrderBy(a => a.Id).ToListAsync();
+        Assert.Equal(("user.plan", null, null), (log[0].Action, log[0].BeforeJson, log[0].AfterJson));
+        Assert.Contains("Acme", log[1].AfterJson);
+        var payments = await read.Payments.OrderBy(p => p.ProviderPaymentId).ToListAsync();
+        Assert.Equal((null, null), (payments[0].Email, payments[0].RawPayload));
+        Assert.Equal("ravi@example.com", payments[1].Email);
     }
 
     [Fact]

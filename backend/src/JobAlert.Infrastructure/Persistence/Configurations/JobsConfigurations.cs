@@ -53,6 +53,7 @@ internal class JobConfiguration : IEntityTypeConfiguration<Job>
         b.Property(x => x.Title).HasMaxLength(500).IsRequired();
         b.Property(x => x.Location).HasMaxLength(300);
         b.Property(x => x.WorkMode).HasMaxLength(10).HasDefaultValue("unknown");
+        b.Property(x => x.RemoteCountries).HasDefaultValueSql("'{}'");
         b.Property(x => x.Department).HasMaxLength(200);
         b.Property(x => x.Url).IsRequired();
         b.Property(x => x.DescriptionText);

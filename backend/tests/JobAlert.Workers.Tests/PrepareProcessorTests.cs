@@ -1,7 +1,9 @@
 using JobAlert.Core.Entities;
 using JobAlert.Infrastructure.Persistence;
 using JobAlert.Workers.Prepare;
+using JobAlert.Workers.Recovery;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -78,12 +80,13 @@ public class PrepareProcessorTests(PostgresFixture pg) : IAsyncLifetime
     /// <summary>Adds a job at a product company that matches the backend role.</summary>
     private async Task<long> AddJobAsync(
         string title = "Backend Engineer", double hoursAgo = 1, short companyType = Product, int[]? roles = null,
-        string? location = "Pune, India", string workMode = "onsite", bool active = true)
+        string? location = "Pune, India", string workMode = "onsite", bool active = true,
+        string[]? countries = null)
     {
         var job = new Job
         {
             CompanyId = await _db.Companies.Where(c => c.CompanyTypeId == companyType).Select(c => c.Id).SingleAsync(),
-            ExternalId = Guid.NewGuid().ToString("N"), Title = title, Location = location, WorkMode = workMode,
+            ExternalId = Guid.NewGuid().ToString("N"), Title = title, Location = location, WorkMode = workMode, RemoteCountries = countries ?? [],
             Url = "https://example.com/job", IsActive = active,
             FirstSeenAt = Now.AddHours(-hoursAgo), LastSeenAt = Now,
         };
@@ -181,6 +184,42 @@ public class PrepareProcessorTests(PostgresFixture pg) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Jobs_of_a_company_that_is_switched_off_are_not_sent()
+    {
+        await AddUserAsync();
+        await AddJobAsync();
+        await _db.Companies.ExecuteUpdateAsync(s => s.SetProperty(c => c.IsActive, false));
+
+        Assert.Equal(new PrepareBatchResult(1, 1, 0, 0, 0, 0, Empty: 1), await RunAsync());
+    }
+
+    [Fact]
+    public async Task The_worker_takes_over_a_row_that_a_crash_left_behind()
+    {
+        var user = await AddUserAsync();
+        var busy = await AddUserAsync();
+        var job = await AddJobAsync();
+        Task LockAsync(User u, int minutesAgo) => _db.NotificationSchedules.Where(s => s.UserId == u.Id).ExecuteUpdateAsync(set => set
+            .SetProperty(s => s.Status, "processing").SetProperty(s => s.Attempts, (short)1)
+            .SetProperty(s => s.LockedAt, DateTimeOffset.UtcNow.AddMinutes(-minutesAgo)));
+        await LockAsync(user, 16);
+        await LockAsync(busy, 14); // maybe another instance
+        var services = new ServiceCollection().AddLogging();
+        services.AddOptions<RecoveryOptions>();
+        services.AddOptions<PrepareOptions>();
+        services.AddScoped(_ => PostgresFixture.NewContext(_cs)).AddScoped<StuckWorkRepair>().AddScoped<PrepareProcessor>();
+        await using var provider = services.BuildServiceProvider();
+        using var worker = ActivatorUtilities.CreateInstance<PrepareWorker>(provider);
+
+        await worker.StartAsync(default);
+        for (var i = 0; i < 100 && (await SlotAsync(user.Id)).Status != "idle"; i++) await Task.Delay(100);
+        await worker.StopAsync(default);
+
+        Assert.Equal([job], await SentJobsAsync(user.Id));
+        Assert.Equal("processing", (await SlotAsync(busy.Id)).Status);
+    }
+
+    [Fact]
     public async Task Tells_the_user_when_there_is_no_new_job()
     {
         var user = await AddUserAsync();
@@ -225,6 +264,26 @@ public class PrepareProcessorTests(PostgresFixture pg) : IAsyncLifetime
         await RunAsync();
 
         Assert.Equal([hybrid, remote], await SentJobsAsync(user.Id));
+    }
+
+    [Theory]
+    [InlineData(null)] // no country given: India
+    [InlineData("IN")]
+    public async Task A_remote_job_must_be_open_to_the_users_country(string? country)
+    {
+        // With and without a city the rule is the same.
+        var pune = await AddUserAsync(user: u => u.PhoneCountry = country, preferences: p => p.PreferredLocations = ["Pune, Maharashtra"]);
+        var remoteOnly = await AddUserAsync(user: u => u.PhoneCountry = country, preferences: p => p.WorkModes = ["remote"]);
+        var american = await AddUserAsync(user: u => u.PhoneCountry = "US", preferences: p => p.WorkModes = ["remote"]);
+        var anywhere = await AddJobAsync(hoursAgo: 1, workMode: "remote", location: "Remote");
+        var india = await AddJobAsync(hoursAgo: 2, workMode: "remote", location: "Remote - India", countries: ["IN"]);
+        var us = await AddJobAsync(hoursAgo: 3, workMode: "remote", location: "Remote - US", countries: ["US"]);
+
+        await RunAsync();
+
+        Assert.Equal([anywhere, india], await SentJobsAsync(pune.Id));
+        Assert.Equal([anywhere, india], await SentJobsAsync(remoteOnly.Id));
+        Assert.Equal([anywhere, us], await SentJobsAsync(american.Id));
     }
 
     [Fact]

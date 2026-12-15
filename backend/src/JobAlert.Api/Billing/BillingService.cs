@@ -27,13 +27,14 @@ public sealed class BillingService(
     IPaymentProvider provider,
     IOptions<RazorpayOptions> options,
     PlanChanger planChanger,
+    SubscriptionExpiry expiry,
     ILogger<BillingService> logger)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly string[] LiveStatuses = ["active", "past_due"];
 
-    /// <summary>Razorpay statuses of a subscription that nothing more is charged for.</summary>
-    private static readonly string[] OverAtProvider = ["cancelled", "completed", "expired"];
+    /// <summary>How often a webhook is tried when another one changes the same rows at the same moment.</summary>
+    private const int WebhookAttempts = 3;
 
     private RazorpayOptions Settings => options.Value;
 
@@ -47,8 +48,12 @@ public sealed class BillingService(
 
         var now = DateTimeOffset.UtcNow;
         var running = await db.Subscriptions.AsNoTracking()
-            .Where(s => s.UserId == userId && (LiveStatuses.Contains(s.Status) || s.Status == "cancelled") && s.CurrentPeriodEnd > now)
+            .Where(s => s.UserId == userId && (LiveStatuses.Contains(s.Status) || (s.Status == "cancelled" && s.CurrentPeriodEnd > now)))
             .OrderByDescending(s => s.CurrentPeriodEnd).FirstOrDefaultAsync(ct);
+        // Razorpay still tries to collect the renewal, so a second plan now could be charged on top of it.
+        if (running is not null && running.CurrentPeriodEnd <= now)
+            return Outcome<SubscribeResult>.Fail(StatusCodes.Status409Conflict,
+                "The payment for your last plan is still open. Cancel that plan first, then choose another one.");
         if (running is not null)
             return Outcome<SubscribeResult>.Fail(StatusCodes.Status409Conflict,
                 $"You already have a paid plan, which runs until {running.CurrentPeriodEnd:d MMM yyyy}. You can choose another one after that.");
@@ -65,19 +70,24 @@ public sealed class BillingService(
         }
     }
 
-    /// <summary>Stops renewal. The plan stays until the end of the period that was paid for.</summary>
+    /// <summary>
+    /// Stops renewal. The plan stays until the end of the period that was paid for. While a failed renewal is retried,
+    /// there may be no such period left: then the plan ends now, and the user can choose another one at once.
+    /// </summary>
     public async Task<Outcome<bool>> CancelAsync(Guid userId, CancellationToken ct)
     {
         var now = DateTimeOffset.UtcNow;
         var subscription = await db.Subscriptions
-            .Where(s => s.UserId == userId && LiveStatuses.Contains(s.Status) && !s.CancelAtPeriodEnd && s.CurrentPeriodEnd > now)
+            .Where(s => s.UserId == userId && LiveStatuses.Contains(s.Status) && (!s.CancelAtPeriodEnd || s.Status == "past_due"))
             .OrderByDescending(s => s.CurrentPeriodEnd).FirstOrDefaultAsync(ct);
         if (subscription is null)
             return Outcome<bool>.Fail(StatusCodes.Status404NotFound, "You have no paid plan to cancel.");
 
+        var unpaid = subscription.Status == "past_due";
         try
         {
-            await provider.CancelAtPeriodEndAsync(subscription.ProviderSubscriptionId, ct);
+            if (unpaid) await expiry.EndAtProviderAsync(subscription.ProviderSubscriptionId, ct);
+            else await provider.CancelAtPeriodEndAsync(subscription.ProviderSubscriptionId, ct);
         }
         catch (PaymentProviderException ex)
         {
@@ -85,6 +95,7 @@ public sealed class BillingService(
             return Outcome<bool>.Fail(StatusCodes.Status502BadGateway, "Could not cancel just now. Please try again.");
         }
 
+        if (unpaid) subscription.Status = "cancelled";
         subscription.CancelAtPeriodEnd = true;
         subscription.UpdatedAt = now;
         db.AuditLogs.Add(new AuditLog
@@ -92,6 +103,7 @@ public sealed class BillingService(
             ActorUserId = userId, Action = "billing.cancel", EntityType = "user", EntityId = userId.ToString(),
             AfterJson = JsonSerializer.Serialize(new { cancelAtPeriodEnd = true, subscription.CurrentPeriodEnd }, Json),
         });
+        if (unpaid && subscription.CurrentPeriodEnd <= now) await expiry.ExpireAsync(subscription, ct);
         await db.SaveChangesAsync(ct);
         return Outcome<bool>.Ok(true);
     }
@@ -103,26 +115,21 @@ public sealed class BillingService(
     /// </summary>
     public async Task<string?> EndSubscriptionsForDeletionAsync(Guid userId, CancellationToken ct)
     {
-        // Every one Razorpay may still charge, also a renewal being retried after its period ended.
+        // Every one Razorpay may still charge, also a renewal being retried after its period ended, and one that expired
+        // here without being ended there.
         var subscriptions = await db.Subscriptions
-            .Where(s => s.UserId == userId && LiveStatuses.Contains(s.Status))
+            .Where(s => s.UserId == userId && (LiveStatuses.Contains(s.Status) || (s.Status == "expired" && !s.CancelAtPeriodEnd)))
             .ToListAsync(ct);
         foreach (var subscription in subscriptions)
         {
             try
             {
-                await provider.CancelNowAsync(subscription.ProviderSubscriptionId, ct);
+                await expiry.EndAtProviderAsync(subscription.ProviderSubscriptionId, ct);
             }
             catch (PaymentProviderException ex)
             {
-                // Razorpay may refuse because the subscription is already over, while our row still says it runs (a
-                // webhook that was lost or late). Then there is nothing left to cancel, and the user must not be stuck.
-                if (!await IsOverAtProviderAsync(subscription.ProviderSubscriptionId, ct))
-                {
-                    logger.LogError(ex, "Could not end subscription {SubscriptionId} before deleting its user", subscription.ProviderSubscriptionId);
-                    return "We could not cancel your paid plan just now, so your account is not deleted yet. Please try again in a few minutes.";
-                }
-                logger.LogWarning(ex, "Subscription {SubscriptionId} was already over at the provider", subscription.ProviderSubscriptionId);
+                logger.LogError(ex, "Could not end subscription {SubscriptionId} before deleting its user", subscription.ProviderSubscriptionId);
+                return "We could not cancel your paid plan just now, so your account is not deleted yet. Please try again in a few minutes.";
             }
             subscription.Status = "cancelled";
             subscription.CancelAtPeriodEnd = true;
@@ -131,21 +138,6 @@ public sealed class BillingService(
             logger.LogInformation("Ended subscription {SubscriptionId} because its user deletes their account", subscription.ProviderSubscriptionId);
         }
         return null;
-    }
-
-    /// <summary>True only when the provider itself says the subscription is over. Any doubt, such as a failed call, is false.</summary>
-    private async Task<bool> IsOverAtProviderAsync(string subscriptionId, CancellationToken ct)
-    {
-        try
-        {
-            var status = await provider.GetStatusAsync(subscriptionId, ct);
-            return OverAtProvider.Contains(status, StringComparer.OrdinalIgnoreCase);
-        }
-        catch (PaymentProviderException ex)
-        {
-            logger.LogError(ex, "Could not read the status of subscription {SubscriptionId}", subscriptionId);
-            return false;
-        }
     }
 
     /// <summary>The signature Razorpay puts in X-Razorpay-Signature: HMAC SHA256 of the body, in hex.</summary>
@@ -171,26 +163,48 @@ public sealed class BillingService(
 
         using (document)
         {
-            try
+            for (var attempt = 1; ; attempt++)
             {
-                // The event id is remembered only when the event changed something. One that was ignored, for example
-                // for a plan that is not set up yet, can then be delivered again and handled once that is fixed.
-                var changed = await ApplyEventAsync(document.RootElement, body, ct);
-                if (changed)
-                {
-                    if (!string.IsNullOrWhiteSpace(eventId))
-                        db.WebhookEvents.Add(new WebhookEvent { Id = eventId.Trim(), ReceivedAt = DateTimeOffset.UtcNow });
-                    await db.SaveChangesAsync(ct);
-                }
-            }
-            catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
-            {
-                // The same event, or the same payment, came twice at once. The first one did the work.
-                db.ChangeTracker.Clear();
-                logger.LogInformation("Razorpay event {EventId} was already handled", eventId);
+                if (await TryApplyAsync(document.RootElement, body, eventId, lastAttempt: attempt == WebhookAttempts, ct)) break;
             }
         }
         return WebhookOutcome.Done;
+    }
+
+    /// <summary>
+    /// Applies an event and saves everything it changed together. False: another event got in the way, so nothing was
+    /// saved and this one must be applied again. On the last attempt the error is thrown instead, so Razorpay gets a
+    /// 500 and delivers the event again later.
+    /// </summary>
+    private async Task<bool> TryApplyAsync(JsonElement root, string body, string? eventId, bool lastAttempt, CancellationToken ct)
+    {
+        try
+        {
+            // The event id is remembered only when the event changed something. One that was ignored, for example
+            // for a plan that is not set up yet, can then be delivered again and handled once that is fixed.
+            var changed = await ApplyEventAsync(root, body, ct);
+            if (changed)
+            {
+                if (!string.IsNullOrWhiteSpace(eventId))
+                    db.WebhookEvents.Add(new WebhookEvent { Id = eventId.Trim(), ReceivedAt = DateTimeOffset.UtcNow });
+                await db.SaveChangesAsync(ct);
+            }
+            return true;
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            db.ChangeTracker.Clear();
+            var id = eventId?.Trim();
+            if (!string.IsNullOrEmpty(id) && await db.WebhookEvents.AnyAsync(e => e.Id == id, ct))
+            {
+                logger.LogInformation("Razorpay event {EventId} was already handled", eventId);
+                return true;
+            }
+            // Another event stored the same subscription or payment first: "activated" and "charged" of a new plan come
+            // at the same moment. Applied again, this one finds those rows and adds what is still missing.
+            if (lastAttempt) throw;
+            return false;
+        }
     }
 
     private async Task<bool> ApplyEventAsync(JsonElement root, string body, CancellationToken ct)

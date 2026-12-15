@@ -53,6 +53,26 @@ public class BrevoWebhookEndpointTests(PostgresFixture pg)
         Assert.Equal(("bounced", (DateTimeOffset?)null), await StateAsync(api));
     }
 
+    [Theory]
+    [InlineData("hard_bounce", false)]
+    [InlineData("invalid_email", false)]
+    [InlineData("blocked", true)] // can be a problem on our side
+    public async Task A_dead_address_pauses_the_alerts_until_the_user_switches_them_on(string kind, bool stillOn)
+    {
+        var (api, _, _) = await SetUpAsync();
+        await using var _api = api;
+        async Task<bool> AlertsOnAsync() { await using var db = api.NewContext(); return (await db.Users.SingleAsync()).AlertsEnabled; }
+
+        await api.CreateClient().PostAsJsonAsync(Url, Event(kind));
+        Assert.Equal(stillOn, await AlertsOnAsync());
+
+        // The user switches them on; Brevo sending the same event again does not undo that.
+        await using (var db = api.NewContext())
+            await db.Users.ExecuteUpdateAsync(s => s.SetProperty(u => u.AlertsEnabled, true));
+        await api.CreateClient().PostAsJsonAsync(Url, Event(kind));
+        Assert.True(await AlertsOnAsync());
+    }
+
     [Fact]
     public async Task A_spam_complaint_marks_the_email_and_unsubscribes_the_user()
     {
