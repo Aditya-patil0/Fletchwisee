@@ -49,7 +49,12 @@ export function DashboardPlanTab({
   const canBuy = billing.availablePlans.length > 0;
   // Someone with a paid plan, even a cancelled one, buys again only after it ends.
   const hasPaidPlan = subscription !== null;
-  const isEnding = subscription?.status === 'cancelled' || subscription?.cancelAtPeriodEnd === true;
+  const isUnpaid = subscription?.status === 'past_due';
+  const isEnding =
+    !isUnpaid && (subscription?.status === 'cancelled' || subscription?.cancelAtPeriodEnd === true);
+  // An unpaid renewal has no paid days left: cancelling then ends the plan at once. (A state, as render must be pure.)
+  const [openedAt] = useState(() => Date.now());
+  const isOverdue = subscription !== null && new Date(subscription.periodEnd).getTime() <= openedAt;
   // The plan chosen in onboarding opens its payment page, if it can still be bought.
   const [checkoutPlan, setCheckoutPlan] = useState<PlanId | null>(() =>
     startWith && !hasPaidPlan && billing.availablePlans.includes(startWith) ? startWith : null
@@ -95,8 +100,8 @@ export function DashboardPlanTab({
 
       {subscription && (
         <p role="status" className={`rounded-[12px] border px-4 py-3 text-[13px] ${panel}`}>
-          {subscription.status === 'past_due'
-            ? `Your last payment did not go through. Your ${plans[subscription.plan as PlanId]?.name ?? ''} plan ends on ${formatDate(subscription.periodEnd)} unless it does.`
+          {isUnpaid
+            ? `Your last payment did not go through. Your ${plans[subscription.plan as PlanId]?.name ?? ''} plan ends ${isOverdue ? 'soon' : `on ${formatDate(subscription.periodEnd)}`} unless it does. To pay another way or change plans, cancel it first.`
             : isEnding
               ? `Your ${plans[subscription.plan as PlanId]?.name ?? ''} plan will not renew. It stays active until ${formatDate(subscription.periodEnd)}.`
               : `Your ${plans[subscription.plan as PlanId]?.name ?? ''} plan renews on ${formatDate(subscription.periodEnd)}.`}
@@ -172,13 +177,14 @@ export function DashboardPlanTab({
                 </p>
               )}
 
-              {isCurrent && subscription && !isEnding && subscription.status === 'active' && (
+              {isCurrent && subscription && !isEnding && (
                 <div className="mt-3">
                   {confirmingCancel ? (
                     <div className="flex flex-col gap-2">
                       <p className={`text-[12px] ${mutedText}`}>
-                        Your plan stays until {formatDate(subscription.periodEnd)}. No refund for
-                        this period.
+                        {isOverdue
+                          ? 'Your plan ends now, and nothing more is charged.'
+                          : `Your plan stays until ${formatDate(subscription.periodEnd)}. No refund for this period.`}
                       </p>
                       <div className="flex gap-2">
                         <button

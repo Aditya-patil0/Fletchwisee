@@ -51,14 +51,19 @@ public sealed class RazorpayClient : IPaymentProvider
         using var _ = await PostAsync($"subscriptions/{Uri.EscapeDataString(subscriptionId)}/cancel", new { cancel_at_cycle_end = 0 }, cancellationToken);
     }
 
-    public async Task<string> GetStatusAsync(string subscriptionId, CancellationToken cancellationToken)
+    public async Task<ProviderSubscription> GetSubscriptionAsync(string subscriptionId, CancellationToken cancellationToken)
     {
         using var document = await SendAsync(
             () => _http.GetAsync($"subscriptions/{Uri.EscapeDataString(subscriptionId)}", cancellationToken), cancellationToken);
         return document.RootElement.TryGetProperty("status", out var status) && status.GetString() is { Length: > 0 } value
-            ? value
+            ? new ProviderSubscription(value, Time(document.RootElement, "current_start"), Time(document.RootElement, "current_end"))
             : throw new PaymentProviderException("Razorpay answered without a subscription status.");
     }
+
+    /// <summary>Razorpay sends times as Unix seconds, or null.</summary>
+    private static DateTimeOffset? Time(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var seconds) && seconds > 0
+            ? DateTimeOffset.FromUnixTimeSeconds(seconds) : null;
 
     private Task<JsonDocument> PostAsync(string path, object body, CancellationToken cancellationToken) =>
         SendAsync(() => _http.PostAsJsonAsync(path, body, cancellationToken), cancellationToken);

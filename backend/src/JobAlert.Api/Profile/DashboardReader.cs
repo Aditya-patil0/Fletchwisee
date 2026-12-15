@@ -50,7 +50,9 @@ public class DashboardReader(AppDbContext db, PhoneProtector phones, IOptions<Ra
                 // The paid plan that is running, in the same statement.
                 Subscription = (from s in db.Subscriptions
                                 join sp in db.Plans on s.PlanId equals sp.Id
-                                where s.UserId == u.Id && s.Status != "expired" && s.CurrentPeriodEnd > now
+                                where s.UserId == u.Id && s.Status != "expired"
+                                      // One whose renewal is still open is shown too, so the user can cancel it.
+                                      && (s.CurrentPeriodEnd > now || s.Status != "cancelled")
                                 orderby s.CurrentPeriodEnd descending
                                 select new { sp.Code, s.Status, s.CurrentPeriodEnd, s.CancelAtPeriodEnd }).FirstOrDefault(),
                 // The plans, in the same statement: three small rows.
