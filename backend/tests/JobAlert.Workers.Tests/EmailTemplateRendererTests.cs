@@ -51,6 +51,38 @@ public class EmailTemplateRendererTests
     }
 
     [Fact]
+    public void Free_links_the_upgrade_note_to_the_plan_page_with_the_real_count()
+    {
+        var model = Model("free", 3, 9) with { PlansUrl = "https://fletchwise.example/dashboard/plan" };
+        var mail = Renderer().Render(model);
+        Assert.Contains("+6 more", mail.HtmlBody);
+        Assert.Contains("href=\"https://fletchwise.example/dashboard/plan\"", mail.HtmlBody);
+        Assert.Contains("Upgrade to see them all: https://fletchwise.example/dashboard/plan", mail.TextBody);
+    }
+
+    [Theory]
+    [InlineData("free", true)]
+    [InlineData("pro", false)]
+    [InlineData("premium", false)]
+    public void An_alert_without_jobs_says_so_and_only_a_free_email_offers_the_upgrade(string plan, bool upgradeNote)
+    {
+        var model = Model(plan, 0, 0) with { SlotType = "evening", PlansUrl = "https://fletchwise.example/dashboard/plan" };
+        var mail = Renderer().Render(model);
+
+        Assert.Equal("No new jobs for your evening alert", mail.Subject);
+        Assert.Contains("no new jobs this time", mail.HtmlBody);
+        Assert.Contains("no new jobs this time", mail.TextBody);
+        Assert.Contains("Hi Sanket", mail.HtmlBody);
+        Assert.DoesNotContain("{{", mail.HtmlBody);
+        // The block is cut out of a paid plan email. In a free one its comment markers stay, which is harmless.
+        if (!upgradeNote) Assert.DoesNotContain("UPGRADE_", mail.HtmlBody);
+        Assert.Equal(upgradeNote, mail.HtmlBody.Contains("href=\"https://fletchwise.example/dashboard/plan\""));
+        Assert.Equal(upgradeNote, mail.TextBody.Contains("See plans:"));
+        Assert.Contains("href=\"https://fletchwise.example/unsubscribe?token=abc\"", mail.HtmlBody);
+        Assert.Contains(plan.ToUpperInvariant(), mail.HtmlBody);
+    }
+
+    [Fact]
     public void Free_hides_the_upgrade_block_when_nothing_is_hidden()
     {
         var mail = Renderer().Render(Model("free", 3, 3));
@@ -66,8 +98,8 @@ public class EmailTemplateRendererTests
             var html = Renderer().Render(Model(plan, 3, 9)).HtmlBody;
             Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, ">Unsubscribe<"));
             Assert.DoesNotContain("{{", html);
-            // the three job links and the unsubscribe link
-            Assert.Equal(4, System.Text.RegularExpressions.Regex.Matches(html, "href=").Count);
+            // the three job links and the unsubscribe link, and the "See plans" button of a free email
+            Assert.Equal(plan == "free" ? 5 : 4, System.Text.RegularExpressions.Regex.Matches(html, "href=").Count);
         }
     }
 

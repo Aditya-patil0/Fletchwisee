@@ -25,6 +25,13 @@ public class UnsubscribeLinksTests
     }
 
     [Fact]
+    public void The_plan_page_link_is_built_from_the_site_address_setting()
+    {
+        Assert.Equal("https://fletchwise.example/dashboard/plan", Links().PlansUrl);
+        Assert.Equal("https://app.example.com/dashboard/plan", Links(url: "https://app.example.com").PlansUrl);
+    }
+
+    [Fact]
     public void Changed_forged_or_foreign_tokens_are_refused()
     {
         var token = Links().TokenFor(Guid.NewGuid());
