@@ -531,6 +531,16 @@ describe('AdminDashboardView', () => {
       expect(api.state.calls.at(-1)).toBe('GET /api/admin/insights?days=7')
     })
 
+    it('counts on-demand emails in their own column, so the table adds up to the total', async () => {
+      renderAdmin('/admin/insights')
+      await screen.findByRole('region', { name: 'Emails delivered' })
+      fireEvent.click(screen.getByRole('button', { name: 'Show emails sent as a table' }))
+      const table = screen.getByRole('columnheader', { name: 'On demand' }).closest('table')!
+      // The last day: 2 morning, none in the afternoon or evening, 1 on demand, 3 in all.
+      const lastDay = within(table).getAllByRole('row').at(-1)!
+      expect(within(lastDay).getAllByRole('cell').map((cell) => cell.textContent)).toEqual(['2', '0', '0', '1', '3'])
+    })
+
     it('shows the reason when the insights cannot be loaded', async () => {
       renderAdmin('/admin/insights')
       vi.stubGlobal('fetch', async () => Response.json({ title: 'Insights are down' }, { status: 500 }))

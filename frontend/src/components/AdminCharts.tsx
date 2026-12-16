@@ -73,7 +73,7 @@ export function ColumnChart({
       </div>
 
       {showTable ? (
-        <div className="mt-3 max-h-[260px] overflow-auto">
+        <div className="mt-3 max-h-[260px] overflow-auto [scrollbar-gutter:stable]">
           <table className="w-full text-right text-[12.5px] tabular-nums">
             <thead>
               <tr className={mutedText}>

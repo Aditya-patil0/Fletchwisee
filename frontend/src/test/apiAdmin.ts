@@ -539,6 +539,7 @@ export function apiInsights(days: number): Insights {
       sentMorning: 2,
       sentAfternoon: 0,
       sentEvening: 0,
+      sentOnDemand: i === days - 1 ? 1 : 0,
       jobsNew: 5,
       jobsMatched: 3,
       revenuePaise: i === days - 1 ? 39900 : 0,

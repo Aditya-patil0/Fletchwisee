@@ -46,7 +46,8 @@ public class AdminInsightsEndpointTests(PostgresFixture pg)
             Email(user.Id, "morning", 0, "sent", sentAfterSeconds: 60),
             Email(user.Id, "evening", 0, "sent", sentAfterSeconds: 120),
             Email(user.Id, "morning", 1, "bounced", sentAfterSeconds: 30),
-            Email(user.Id, "afternoon", 1, "failed", sentAfterSeconds: null));
+            Email(user.Id, "afternoon", 1, "failed", sentAfterSeconds: null),
+            Email(user.Id, "on_demand", 0, "sent", sentAfterSeconds: 70));
         db.FetchRuns.AddRange(
             new FetchRun { SlotType = "morning", StartedAt = IndiaTime(1, 6), Status = "failed" },
             new FetchRun { SlotType = "morning", StartedAt = IndiaTime(1, 6).AddMinutes(20), Status = "success" }, // the retry
@@ -66,7 +67,7 @@ public class AdminInsightsEndpointTests(PostgresFixture pg)
 
     private static EmailDelivery Email(Guid userId, string slot, int daysAgo, string status, int? sentAfterSeconds)
     {
-        var queued = IndiaTime(daysAgo, slot == "morning" ? 7 : slot == "afternoon" ? 13 : 18);
+        var queued = IndiaTime(daysAgo, slot == "morning" ? 7 : slot == "afternoon" ? 13 : slot == "on_demand" ? 11 : 18);
         return new EmailDelivery
         {
             UserId = userId, SlotType = slot, LocalDate = DateOnly.FromDateTime(queued.Date), PlanCode = "pro", Status = status,
@@ -90,10 +91,12 @@ public class AdminInsightsEndpointTests(PostgresFixture pg)
         Assert.Equal((1, 0, 1, 3, 2), (today.GetProperty("sentMorning").GetInt32(), today.GetProperty("sentAfternoon").GetInt32(),
             today.GetProperty("sentEvening").GetInt32(), today.GetProperty("jobsNew").GetInt32(), today.GetProperty("jobsMatched").GetInt32()));
         Assert.Equal(1, yesterday.GetProperty("sentMorning").GetInt32()); // the bounced one was sent
+        Assert.Equal(1, today.GetProperty("sentOnDemand").GetInt32()); // counted on its own, not as a time of day
+        Assert.Equal(0, yesterday.GetProperty("sentOnDemand").GetInt32());
         Assert.Equal(0, days[0].GetProperty("jobsNew").GetInt32());
 
         var emails = insights.GetProperty("emails");
-        Assert.Equal((3, 1, 1, 0, 70), (emails.GetProperty("sent").GetInt32(), emails.GetProperty("failed").GetInt32(),
+        Assert.Equal((4, 1, 1, 0, 70), (emails.GetProperty("sent").GetInt32(), emails.GetProperty("failed").GetInt32(),
             emails.GetProperty("bounced").GetInt32(), emails.GetProperty("complained").GetInt32(),
             emails.GetProperty("averageSendDelaySeconds").GetInt32()));
 
