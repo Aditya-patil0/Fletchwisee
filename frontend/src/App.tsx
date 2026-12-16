@@ -128,7 +128,7 @@ const DEFAULT_SKILLS_COMPANIES: SkillsCompaniesData = {
 /** The parts of the dashboard that are not answers of the user. */
 type DashboardLists = Pick<
   Dashboard,
-  'roles' | 'jobs' | 'hasMoreJobs' | 'recentAlerts' | 'billing'
+  'roles' | 'jobs' | 'hasMoreJobs' | 'recentAlerts' | 'billing' | 'onDemandPending'
 >;
 
 /** How long the user must be away before coming back loads the jobs again. */
@@ -147,6 +147,7 @@ const NO_LISTS: DashboardLists = {
   hasMoreJobs: false,
   recentAlerts: [],
   billing: NO_BILLING,
+  onDemandPending: false,
 };
 
 /** The footer's short names of the policy pages. */
@@ -452,7 +453,9 @@ export default function App() {
       return;
     }
     try {
-      showNotification(await requestAlertNow());
+      const message = await requestAlertNow();
+      setLists((prev) => ({ ...prev, onDemandPending: true }));
+      showNotification(message);
     } catch (error) {
       showNotification(errorMessage(error));
     }
@@ -602,6 +605,7 @@ export default function App() {
           jobs={lists.jobs}
           hasMoreJobs={lists.hasMoreJobs}
           recentAlerts={lists.recentAlerts}
+          onDemandPending={lists.onDemandPending}
           billing={lists.billing}
           onBillingChange={handleBillingChange}
           checkoutPlan={checkoutAfterOnboarding}

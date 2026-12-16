@@ -224,12 +224,34 @@ describe('App', () => {
     await signIn()
     fireEvent.click(await screen.findByRole('button', { name: 'Send me new jobs now' }))
     expect(await screen.findByText('We are looking for new jobs for you.')).toBeInTheDocument()
+    // Until the email is sent, Recent alerts says so and the button cannot be pressed again.
+    expect(await screen.findByText(/Your on-demand email is on its way/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Send me new jobs now' })).toBeDisabled()
+  })
 
+  it('shows why an email now was refused, and keeps the button usable', async () => {
+    window.history.replaceState(null, '', '/dashboard/alerts')
+    const premium = {
+      ...FINISHED,
+      user: { ...FINISHED.user, plan: 'premium' },
+      billing: {
+        availablePlans: [],
+        subscription: null,
+        plans: [
+          { code: 'free', name: 'Free', priceInr: 0, alertsPerDay: 1, jobsPerEmail: 3, onDemand: false },
+          { code: 'pro', name: 'Pro', priceInr: 399, alertsPerDay: 3, jobsPerEmail: null, onDemand: false },
+          { code: 'premium', name: 'Premium', priceInr: 799, alertsPerDay: 3, jobsPerEmail: null, onDemand: true },
+        ],
+      },
+    }
+    answers['/api/auth/google'] = () => Response.json(premium)
     answers['/api/me/alerts/now'] = () =>
       Response.json({ title: 'Your on-demand email is already on its way.' }, { status: 409 })
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Send me new jobs now' })).toBeEnabled())
-    fireEvent.click(screen.getByRole('button', { name: 'Send me new jobs now' }))
+    render(<App />)
+    await signIn()
+    fireEvent.click(await screen.findByRole('button', { name: 'Send me new jobs now' }))
     expect(await screen.findByText('Your on-demand email is already on its way.')).toBeInTheDocument()
+    expect(screen.queryByText(/Your on-demand email is on its way/)).not.toBeInTheDocument()
   })
 
   it('opens the page in the address after sign-in, and follows the Back button', async () => {

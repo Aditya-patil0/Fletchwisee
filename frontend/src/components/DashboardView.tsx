@@ -40,6 +40,8 @@ interface DashboardViewProps {
   /** True if more jobs match than `jobs` holds. */
   hasMoreJobs: boolean;
   recentAlerts: RecentAlert[];
+  /** True while an on-demand email was asked for and is not sent yet. */
+  onDemandPending?: boolean;
   billing: Billing;
   /** Called with the new dashboard after a plan was bought or cancelled. */
   onBillingChange: (dashboard: Dashboard) => void;
@@ -96,6 +98,7 @@ export function DashboardView({
   jobs,
   hasMoreJobs,
   recentAlerts,
+  onDemandPending = false,
   billing,
   onBillingChange,
   checkoutPlan = null,
@@ -480,6 +483,7 @@ export function DashboardView({
               email={profile.email}
               enabled={alertsEnabled}
               recentAlerts={recentAlerts}
+              onDemandPending={onDemandPending}
               onEnabledChange={onAlertsEnabledChange}
               slots={alertSlots}
               maxSlots={plans[plan].limits.alertsPerDay}
