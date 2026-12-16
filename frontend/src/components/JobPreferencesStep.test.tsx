@@ -75,6 +75,7 @@ describe('JobPreferencesStep', () => {
     setProfileLimits({ skillsMin: 3, skillsMax: 6, locationsMax: 3, dreamCompaniesMax: 20 })
     setup({ preferredLocations: ['Pune', 'Mumbai'] })
     expect(screen.getByText('2/3 selected')).toBeInTheDocument()
+    expect(screen.getByText('Preferred locations (max 3)')).toBeInTheDocument()
     expect(screen.getByRole('combobox')).not.toBeDisabled()
   })
 

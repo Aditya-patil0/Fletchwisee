@@ -294,7 +294,9 @@ public class DashboardEndpointTests(PostgresFixture pg)
         var job = dashboard.GetProperty("jobs")[0];
         Assert.Equal("Company 2", job.GetProperty("company").GetString());
         Assert.Equal("product", job.GetProperty("companyType").GetString());
-        Assert.Equal(400, job.GetProperty("summary").GetString()!.Length);
+        var summary = job.GetProperty("summary").GetString()!;
+        Assert.Equal(401, summary.Length);
+        Assert.EndsWith("…", summary);
     }
 
     [Fact]

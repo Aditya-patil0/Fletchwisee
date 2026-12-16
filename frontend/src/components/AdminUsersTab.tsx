@@ -373,7 +373,7 @@ function UserPanel({ theme, id, onClose, onChanged }: UserPanelProps) {
           ))}
         </select>
         <span className={`mt-1 block text-[11.5px] font-normal ${mutedText}`}>
-          Billing does not exist yet, so this gives the plan for free. A smaller plan switches off
+          This gives the plan without a payment (Razorpay is not involved). A smaller plan switches off
           the later alert times.
         </span>
       </label>

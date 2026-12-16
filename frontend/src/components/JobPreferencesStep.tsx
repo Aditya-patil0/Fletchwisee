@@ -216,7 +216,7 @@ export function JobPreferencesStep({
                   htmlFor="preferred-locations-search"
                   className="text-[13px] font-semibold text-[#1B1F2A]"
                 >
-                  Preferred locations (max 2)
+                  Preferred locations (max {limits.locationsMax})
                 </label>
                 <span className="text-[12px] tabular-nums text-[#7D8496]">
                   {data.preferredLocations.length}/{limits.locationsMax} selected
