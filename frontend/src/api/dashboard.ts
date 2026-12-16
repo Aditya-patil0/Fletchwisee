@@ -49,6 +49,8 @@ export interface Dashboard {
   hasMoreJobs: boolean;
   recentAlerts: RecentAlert[];
   billing: Billing;
+  /** True while an on-demand email was asked for and has not been sent yet. */
+  onDemandPending: boolean;
 }
 
 /** The answer of the API. See `Dashboard.cs`. */
@@ -97,6 +99,7 @@ interface ApiDashboard {
   hasMoreJobs: boolean;
   recentAlerts: RecentAlert[];
   billing?: Billing;
+  onDemandPending?: boolean;
   /** How much the profile forms accept. Older answers do not have it. */
   limits?: ProfileLimits;
 }
@@ -175,6 +178,7 @@ export async function readDashboard(response: Response): Promise<Dashboard> {
     jobs: jobs.map(toJob),
     ...rest,
     billing: rest.billing ?? NO_BILLING,
+    onDemandPending: rest.onDemandPending ?? false,
   };
 }
 

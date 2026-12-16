@@ -17,6 +17,8 @@ public class AdminSettingsController : ControllerBase
 {
     private static readonly string[] VisibleSections = ["Google", "Email", "Workers", "Recovery", "Fetch", "Prepare", "Send"];
     private static readonly string[] MaskedKeys = ["Username", "Password", "ApiKey", "WebhookKey"];
+    // Any other setting whose name ends like this is masked too, so a secret added later is not shown by mistake.
+    private static readonly string[] MaskedSuffixes = ["Key", "Secret", "Password", "Token"];
 
     private readonly IConfiguration _configuration;
 
@@ -37,7 +39,8 @@ public class AdminSettingsController : ControllerBase
         foreach (var child in section.GetChildren())
         {
             var children = child.GetChildren().ToList();
-            if (MaskedKeys.Contains(child.Key, StringComparer.OrdinalIgnoreCase))
+            if (MaskedKeys.Contains(child.Key, StringComparer.OrdinalIgnoreCase)
+                || MaskedSuffixes.Any(x => child.Key.EndsWith(x, StringComparison.OrdinalIgnoreCase)))
             {
                 // Shows whether it is set, never the value.
                 obj[child.Key] = string.IsNullOrEmpty(child.Value) ? "" : "***";

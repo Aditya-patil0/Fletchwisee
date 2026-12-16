@@ -35,6 +35,8 @@ export type UserFilter = (typeof FILTERS)[number];
 interface AdminUsersTabProps {
   theme: Theme;
   initialFilter: UserFilter;
+  /** The signed-in admin: the buttons that would lock them out are switched off on their own row. */
+  currentUserId?: string;
   onNotify: (message: string) => void;
 }
 
@@ -66,7 +68,7 @@ function toQuery(filter: UserFilter, search: string, page: number): UserQuery {
 const displayName = (user: AdminUser) => user.fullName?.trim() || user.email;
 
 /** Everyone who signed up, with their plan, preferences and recent emails. Lists come from the API a page at a time. */
-export function AdminUsersTab({ theme, initialFilter, onNotify }: AdminUsersTabProps) {
+export function AdminUsersTab({ theme, initialFilter, currentUserId, onNotify }: AdminUsersTabProps) {
   const { panel, mutedText, divider, divide } = getAdminStyles(theme);
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState({ search: '', filter: initialFilter, page: 1 });
@@ -237,6 +239,7 @@ export function AdminUsersTab({ theme, initialFilter, onNotify }: AdminUsersTabP
             key={selectedId}
             theme={theme}
             id={selectedId}
+            isSelf={selectedId === currentUserId}
             onClose={() => setSelectedId(null)}
             onChanged={(details, message) => {
               replace(details.user);
@@ -252,6 +255,8 @@ export function AdminUsersTab({ theme, initialFilter, onNotify }: AdminUsersTabP
 interface UserPanelProps {
   theme: Theme;
   id: string;
+  /** The panel shows the signed-in admin. The API refuses to remove their admin access or disable them. */
+  isSelf: boolean;
   onClose: () => void;
   onChanged: (details: AdminUserDetails, message: string) => void;
 }
@@ -264,7 +269,7 @@ function formatTime(time: string): string {
 }
 
 /** One user's details, loaded when the panel opens, with the plan, admin and disable controls. */
-function UserPanel({ theme, id, onClose, onChanged }: UserPanelProps) {
+function UserPanel({ theme, id, isSelf, onClose, onChanged }: UserPanelProps) {
   const { mutedText, input, button } = getAdminStyles(theme);
   const [details, setDetails] = useState<AdminUserDetails | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -333,7 +338,7 @@ function UserPanel({ theme, id, onClose, onChanged }: UserPanelProps) {
 
   const { user } = details;
   const name = displayName(user);
-  const action = `h-8 cursor-pointer rounded-[8px] border px-3 text-[12px] font-semibold transition-colors disabled:opacity-60 ${button}`;
+  const action = `h-8 cursor-pointer rounded-[8px] border px-3 text-[12px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${button}`;
   const slots = details.slots.map(
     (slot) => `${formatTime(slot.localTime)}${slot.isEnabled ? '' : ' (off)'}`
   );
@@ -373,7 +378,7 @@ function UserPanel({ theme, id, onClose, onChanged }: UserPanelProps) {
           ))}
         </select>
         <span className={`mt-1 block text-[11.5px] font-normal ${mutedText}`}>
-          Billing does not exist yet, so this gives the plan for free. A smaller plan switches off
+          This gives the plan without a payment (Razorpay is not involved). A smaller plan switches off
           the later alert times.
         </span>
       </label>
@@ -460,10 +465,15 @@ function UserPanel({ theme, id, onClose, onChanged }: UserPanelProps) {
           again.
         </p>
       )}
+      {isSelf && (
+        <p className={`mt-4 text-[12px] ${mutedText}`}>
+          This is your own account. You cannot remove your own admin access or disable yourself; ask another admin.
+        </p>
+      )}
       <div className="mt-4 flex flex-wrap gap-2">
         <button
           type="button"
-          disabled={busy}
+          disabled={busy || (isSelf && user.isAdmin)}
           onClick={() =>
             void change(
               { isAdmin: !user.isAdmin },
@@ -486,7 +496,7 @@ function UserPanel({ theme, id, onClose, onChanged }: UserPanelProps) {
         ) : (
           <button
             type="button"
-            disabled={busy}
+            disabled={busy || isSelf}
             onClick={() =>
               confirmingDisable
                 ? void change({ isActive: false }, `${name} is disabled.`)

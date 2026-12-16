@@ -2,7 +2,7 @@
  * Colours for chart series. Blue and violet look alike to people with red-green colour blindness,
  * so never put those two next to each other.
  */
-export const SERIES_COLORS = { blue: '#3B82F6', orange: '#EA6A12', violet: '#8B5CF6' };
+export const SERIES_COLORS = { blue: '#3B82F6', orange: '#EA6A12', violet: '#8B5CF6', teal: '#0D9488' };
 
 /** Round, whole axis values from 0 to at least `max`, in at most five steps. */
 export function getAxisTicks(max: number): number[] {

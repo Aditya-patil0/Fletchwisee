@@ -11,6 +11,8 @@ interface DashboardAlertsTabProps {
   enabled: boolean;
   /** Emails that were sent, newest first. */
   recentAlerts: RecentAlert[];
+  /** True while an on-demand email was asked for and is not sent yet. */
+  onDemandPending?: boolean;
   onEnabledChange: (enabled: boolean) => void;
   /** The alert times that are switched on. */
   slots: AlertSlot[];
@@ -43,6 +45,7 @@ export function DashboardAlertsTab({
   email,
   enabled,
   recentAlerts,
+  onDemandPending = false,
   onEnabledChange,
   slots,
   maxSlots,
@@ -204,7 +207,7 @@ export function DashboardAlertsTab({
             </div>
             <button
               type="button"
-              disabled={!onDemand || !enabled || isSending}
+              disabled={!onDemand || !enabled || isSending || onDemandPending}
               onClick={sendNow}
               className="inline-flex h-10 shrink-0 items-center gap-2 rounded-[10px] bg-[#2563EB] px-4 text-[13px] font-semibold text-white enabled:cursor-pointer enabled:hover:bg-[#1D4ED8] disabled:opacity-50"
             >
@@ -220,6 +223,18 @@ export function DashboardAlertsTab({
 
         <section className={`flex flex-col rounded-[16px] border p-5 backdrop-blur-sm ${panel}`}>
           <h2 className="text-[14.5px] font-bold">Recent alerts</h2>
+          {onDemandPending && (
+            <p
+              role="status"
+              className={`mt-3 flex items-start gap-2 rounded-[10px] border border-current/20 px-3 py-2 text-[12.5px] ${mutedText}`}
+            >
+              <Loader2 aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin" />
+              <span>
+                Your on-demand email is on its way. It usually arrives within a few minutes and is listed
+                here once it is sent. Reload the page to see it.
+              </span>
+            </p>
+          )}
           {recentAlerts.length > 0 ? (
             <ul className="mt-3 space-y-3">
               {recentAlerts.map(({ id, slot, sentAt, jobCount }) => (

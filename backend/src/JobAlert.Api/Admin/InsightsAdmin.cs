@@ -3,9 +3,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace JobAlert.Api.Admin;
 
-/// <summary>One day, in Fetch:TimeZone. Emails sent by time of day, the jobs first seen that day, and the money taken.</summary>
+/// <summary>One day, in Fetch:TimeZone. Emails sent by time of day (and on demand), the jobs first seen that day, and the money taken.</summary>
 public record InsightsDay(
-    DateOnly Date, int SentMorning, int SentAfternoon, int SentEvening, int JobsNew, int JobsMatched, long RevenuePaise);
+    DateOnly Date, int SentMorning, int SentAfternoon, int SentEvening, int SentOnDemand, int JobsNew, int JobsMatched, long RevenuePaise);
 
 /// <summary>The newest fetch run of one slot on one day.</summary>
 public record InsightsRun(DateOnly Date, string Slot, string Status);
@@ -110,7 +110,7 @@ public sealed class InsightsAdmin(AppDbContext db, IConfiguration configuration)
         {
             int SentAt(string slot) => sentByDay.GetValueOrDefault((day, slot));
             var (newJobs, matched) = jobsByDay.GetValueOrDefault(day);
-            return new InsightsDay(day, SentAt("morning"), SentAt("afternoon"), SentAt("evening"), newJobs, matched,
+            return new InsightsDay(day, SentAt("morning"), SentAt("afternoon"), SentAt("evening"), SentAt("on_demand"), newJobs, matched,
                 revenueByDay.GetValueOrDefault(day));
         }).ToList();
 

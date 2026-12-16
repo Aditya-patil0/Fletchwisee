@@ -9,6 +9,7 @@ namespace JobAlert.Api.Profile;
 /// <param name="HasMoreJobs">True if more jobs match than are included.</param>
 /// <param name="AlertSlots">The alert times that are switched on (morning, afternoon, evening), earliest first.</param>
 /// <param name="Limits">How much the profile forms accept, set by the admins.</param>
+/// <param name="OnDemandPending">True while an on-demand email was asked for and has not been sent yet.</param>
 public record Dashboard(
     CurrentUser User,
     ProfileDetails? Profile,
@@ -21,7 +22,8 @@ public record Dashboard(
     bool HasMoreJobs,
     IReadOnlyList<RecentAlert> RecentAlerts,
     BillingDetails Billing,
-    ProfileLimits Limits);
+    ProfileLimits Limits,
+    bool OnDemandPending);
 
 /// <param name="AvailablePlans">Plan codes that can be bought now. Empty while payments are not set up.</param>
 /// <param name="Subscription">The paid plan that is running, or whose renewal is still open (then PeriodEnd is past), or null.</param>

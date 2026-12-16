@@ -363,6 +363,8 @@ export interface InsightsDay {
   sentMorning: number;
   sentAfternoon: number;
   sentEvening: number;
+  /** Emails a Premium user asked for with "Send me new jobs now". */
+  sentOnDemand: number;
   jobsNew: number;
   /** New jobs that match at least one role. */
   jobsMatched: number;

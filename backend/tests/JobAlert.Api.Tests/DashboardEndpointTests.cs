@@ -188,6 +188,8 @@ public class DashboardEndpointTests(PostgresFixture pg)
 
         await using (var db = api.NewContext())
             await db.Users.ExecuteUpdateAsync(s => s.SetProperty(u => u.PlanId, (short)3)); // Premium
+        static async Task<bool> Pending(HttpClient c) => (await GetAsync(c)).GetProperty("onDemandPending").GetBoolean();
+        Assert.False(await Pending(client)); // nothing asked for yet
         var asked = await client.PostAsync(Url, null);
         Assert.Equal(HttpStatusCode.OK, asked.StatusCode);
         Assert.StartsWith("We are looking for new jobs", (await asked.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("message").GetString());
@@ -196,6 +198,7 @@ public class DashboardEndpointTests(PostgresFixture pg)
             var row = await db.NotificationSchedules.SingleAsync(s => s.SlotType == "on_demand");
             Assert.Equal(("pending", true), (row.Status, row.NextRunAt <= DateTimeOffset.UtcNow));
         }
+        Assert.True(await Pending(client)); // the Alerts tab can say it is on its way
         Assert.Equal("Your on-demand email is already on its way.", await Title(await client.PostAsync(Url, null)));
 
         // It is not one of the alert times, so the Alerts tab and the plan limit do not see it.
@@ -215,11 +218,13 @@ public class DashboardEndpointTests(PostgresFixture pg)
             await db.SaveChangesAsync();
         }
         Assert.Equal("You already had today's on-demand email. You can ask again tomorrow.", await Title(await client.PostAsync(Url, null)));
+        Assert.False(await Pending(client)); // sent: no longer on its way
 
         // One that is still waiting is on its way; one that failed does not use up the day.
         await using (var db = api.NewContext())
             await db.EmailDeliveries.ExecuteUpdateAsync(s => s.SetProperty(e => e.Status, "ready"));
         Assert.Equal("Your on-demand email is already on its way.", await Title(await client.PostAsync(Url, null)));
+        Assert.True(await Pending(client)); // prepared, waiting for the send worker
         await using (var db = api.NewContext())
             await db.EmailDeliveries.ExecuteUpdateAsync(s => s.SetProperty(e => e.Status, "failed"));
         Assert.Equal(HttpStatusCode.OK, (await client.PostAsync(Url, null)).StatusCode);
@@ -294,7 +299,9 @@ public class DashboardEndpointTests(PostgresFixture pg)
         var job = dashboard.GetProperty("jobs")[0];
         Assert.Equal("Company 2", job.GetProperty("company").GetString());
         Assert.Equal("product", job.GetProperty("companyType").GetString());
-        Assert.Equal(400, job.GetProperty("summary").GetString()!.Length);
+        var summary = job.GetProperty("summary").GetString()!;
+        Assert.Equal(401, summary.Length);
+        Assert.EndsWith("…", summary);
     }
 
     [Fact]

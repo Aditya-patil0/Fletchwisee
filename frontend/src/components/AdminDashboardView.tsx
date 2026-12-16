@@ -25,6 +25,8 @@ import { FletchwiseLogoIcon } from './Icons';
 
 interface AdminDashboardViewProps {
   theme: Theme;
+  /** The signed-in admin. Their own admin access and account cannot be removed or disabled from the Users tab. */
+  currentUserId?: string;
   onToggleTheme: (next: Theme) => void;
   onExit: () => void;
   onNotify: (message: string) => void;
@@ -67,6 +69,7 @@ const NAV: { label: string; icon: typeof Activity; path: string }[] = [
  */
 export default function AdminDashboardView({
   theme,
+  currentUserId,
   onToggleTheme,
   onExit,
   onNotify,
@@ -166,6 +169,7 @@ export default function AdminDashboardView({
               key={open.filter}
               theme={theme}
               initialFilter={open.filter}
+              currentUserId={currentUserId}
               onNotify={onNotify}
             />
           )}

@@ -11,7 +11,8 @@ function renderTab(
     slots = ['morning'],
     maxSlots = 1,
     onDemand = false,
-  }: { slots?: AlertSlot[]; maxSlots?: number; onDemand?: boolean } = {}
+    onDemandPending = false,
+  }: { slots?: AlertSlot[]; maxSlots?: number; onDemand?: boolean; onDemandPending?: boolean } = {}
 ) {
   const onEnabledChange = vi.fn();
   const onSlotsChange = vi.fn();
@@ -22,6 +23,7 @@ function renderTab(
       email="asha@example.com"
       enabled={enabled}
       recentAlerts={recentAlerts}
+      onDemandPending={onDemandPending}
       onEnabledChange={onEnabledChange}
       slots={slots}
       maxSlots={maxSlots}
@@ -35,6 +37,18 @@ function renderTab(
 }
 
 describe('DashboardAlertsTab', () => {
+  it('says the on-demand email is on its way until it is sent, and does not ask again', () => {
+    renderTab(true, [], { slots: ['morning'], maxSlots: 3, onDemand: true, onDemandPending: true });
+    expect(screen.getByRole('status')).toHaveTextContent('Your on-demand email is on its way');
+    expect(screen.getByRole('button', { name: 'Send me new jobs now' })).toBeDisabled();
+  });
+
+  it('shows no on-the-way note when nothing was asked for', () => {
+    renderTab(true, [], { slots: ['morning'], maxSlots: 3, onDemand: true });
+    expect(screen.queryByText(/on its way/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send me new jobs now' })).toBeEnabled();
+  });
+
   it('pauses alerts that are on', () => {
     const onEnabledChange = renderTab(true);
     const toggle = screen.getByRole('switch', { name: 'Job alerts' });

@@ -59,6 +59,7 @@ export function AdminInsightsTab({ theme, onNotify }: AdminInsightsTabProps) {
         'Morning emails',
         'Afternoon emails',
         'Evening emails',
+        'On-demand emails',
         'New jobs',
         'Matched jobs',
         'Revenue (INR)',
@@ -68,6 +69,7 @@ export function AdminInsightsTab({ theme, onNotify }: AdminInsightsTabProps) {
         d.sentMorning,
         d.sentAfternoon,
         d.sentEvening,
+        d.sentOnDemand,
         d.jobsNew,
         d.jobsMatched,
         d.revenuePaise / 100,
@@ -215,16 +217,17 @@ function Performance({ theme, insights }: { theme: Theme; insights: Insights }) 
         <ColumnChart
           theme={theme}
           title="Emails sent"
-          note={`A day, by time of day, ${span}`}
+          note={`A day, by time of day and on demand, ${span}`}
           stacked
           series={[
             { name: 'Morning', color: SERIES_COLORS.blue },
             { name: 'Afternoon', color: SERIES_COLORS.orange },
             { name: 'Evening', color: SERIES_COLORS.violet },
+            { name: 'On demand', color: SERIES_COLORS.teal },
           ]}
           points={days.map((d) => ({
             label: dayLabel(d.date),
-            values: [d.sentMorning, d.sentAfternoon, d.sentEvening],
+            values: [d.sentMorning, d.sentAfternoon, d.sentEvening, d.sentOnDemand],
           }))}
         />
         <ColumnChart

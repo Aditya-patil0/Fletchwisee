@@ -42,6 +42,11 @@ public class DashboardReader(AppDbContext db, PhoneProtector phones, IOptions<Ra
                 // The times that are switched on, earliest first, in the same statement.
                 AlertSlots = db.NotificationSchedules.Where(s => s.UserId == u.Id && s.IsEnabled && s.SlotType != NotificationSchedule.OnDemand)
                     .OrderBy(s => s.LocalTime).Select(s => s.SlotType).ToList(),
+                // An on-demand email that was asked for and is not sent yet, in the same statement.
+                OnDemandPending = db.NotificationSchedules.Any(s => s.UserId == u.Id && s.SlotType == NotificationSchedule.OnDemand
+                                                                   && (s.Status == "pending" || s.Status == "processing"))
+                                  || db.EmailDeliveries.Any(e => e.UserId == u.Id && e.SlotType == NotificationSchedule.OnDemand
+                                                                 && (e.Status == "ready" || e.Status == "sending")),
                 Preferences = p,
                 Roles = (from ur in db.UserRoles
                          join r in db.Roles on ur.RoleId equals r.Id
@@ -88,7 +93,8 @@ public class DashboardReader(AppDbContext db, PhoneProtector phones, IOptions<Ra
                 row.Subscription is null ? null : new SubscriptionDetails(
                     row.Subscription.Code, row.Subscription.Status, row.Subscription.CurrentPeriodEnd, row.Subscription.CancelAtPeriodEnd),
                 row.Plans),
-            ProfileLimits.From(row.LimitRows));
+            ProfileLimits.From(row.LimitRows),
+            row.OnDemandPending);
         if (!row.User.OnboardingCompleted || preferences is null) return dashboard;
 
         // One more than is shown, to know whether there are more without counting them all.
@@ -158,7 +164,8 @@ public class DashboardReader(AppDbContext db, PhoneProtector phones, IOptions<Ra
         orderby job.FirstSeenAt descending, job.Id descending
         select new DashboardJob(
             job.Id, job.Title, company.Name, type.Code, job.Location, job.WorkMode, job.Url,
-            job.DescriptionText == null ? null : job.DescriptionText!.Substring(0, SummaryLength),
+            job.DescriptionText == null ? null
+                : job.DescriptionText!.Length > SummaryLength ? job.DescriptionText!.Substring(0, SummaryLength) + "…" : job.DescriptionText,
             job.PostedAt ?? job.FirstSeenAt,
             matches, mark != null && mark.IsSaved, mark != null && mark.AppliedAt != null);
 }
