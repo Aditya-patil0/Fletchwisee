@@ -5,12 +5,12 @@ import AdminDashboardView from './AdminDashboardView'
 
 let api: ReturnType<typeof fakeAdminApi>
 
-function renderAdmin(path = '/admin', options?: Parameters<typeof fakeAdminApi>[0]) {
+function renderAdmin(path = '/admin', options?: Parameters<typeof fakeAdminApi>[0], currentUserId?: string) {
   api = fakeAdminApi(options)
   vi.stubGlobal('fetch', api.fetch)
   window.history.replaceState(null, '', path)
   const props = { onToggleTheme: vi.fn(), onExit: vi.fn(), onNotify: vi.fn() }
-  render(<AdminDashboardView theme="dark" {...props} />)
+  render(<AdminDashboardView theme="dark" currentUserId={currentUserId} {...props} />)
   return props
 }
 
@@ -469,6 +469,27 @@ describe('AdminDashboardView', () => {
       fireEvent.click(within(panel).getByRole('button', { name: 'Disable for sure' }))
       await waitFor(() => expect(rows()[0]).toHaveTextContent('Disabled'))
       expect(within(panel).getByRole('button', { name: 'Enable user' })).toBeInTheDocument()
+    })
+
+    it('switches off the buttons that would lock the signed-in admin out', async () => {
+      renderAdmin('/admin/users', { users: [apiUser({ id: 'me', fullName: 'Rohan Verma', isAdmin: true }), apiUser({ id: 'u2', fullName: 'Priya Sharma', isAdmin: true })] }, 'me')
+      fireEvent.click(await screen.findByRole('button', { name: 'Rohan Verma' }))
+      const panel = await screen.findByRole('complementary', { name: 'Rohan Verma' })
+      await within(panel).findByText('Preferences')
+      expect(panel).toHaveTextContent('You cannot remove your own admin access or disable yourself')
+      expect(within(panel).getByRole('button', { name: 'Remove admin' })).toBeDisabled()
+      expect(within(panel).getByRole('button', { name: 'Disable user' })).toBeDisabled()
+      fireEvent.click(within(panel).getByRole('button', { name: 'Disable user' }))
+      expect(within(panel).queryByRole('button', { name: 'Disable for sure' })).not.toBeInTheDocument()
+      expect(api.state.calls.filter((call) => call.startsWith('PUT'))).toHaveLength(0)
+
+      // Another admin's row keeps working.
+      fireEvent.click(screen.getByRole('button', { name: 'Priya Sharma' }))
+      const other = await screen.findByRole('complementary', { name: 'Priya Sharma' })
+      await within(other).findByText('Preferences')
+      expect(within(other).getByRole('button', { name: 'Remove admin' })).toBeEnabled()
+      expect(within(other).getByRole('button', { name: 'Disable user' })).toBeEnabled()
+      expect(other).not.toHaveTextContent('You cannot remove your own admin access')
     })
 
     it('shows why the API refused a change', async () => {

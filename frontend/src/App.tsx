@@ -580,6 +580,7 @@ export default function App() {
         <Suspense fallback={null}>
           <AdminDashboardView
             theme={theme}
+            currentUserId={account?.id}
             onToggleTheme={handleThemeChange}
             onExit={() => navigate('/')}
             onNotify={showNotification}
