@@ -84,6 +84,8 @@ dotnet ef migrations has-pending-model-changes --project src/JobAlert.Infrastruc
 
 `VITE_RESUME_ENABLED` is for the frontend only; see [frontend.md](frontend.md#switching-features-on).
 
+**Startup warnings.** Where the workers run (and not in Development) the app logs a warning for settings that are only right on a developer's computer: an empty or placeholder `Email:MessageIdDomain` (`localhost`, `example.com`), an empty `Email:WebhookKey`, an empty or `localhost` `App:PublicUrl`, and repeated `Fetch:SlotTimes`. It still starts. Code: `Monitoring/ConfigurationWarnings`. The admin settings page also masks any setting whose name ends in `Key`, `Secret`, `Password` or `Token`.
+
 `.env` is gitignored; `.env.example` lists every variable with dummy values. With workers disabled (API only), neither migrations nor recovery run.
 
 ## Sign-in

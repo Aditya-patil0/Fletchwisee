@@ -159,7 +159,7 @@ public class DashboardReader(AppDbContext db, PhoneProtector phones, IOptions<Ra
         select new DashboardJob(
             job.Id, job.Title, company.Name, type.Code, job.Location, job.WorkMode, job.Url,
             job.DescriptionText == null ? null
-                : job.DescriptionText.Length > SummaryLength ? job.DescriptionText.Substring(0, SummaryLength) + "…" : job.DescriptionText,
+                : job.DescriptionText!.Length > SummaryLength ? job.DescriptionText!.Substring(0, SummaryLength) + "…" : job.DescriptionText,
             job.PostedAt ?? job.FirstSeenAt,
             matches, mark != null && mark.IsSaved, mark != null && mark.AppliedAt != null);
 }

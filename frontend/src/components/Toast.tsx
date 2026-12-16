@@ -19,7 +19,7 @@ export function Toast({ message, onDismiss }: ToastProps) {
           transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
           role="status"
           aria-live="polite"
-          className="fixed bottom-4 right-4 left-4 z-50 flex items-center gap-2.5 rounded-xl border border-white/12 bg-[#1D1230]/95 px-4 py-3 text-[13px] text-[#EAE5F5] shadow-2xl backdrop-blur-md sm:bottom-5 sm:right-5 sm:left-auto sm:max-w-sm"
+          className="pointer-events-none fixed bottom-4 right-4 left-4 z-50 flex items-center gap-2.5 rounded-xl border border-white/12 bg-[#1D1230]/95 px-4 py-3 text-[13px] text-[#EAE5F5] shadow-2xl backdrop-blur-md sm:bottom-5 sm:right-5 sm:left-auto sm:max-w-sm"
         >
           <CheckCircle2 className="h-4 w-4 shrink-0 text-[#8B6BFF]" aria-hidden="true" />
           <span className="flex-1 leading-snug">{message}</span>
@@ -27,7 +27,7 @@ export function Toast({ message, onDismiss }: ToastProps) {
             type="button"
             onClick={onDismiss}
             aria-label="Dismiss notification"
-            className="ml-1 flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-[#9D95B3] transition-colors hover:bg-white/10 hover:text-white"
+            className="pointer-events-auto ml-1 flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-[#9D95B3] transition-colors hover:bg-white/10 hover:text-white"
           >
             <X className="h-3.5 w-3.5" />
           </button>
