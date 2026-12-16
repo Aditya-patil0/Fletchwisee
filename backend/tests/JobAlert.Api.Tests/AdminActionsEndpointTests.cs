@@ -84,16 +84,17 @@ public class AdminActionsEndpointTests(PostgresFixture pg)
     }
 
     /// <summary>A user with a morning alert, and a failed morning email of `daysAgo` days ago.</summary>
-    private static async Task<(Guid User, long Email)> SeedFailedEmailAsync(ApiFactory api, int daysAgo, Action<User>? change = null)
+    private static async Task<(Guid User, long Email)> SeedFailedEmailAsync(
+        ApiFactory api, int daysAgo, Action<User>? change = null, string slot = "morning", TimeOnly slotTime = default)
     {
         await using var db = api.NewContext();
         var user = new User { Id = Guid.NewGuid(), GoogleSub = "ravi", Email = "ravi@example.com", FullName = "Ravi Kumar", OnboardingCompleted = true };
         change?.Invoke(user);
         db.Users.Add(user);
-        db.NotificationSchedules.Add(new NotificationSchedule { UserId = user.Id, SlotType = "morning", LocalTime = new TimeOnly(7, 30) });
+        db.NotificationSchedules.Add(new NotificationSchedule { UserId = user.Id, SlotType = slot, LocalTime = slotTime });
         var day = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("Asia/Kolkata")).DateTime)
             .AddDays(-daysAgo);
-        var email = new EmailDelivery { UserId = user.Id, SlotType = "morning", LocalDate = day, PlanCode = "free", Status = "failed", Error = "Mailbox full" };
+        var email = new EmailDelivery { UserId = user.Id, SlotType = slot, LocalDate = day, PlanCode = "free", Status = "failed", Error = "Mailbox full" };
         db.EmailDeliveries.Add(email);
         await db.SaveChangesAsync();
         return (user.Id, email.Id);
@@ -116,6 +117,22 @@ public class AdminActionsEndpointTests(PostgresFixture pg)
         Assert.True(slot.NextRunAt <= DateTimeOffset.UtcNow);
         var entry = await check.AuditLogs.SingleAsync();
         Assert.Equal(("email.resend", "user", userId.ToString()), (entry.Action, entry.EntityType, entry.EntityId));
+    }
+
+    [Theory]
+    [InlineData("evening", "Ravi Kumar's evening email of today goes out at 23:59, and takes these jobs along if they are still new. Sending one now would replace it.")]
+    [InlineData(NotificationSchedule.OnDemand, "This would use up Ravi Kumar's on-demand email of today. They can ask for a new one themselves.")]
+    public async Task An_older_failed_email_does_not_take_the_place_of_todays(string slot, string reason)
+    {
+        await using var api = new ApiFactory(await pg.CreateDatabaseAsync());
+        var admin = await api.SignedInClientAsync("owner");
+        var (userId, emailId) = await SeedFailedEmailAsync(api, daysAgo: 1, slot: slot, slotTime: new TimeOnly(23, 59));
+
+        var response = await admin.PostAsync($"/api/admin/emails/{emailId}/resend", null);
+
+        Assert.Equal((reason, HttpStatusCode.Conflict), (await TitleOf(response), response.StatusCode));
+        await using var check = api.NewContext();
+        Assert.Equal("idle", (await check.NotificationSchedules.SingleAsync(s => s.UserId == userId)).Status);
     }
 
     [Fact]

@@ -15,7 +15,9 @@ namespace JobAlert.Infrastructure.Billing;
 /// </summary>
 /// <remarks>
 /// An unpaid subscription is ended at the provider before it ends here. Otherwise the provider keeps trying, and can
-/// charge a user who is back on Free, has bought another plan, or has deleted their account.
+/// charge a user who is back on Free, has bought another plan, or has deleted their account. For the same reason the
+/// plan of a user whom an admin disabled is not renewed. That is done here and not when the admin disables them, so a
+/// provider that cannot be reached never keeps an account open, and is tried again.
 /// </remarks>
 public sealed class SubscriptionExpiry(
     AppDbContext db,
@@ -35,6 +37,8 @@ public sealed class SubscriptionExpiry(
     /// <summary>Returns how many subscriptions ended.</summary>
     public async Task<int> RunAsync(CancellationToken ct)
     {
+        await StopForDisabledUsersAsync(ct);
+
         var now = DateTimeOffset.UtcNow;
         var due = await db.Subscriptions
             .Where(s => (s.Status == "cancelled" && s.CurrentPeriodEnd < now)
@@ -54,6 +58,63 @@ public sealed class SubscriptionExpiry(
         }
         return ended;
     }
+
+    /// <summary>
+    /// Stops the plans of disabled users from renewing. Nothing is refunded: a user who is enabled again has the plan
+    /// until the end of the period that was paid for.
+    /// </summary>
+    private async Task StopForDisabledUsersAsync(CancellationToken ct)
+    {
+        if (!options.Value.IsConfigured) return;
+        var subscriptions = await (
+            from s in db.Subscriptions
+            join u in db.Users on s.UserId equals u.Id
+            where !u.IsActive && ((s.Status == "active" && !s.CancelAtPeriodEnd) || s.Status == "past_due")
+            select s).ToListAsync(ct);
+        foreach (var subscription in subscriptions)
+        {
+            try
+            {
+                await StopRenewalAsync(subscription, ct);
+            }
+            catch (PaymentProviderException ex)
+            {
+                logger.LogError(ex, "Could not stop subscription {SubscriptionId} of a disabled user; trying again in an hour", subscription.ProviderSubscriptionId);
+                continue;
+            }
+            db.AuditLogs.Add(CancelEntry(subscription, actorId: null));
+            await db.SaveChangesAsync(ct);
+            logger.LogInformation("Subscription {SubscriptionId} no longer renews, because its user is disabled", subscription.ProviderSubscriptionId);
+        }
+    }
+
+    /// <summary>
+    /// Stops renewal at the provider and marks the row. One whose renewal failed and is being retried is ended now,
+    /// because it has no paid period left to wait for. The caller saves.
+    /// </summary>
+    /// <exception cref="PaymentProviderException">It is not stopped, and the row is unchanged.</exception>
+    public async Task StopRenewalAsync(Subscription subscription, CancellationToken ct)
+    {
+        if (subscription.Status == "past_due")
+        {
+            await EndAtProviderAsync(subscription.ProviderSubscriptionId, ct);
+            subscription.Status = "cancelled";
+        }
+        else
+        {
+            await provider.CancelAtPeriodEndAsync(subscription.ProviderSubscriptionId, ct);
+        }
+        subscription.CancelAtPeriodEnd = true;
+        subscription.UpdatedAt = DateTimeOffset.UtcNow;
+    }
+
+    /// <summary>The activity log's entry for a plan that no longer renews.</summary>
+    /// <param name="actorId">Null when nobody asked for it but this job.</param>
+    public static AuditLog CancelEntry(Subscription subscription, Guid? actorId) => new()
+    {
+        ActorUserId = actorId, Action = "billing.cancel", EntityType = "user", EntityId = subscription.UserId.ToString(),
+        AfterJson = JsonSerializer.Serialize(new { cancelAtPeriodEnd = true, subscription.CurrentPeriodEnd }, Json),
+    };
 
     /// <summary>
     /// Ends the subscription at the provider, now. It may refuse because the subscription is already over there, while

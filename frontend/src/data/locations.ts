@@ -405,7 +405,8 @@ export async function searchCitiesGlobal(
   const merged: CityOption[] = [];
 
   for (const item of [...scoredLocal, ...remoteResults]) {
-    const key = `${item.name.toLowerCase()}|${(item.district || '').toLowerCase()}|${item.state.toLowerCase()}|${item.country.toLowerCase()}`;
+    // By what the list shows: the same city comes with its district from one source and without it from another.
+    const key = `${formatCityValue(item)}|${formatCitySubtitle(item)}`.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
     merged.push(item);

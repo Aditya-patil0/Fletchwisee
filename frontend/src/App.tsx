@@ -53,6 +53,7 @@ import type { DashboardJob } from './data/dashboardJobs';
 import {
   allowedPath,
   isAdminPath,
+  isAppPath,
   LAST_STEP,
   navigate,
   stepFromPath,
@@ -198,6 +199,7 @@ export default function App() {
   // The paid plan whose payment page the Plan tab opens once, right after onboarding.
   const [checkoutAfterOnboarding, setCheckoutAfterOnboarding] = useState<PlanId | null>(null);
   const [alertsEnabled, setAlertsEnabled] = useState(true);
+  const [unsubscribed, setUnsubscribed] = useState(false);
   const [alertSlots, setAlertSlots] = useState<AlertSlot[]>(FREE_PLAN_ALERTS.slots);
   // Highest completed step; -1 means none. Controls which steps and pages open.
   const [maxCompletedStep, setMaxCompletedStep] = useState(-1);
@@ -297,6 +299,7 @@ export default function App() {
     setSelectedPlan(saved.selectedPlan ?? null);
     setPlanChoice(readPaidChoice() ?? saved.selectedPlan ?? null);
     setAlertsEnabled(saved.alertsEnabled ?? true);
+    setUnsubscribed(saved.unsubscribed ?? false);
     setAlertSlots(saved.alerts?.slots ?? FREE_PLAN_ALERTS.slots);
     setMaxCompletedStep(getMaxCompletedStep(saved));
     setWasOnboarded(getMaxCompletedStep(saved) >= LAST_STEP);
@@ -435,10 +438,14 @@ export default function App() {
 
   const handleAlertsEnabledChange = (enabled: boolean) => {
     setAlertsEnabled(enabled);
+    if (enabled) setUnsubscribed(false); // switching on also undoes an unsubscribe
     if (!account) return;
     sendInBackground(
       () => saveAlertsEnabled(enabled),
-      () => setAlertsEnabled(!enabled)
+      () => {
+        setAlertsEnabled(!enabled);
+        setUnsubscribed(unsubscribed);
+      }
     );
   };
 
@@ -504,6 +511,7 @@ export default function App() {
     setAccount(user);
     setLists(newLists);
     setAlertsEnabled(saved.alertsEnabled ?? true); // an unsubscribe from an email turns them off
+    setUnsubscribed(saved.unsubscribed ?? false);
     setAlertSlots(saved.alerts?.slots ?? FREE_PLAN_ALERTS.slots); // a smaller plan switches times off
     setSelectedPlan(saved.selectedPlan ?? null); // a plan paid for meanwhile shows at once
     return newLists.jobs.filter((job) => !known.has(job.id)).length;
@@ -615,6 +623,7 @@ export default function App() {
           skillsCompanies={skillsCompanies}
           plan={selectedPlan ?? 'free'}
           alertsEnabled={alertsEnabled}
+          unsubscribed={unsubscribed}
           onJobMarksChange={handleJobMarksChange}
           onResumeChange={handleResumeChange}
           onAlertsEnabledChange={handleAlertsEnabledChange}
@@ -630,6 +639,15 @@ export default function App() {
         />
         <Toast message={notice} onDismiss={() => setNotice(null)} />
       </MotionConfig>
+    );
+  }
+
+  // A page of the app was reloaded: do not show the sign-in screen's text before we know who it is.
+  if (checkingSession && isAppPath(path)) {
+    return (
+      <div className="flex min-h-screen w-full items-center justify-center bg-[#140B21]">
+        <Loader2 role="status" aria-label="Loading" className="h-7 w-7 animate-spin text-[#8B6BFF]" />
+      </div>
     );
   }
 

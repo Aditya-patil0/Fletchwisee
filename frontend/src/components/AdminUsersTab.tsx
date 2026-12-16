@@ -462,7 +462,7 @@ function UserPanel({ theme, id, isSelf, onClose, onChanged }: UserPanelProps) {
       {confirmingDisable && (
         <p role="status" className={`mt-4 text-[12px] ${mutedText}`}>
           {name} will be signed out at once, cannot sign in, and gets no more emails until enabled
-          again.
+          again. A paid plan stops renewing within an hour; nothing is refunded.
         </p>
       )}
       {isSelf && (

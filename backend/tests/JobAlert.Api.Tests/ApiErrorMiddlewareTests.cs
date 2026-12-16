@@ -26,6 +26,10 @@ public class ApiErrorMiddlewareTests
             new ApiErrorMiddleware(_ => throw new InvalidOperationException("boom"), log).InvokeAsync(Request("/api/me")));
         await new ApiErrorMiddleware(c => { c.Response.StatusCode = 502; return Task.CompletedTask; }, log).InvokeAsync(Request("/api/billing/subscribe"));
         await new ApiErrorMiddleware(c => { c.Response.StatusCode = 404; return Task.CompletedTask; }, log).InvokeAsync(Request("/api/nothing"));
+        await new ApiErrorMiddleware(c => { c.Response.StatusCode = 503; return Task.CompletedTask; }, log).InvokeAsync(Request("/api/billing/subscribe")); // not set up
+        var tooLarge = Request("/api/billing/razorpay/webhook");
+        await new ApiErrorMiddleware(_ => throw new BadHttpRequestException("Request body too large.", 413), log).InvokeAsync(tooLarge);
+        Assert.Equal(413, tooLarge.Response.StatusCode);
         // A health check that finds the database down is not an API error.
         await new ApiErrorMiddleware(c => { c.Response.StatusCode = 503; return Task.CompletedTask; }, log).InvokeAsync(Request("/api/health"));
 

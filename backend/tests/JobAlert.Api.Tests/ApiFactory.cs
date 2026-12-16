@@ -113,8 +113,11 @@ public class ApiFactory(string connectionString, string environment = "Developme
         public Task<string> CreateSubscriptionAsync(string providerPlanId, Guid userId, string planCode, CancellationToken cancellationToken)
         {
             if (Fails) throw new PaymentProviderException("down");
-            Created.Add((providerPlanId, userId, planCode));
-            return Task.FromResult("sub_test_" + Created.Count);
+            lock (Created)
+            {
+                Created.Add((providerPlanId, userId, planCode));
+                return Task.FromResult("sub_test_" + Created.Count);
+            }
         }
 
         public Task CancelAtPeriodEndAsync(string subscriptionId, CancellationToken cancellationToken)
@@ -126,6 +129,9 @@ public class ApiFactory(string connectionString, string environment = "Developme
 
         public List<string> EndedNow { get; } = [];
 
+        /// <summary>What the provider reports about a subscription. One made by this fake is "created" until set here.</summary>
+        public Dictionary<string, string> Statuses { get; } = [];
+
         /// <summary>When set, ending a subscription now is refused, and this is what the provider reports about it.</summary>
         public string? StatusWhenEndingRefused { get; set; }
 
@@ -133,9 +139,12 @@ public class ApiFactory(string connectionString, string environment = "Developme
         public DateTimeOffset? PeriodEnd { get; set; }
 
         public Task<ProviderSubscription> GetSubscriptionAsync(string subscriptionId, CancellationToken cancellationToken) =>
-            Fails
+            Fails || Statuses.GetValueOrDefault(subscriptionId) == "unknown"
                 ? throw new PaymentProviderException("down")
-                : Task.FromResult(new ProviderSubscription(StatusWhenEndingRefused ?? "halted", PeriodEnd?.AddDays(-30), PeriodEnd));
+                : Task.FromResult(new ProviderSubscription(
+                    StatusWhenEndingRefused ?? (EndedNow.Contains(subscriptionId) ? "cancelled" : Statuses.GetValueOrDefault(subscriptionId)
+                        ?? (subscriptionId.StartsWith("sub_test_") ? "created" : "halted")),
+                    PeriodEnd?.AddDays(-30), PeriodEnd));
 
         public Task CancelNowAsync(string subscriptionId, CancellationToken cancellationToken)
         {

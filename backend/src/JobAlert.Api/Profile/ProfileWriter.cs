@@ -20,6 +20,7 @@ public partial class ProfileWriter(AppDbContext db, PhoneProtector phones)
     /// <summary>Saves the given sections in one transaction. Returns a message for the user if it cannot.</summary>
     public async Task<string?> SaveAsync(Guid userId, SaveDetailsRequest request, CancellationToken ct)
     {
+        request = Tidy(request);
         if (request.Preferences is not null || request.Skills is not null)
         {
             var limits = ProfileLimits.From(await db.AppLimits.AsNoTracking().ToListAsync(ct));
@@ -49,6 +50,23 @@ public partial class ProfileWriter(AppDbContext db, PhoneProtector phones)
         await db.SaveChangesAsync(ct);
         return null;
     }
+
+    /// <summary>
+    /// Takes out entries that are there twice ("React" and "react"), so they do not count twice for the limits, and the
+    /// cities of someone who only wants remote jobs, as the form does.
+    /// </summary>
+    private static SaveDetailsRequest Tidy(SaveDetailsRequest request) => request with
+    {
+        Preferences = request.Preferences is { } job
+            ? job with { Locations = job.WorkModes.All(m => m == "remote") ? [] : Unique(job.Locations) }
+            : null,
+        Skills = request.Skills is { } skills
+            ? skills with { Skills = Unique(skills.Skills), DreamCompanies = Unique(skills.DreamCompanies) }
+            : null,
+    };
+
+    private static string[] Unique(string[] values) =>
+        values.Select(v => v.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 
     /// <summary>The limits the admins set. Returns a message for the user when an answer is over or under one.</summary>
     private static string? Exceeds(SaveDetailsRequest request, ProfileLimits limits)
@@ -122,6 +140,8 @@ public partial class ProfileWriter(AppDbContext db, PhoneProtector phones)
     {
         var allowed = await db.Plans.Where(p => p.Id == user.PlanId).Select(p => p.MaxSlotsPerDay).SingleAsync(ct);
         if (slots.Length > allowed) return "Your plan does not include this many alerts a day.";
+        // With one alert a day there is nothing to choose: it is the morning.
+        if (allowed == 1 && slots[0] != "morning") return "Your plan sends one alert a day, in the morning.";
 
         var current = await db.NotificationSchedules
             .Where(s => s.UserId == user.Id && s.SlotType != NotificationSchedule.OnDemand).ToListAsync(ct);

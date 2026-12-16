@@ -19,6 +19,8 @@ public record JobMarksRequest([Required] bool? Saved, [Required] bool? Applied);
 public class DashboardController(
     AppDbContext db, DashboardReader reader, ProfileWriter writer, OnDemandAlerts onDemand, BillingService billing, SessionCookie session) : ControllerBase
 {
+    private const int MarkAttempts = 3;
+
     /// <summary>Profile, preferences, jobs, saved jobs and recent alerts. 401 without a session.</summary>
     [HttpGet("api/dashboard")]
     public Task<Dashboard> Get(CancellationToken ct) => reader.GetAsync(User.GetUserId(), ct);
@@ -78,17 +80,28 @@ public class DashboardController(
             return NoContent();
         }
 
-        var mark = await db.UserJobs.SingleOrDefaultAsync(m => m.UserId == userId && m.JobId == jobId, ct);
-        if (mark is null)
+        // The same job may be marked from two places at once. Then the second insert is refused, and it updates the row
+        // of the first one instead.
+        for (var attempt = 1; ; attempt++)
         {
+            var updated = await db.UserJobs.Where(m => m.UserId == userId && m.JobId == jobId).ExecuteUpdateAsync(set => set
+                .SetProperty(m => m.IsSaved, saved)
+                .SetProperty(m => m.AppliedAt, m => applied ? m.AppliedAt ?? DateTimeOffset.UtcNow : (DateTimeOffset?)null), ct);
+            if (updated > 0) return NoContent();
+
             if (!await db.Jobs.AnyAsync(j => j.Id == jobId, ct))
                 return Problem(statusCode: StatusCodes.Status404NotFound, title: "This job is no longer available.");
-            db.UserJobs.Add(mark = new UserJob { UserId = userId, JobId = jobId });
+            db.UserJobs.Add(new UserJob { UserId = userId, JobId = jobId, IsSaved = saved, AppliedAt = applied ? DateTimeOffset.UtcNow : null });
+            try
+            {
+                await db.SaveChangesAsync(ct);
+                return NoContent();
+            }
+            catch (DbUpdateException ex) when (ex.IsUniqueViolation() && attempt < MarkAttempts)
+            {
+                db.ChangeTracker.Clear();
+            }
         }
-        mark.IsSaved = saved;
-        mark.AppliedAt = applied ? mark.AppliedAt ?? DateTimeOffset.UtcNow : null;
-        await db.SaveChangesAsync(ct);
-        return NoContent();
     }
 
     /// <summary>

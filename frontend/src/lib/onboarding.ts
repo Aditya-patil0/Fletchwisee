@@ -13,6 +13,8 @@ export interface OnboardingRecord {
   alerts?: AlertsPreferencesData;
   /** False when the user paused alerts in the dashboard. Missing means on. */
   alertsEnabled?: boolean;
+  /** True if the alerts are off because the user unsubscribed from an email. */
+  unsubscribed?: boolean;
 }
 
 /** The highest onboarding step these answers complete, or -1 for none. */

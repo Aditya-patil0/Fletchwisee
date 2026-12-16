@@ -248,7 +248,7 @@ The bounce and complaint webhook is an API endpoint, not a worker (`POST /api/we
 
 ## W4: Billing expiry
 
-Every hour `BillingExpiryWorker` runs `SubscriptionExpiry` (Infrastructure/Billing), in its own scope, catching all exceptions. It sets a subscription to `expired` and the user back to Free (`PlanChanger`, which also switches off alert times the Free plan does not allow) when a cancelled subscription's paid period has ended, or an active or past-due one is 2 days past its end without a renewal. A webhook normally does this first; the worker catches a lost one. Before an unpaid subscription expires, the worker asks Razorpay about it and ends it there (see [backend-architecture.md](backend-architecture.md#billing)); without Razorpay keys it only changes the tables.
+Every hour `BillingExpiryWorker` runs `SubscriptionExpiry` (Infrastructure/Billing), in its own scope, catching all exceptions. It first stops the renewal of plans of disabled users at Razorpay. Then it sets a subscription to `expired` and the user back to Free (`PlanChanger`, which also switches off alert times the Free plan does not allow) when a cancelled subscription's paid period has ended, or an active or past-due one is 2 days past its end without a renewal. A webhook normally does this first; the worker catches a lost one. Before an unpaid subscription expires, the worker asks Razorpay about it and ends it there (see [backend-architecture.md](backend-architecture.md#billing)); without Razorpay keys it only changes the tables.
 
 ## W5: Payment receipts
 
@@ -288,7 +288,7 @@ Never deleted: users, payments, subscriptions, plans, companies, roles, open job
 
 **Daily report.** The first check after `DailyReportTime` (21:00, after the evening slot) sends one report, key `daily-report:<date>`. For each slot: the fetch result (new and seen jobs, companies failed) and its emails (sent, waiting, failed, bounced or spam), plus on-demand emails, alert times marked failed, failing companies, API errors today, new users, payments, and the alerts sent today. The subject is "all clear" or lists the problems. A missing report means the backend or its email is down.
 
-**API errors.** `ApiErrorMiddleware` (in `JobAlert.Api/Monitoring`) records every request that throws or answers 500 or above in `ApiErrorLog`, a singleton that keeps the last day (at most 1000). It is per server and lost on restart, and it is read only where the workers run (`Workers:Enabled`). `/health` and `/api/health` are not recorded, so a flood of health checks while the database is down cannot send "The API is failing".
+**API errors.** `ApiErrorMiddleware` (in `JobAlert.Api/Monitoring`) records every request that throws or answers 500 or above in `ApiErrorLog`, a singleton that keeps the last day (at most 1000). It is per server and lost on restart, and it is read only where the workers run (`Workers:Enabled`). `/health` and `/api/health` are not recorded, so a flood of health checks while the database is down cannot send "The API is failing". Nor are a request that is itself wrong (a body that is too large gets its 413 here) and a 503, with which the API says that payments or sign-in are not set up.
 
 **Clock.** Uses the app clock (`TimeProvider`) and `Fetch:TimeZone` for the day; the checks work in minutes.
 

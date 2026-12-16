@@ -2,7 +2,7 @@
 
 Users sign in with Google, save their job preferences, and receive emails of fresh job openings at the times they choose. Jobs come from the public Greenhouse Job Board API for a company list that admins maintain from a UI.
 
-Work in progress. In place: the database schema (21 tables), startup recovery statements A to F, job fetching (W1), email preparation (W2) and sending (W3), Google sign-in, all six onboarding steps (Free plan only), the user dashboard, which loads with a single API call (paid plans choose up to 3 alert times there, and Premium can ask for an email with new jobs at any time), and the admin pages for health, companies, roles, users, plans and payments, insights and the activity log (admins only). Paid plans work through Razorpay Subscriptions (our own payment page; the webhook gives the plan, and a receipt email follows). Every email has an unsubscribe link, and a Brevo webhook records bounces and spam complaints. See [docs/frontend.md](docs/frontend.md) for what is built and what is mocked. The full design is in the High-Level Design document (`Job-Alert-App-HLD.pdf`, draft v1).
+Work in progress. In place: the database schema (22 tables), startup recovery statements A to F, job fetching (W1), email preparation (W2) and sending (W3), Google sign-in, all six onboarding steps (Free plan only), the user dashboard, which loads with a single API call (paid plans choose up to 3 alert times there, and Premium can ask for an email with new jobs at any time), and the admin pages for health, companies, roles, users, plans and payments, insights and the activity log (admins only). Paid plans work through Razorpay Subscriptions (our own payment page; the webhook gives the plan, and a receipt email follows). Every email has an unsubscribe link, and a Brevo webhook records bounces and spam complaints. See [docs/frontend.md](docs/frontend.md) for what is built and what is mocked. The full design is in the High-Level Design document (`Job-Alert-App-HLD.pdf`, draft v1).
 
 ## Tech stack
 
@@ -55,7 +55,7 @@ The backend does not start with the dummy keys, because anyone could use them to
 Podman works too: run `podman machine start` once, then `podman compose up --build`.
 
 - Frontend: http://localhost/
-- Health check through the nginx proxy: http://localhost/api/health (returns 200)
+- Health check through the nginx proxy: http://localhost/api/health, or http://localhost/health (returns 200)
 
 Only the `frontend` container is published to the host (port 80). The backend is reachable only through nginx (`/api/` is proxied to `backend:8080`), and PostgreSQL port 5432 is **not** published. Database data lives in the named volume `pgdata`.
 
@@ -99,6 +99,13 @@ Status flow of `email_deliveries`: `ready -> sending -> sent -> bounced | compla
 - **Daily report** at 21:00 India time: for each of the three slots, the fetch result and the emails sent, waiting and failed, plus API errors, new users and payments. Its subject says "all clear" or lists the problems. No report means the backend or its email is down.
 - **Uptime.** Nothing inside the app can report that the whole server is down. Point a free outside monitor (for example UptimeRobot or Better Stack) at `https://<your domain>/api/health` every 5 minutes. It answers 200, or 503 when the API cannot reach the database.
 - Alerts need `Email__FromAddress`, `Email__MessageIdDomain` and at least one admin (`Admin__Emails`).
+
+## Before going live
+
+- Run it on a real server with its own domain and HTTPS, not behind an ngrok tunnel.
+- In `.env`: `App__PublicUrl` and `AllowedHosts` (the domain only; the API refuses requests for other hosts), `Email__MessageIdDomain` (the sending domain), `Email__WebhookKey`, `Razorpay__*` and `Business__*` (shown on the policy pages; they need a new frontend build).
+- Keep the default fetch times (06:00, 12:00, 17:00). The backend logs a warning at startup for settings that are only right for testing.
+- Check for known vulnerabilities: `npm audit --omit=dev` in `frontend/`, `dotnet list package --vulnerable --include-transitive` in `backend/`.
 
 ## Startup recovery
 

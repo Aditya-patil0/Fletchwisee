@@ -60,13 +60,75 @@ public sealed class BillingService(
 
         try
         {
-            var id = await provider.CreateSubscriptionAsync(Settings.Plans[code], userId, code, ct);
-            return Outcome<SubscribeResult>.Ok(new SubscribeResult(Settings.KeyId, id));
+            return await OpenCheckoutAsync(userId, code, ct);
         }
         catch (PaymentProviderException ex)
         {
             logger.LogError(ex, "Could not create a subscription for user {UserId}", userId);
             return Outcome<SubscribeResult>.Fail(StatusCodes.Status502BadGateway, "Could not start the payment. Please try again.");
+        }
+    }
+
+    /// <summary>
+    /// The subscription to pay for. One that this user started before and did not pay is used again, so the same plan
+    /// opened in two tabs is paid once. Choosing another plan ends it first. If it was paid and only the webhook is still
+    /// on its way, nothing new is started.
+    /// </summary>
+    /// <exception cref="PaymentProviderException">Nothing was started, or it is not known if the earlier one is paid.</exception>
+    private async Task<Outcome<SubscribeResult>> OpenCheckoutAsync(Guid userId, string planCode, CancellationToken ct)
+    {
+        var planId = Settings.Plans[planCode];
+        Outcome<SubscribeResult> Open(string subscriptionId) => Outcome<SubscribeResult>.Ok(new SubscribeResult(Settings.KeyId, subscriptionId));
+
+        var checkout = await db.BillingCheckouts.SingleOrDefaultAsync(c => c.UserId == userId, ct);
+        if (checkout is not null && await FindAtProviderAsync(checkout, ct) is { } atProvider)
+        {
+            var earlier = checkout.ProviderSubscriptionId;
+            if (atProvider.IsUnpaid && checkout.ProviderPlanId == planId) return Open(earlier);
+            // A paid plan that is over here, but maybe not there. One that is running here was paid just now.
+            var isPast = await db.Subscriptions.AnyAsync(
+                s => s.ProviderSubscriptionId == earlier && (s.Status == "expired" || s.Status == "cancelled"), ct);
+            if (!atProvider.IsOver && !atProvider.IsUnpaid && !isPast)
+                return Outcome<SubscribeResult>.Fail(StatusCodes.Status409Conflict,
+                    "Your last payment is still being confirmed. Please check again in a few minutes, and write to us if it takes longer.");
+            if (!atProvider.IsOver) await expiry.EndAtProviderAsync(earlier, ct);
+        }
+
+        var id = await provider.CreateSubscriptionAsync(planId, userId, planCode, ct);
+        if (checkout is null) db.BillingCheckouts.Add(checkout = new BillingCheckout { UserId = userId });
+        checkout.ProviderPlanId = planId;
+        checkout.ProviderSubscriptionId = id;
+        checkout.CreatedAt = DateTimeOffset.UtcNow;
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            return Open(id);
+        }
+        catch (DbUpdateException ex) when (ex is DbUpdateConcurrencyException || ex.IsUniqueViolation())
+        {
+            // Another tab was faster. Both get its subscription; nobody ever sees the one made here, so it is never paid.
+            db.ChangeTracker.Clear();
+            var winner = await db.BillingCheckouts.AsNoTracking().SingleOrDefaultAsync(c => c.UserId == userId, ct);
+            return winner?.ProviderPlanId == planId
+                ? Open(winner.ProviderSubscriptionId)
+                : Outcome<SubscribeResult>.Fail(StatusCodes.Status409Conflict, "Another payment was started at the same moment. Please try again.");
+        }
+    }
+
+    /// <summary>
+    /// The earlier checkout as the provider knows it. Null if it does not know it any more: after a change from the test
+    /// to the live keys, the plans have other ids and the old subscriptions do not exist there.
+    /// </summary>
+    private async Task<ProviderSubscription?> FindAtProviderAsync(BillingCheckout checkout, CancellationToken ct)
+    {
+        try
+        {
+            return await provider.GetSubscriptionAsync(checkout.ProviderSubscriptionId, ct);
+        }
+        catch (PaymentProviderException ex) when (Settings.CodeOf(checkout.ProviderPlanId) is null)
+        {
+            logger.LogWarning(ex, "Checkout {SubscriptionId} is for a plan that is not set up any more, so it is left", checkout.ProviderSubscriptionId);
+            return null;
         }
     }
 
@@ -86,8 +148,7 @@ public sealed class BillingService(
         var unpaid = subscription.Status == "past_due";
         try
         {
-            if (unpaid) await expiry.EndAtProviderAsync(subscription.ProviderSubscriptionId, ct);
-            else await provider.CancelAtPeriodEndAsync(subscription.ProviderSubscriptionId, ct);
+            await expiry.StopRenewalAsync(subscription, ct);
         }
         catch (PaymentProviderException ex)
         {
@@ -95,14 +156,7 @@ public sealed class BillingService(
             return Outcome<bool>.Fail(StatusCodes.Status502BadGateway, "Could not cancel just now. Please try again.");
         }
 
-        if (unpaid) subscription.Status = "cancelled";
-        subscription.CancelAtPeriodEnd = true;
-        subscription.UpdatedAt = now;
-        db.AuditLogs.Add(new AuditLog
-        {
-            ActorUserId = userId, Action = "billing.cancel", EntityType = "user", EntityId = userId.ToString(),
-            AfterJson = JsonSerializer.Serialize(new { cancelAtPeriodEnd = true, subscription.CurrentPeriodEnd }, Json),
-        });
+        db.AuditLogs.Add(SubscriptionExpiry.CancelEntry(subscription, actorId: userId));
         if (unpaid && subscription.CurrentPeriodEnd <= now) await expiry.ExpireAsync(subscription, ct);
         await db.SaveChangesAsync(ct);
         return Outcome<bool>.Ok(true);

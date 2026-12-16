@@ -12,7 +12,8 @@ function renderTab(
     maxSlots = 1,
     onDemand = false,
     onDemandPending = false,
-  }: { slots?: AlertSlot[]; maxSlots?: number; onDemand?: boolean; onDemandPending?: boolean } = {}
+    unsubscribed = false,
+  }: { slots?: AlertSlot[]; maxSlots?: number; onDemand?: boolean; onDemandPending?: boolean; unsubscribed?: boolean } = {}
 ) {
   const onEnabledChange = vi.fn();
   const onSlotsChange = vi.fn();
@@ -22,6 +23,7 @@ function renderTab(
       theme="dark"
       email="asha@example.com"
       enabled={enabled}
+      unsubscribed={unsubscribed}
       recentAlerts={recentAlerts}
       onDemandPending={onDemandPending}
       onEnabledChange={onEnabledChange}
@@ -57,6 +59,12 @@ describe('DashboardAlertsTab', () => {
 
     fireEvent.click(toggle);
     expect(onEnabledChange).toHaveBeenCalledWith(false);
+  });
+
+  it('tells an unsubscribed user why the alerts are off', () => {
+    renderTab(false, [], { unsubscribed: true });
+    expect(screen.getByText(/You unsubscribed from our emails/)).toBeInTheDocument();
+    expect(screen.queryByText('Paused')).not.toBeInTheDocument();
   });
 
   it('resumes alerts that are paused', () => {

@@ -53,6 +53,8 @@ interface DashboardViewProps {
   skillsCompanies: SkillsCompaniesData;
   plan: PlanId;
   alertsEnabled: boolean;
+  /** True if the alerts are off because the user unsubscribed from an email. */
+  unsubscribed?: boolean;
   /** The alert times that are switched on. */
   alertSlots: AlertSlot[];
   /** True while answers are being saved. */
@@ -108,6 +110,7 @@ export function DashboardView({
   skillsCompanies,
   plan,
   alertsEnabled,
+  unsubscribed,
   alertSlots,
   isSaving,
   onAlertSlotsChange,
@@ -482,6 +485,7 @@ export function DashboardView({
               theme={theme}
               email={profile.email}
               enabled={alertsEnabled}
+              unsubscribed={unsubscribed}
               recentAlerts={recentAlerts}
               onDemandPending={onDemandPending}
               onEnabledChange={onAlertsEnabledChange}

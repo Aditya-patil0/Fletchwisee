@@ -24,6 +24,11 @@ if (builder.Configuration.GetValue<bool>("Workers:Enabled"))
 }
 
 var app = builder.Build();
+if (app.Configuration.GetValue<bool>("Workers:Enabled") && !app.Environment.IsDevelopment())
+{
+    foreach (var warning in JobAlert.Api.Monitoring.ConfigurationWarnings.Find(app.Configuration))
+        app.Logger.LogWarning("Configuration: {Warning}", warning);
+}
 app.UseForwardedHeaders(); // first, so everything after it sees the client's own address
 app.UseMiddleware<JobAlert.Api.Monitoring.ApiErrorMiddleware>(); // server errors, for the admin alerts
 app.UseAuthentication(); // before the limits, so they count per user, not per office address

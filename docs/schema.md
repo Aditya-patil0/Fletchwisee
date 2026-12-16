@@ -1,6 +1,6 @@
 # Database schema
 
-PostgreSQL 16, accessed only through EF Core (Npgsql). 21 tables, created by 18 migrations. This is the v2 schema for the 3-worker flow.
+PostgreSQL 16, accessed only through EF Core (Npgsql). 22 tables, created by 19 migrations. This is the v2 schema for the 3-worker flow.
 
 Flow diagrams are in [flows.md](flows.md).
 
@@ -42,6 +42,7 @@ Source of truth in code: entities in `backend/src/JobAlert.Core/Entities/`, mapp
 | 19 | webhook_events | BillingWebhook | Billing | Ids of Razorpay webhooks already handled |
 | 20 | admin_alerts | AdminAlerts | Audit | Alerts already emailed to the admins, one per key |
 | 21 | app_limits | AppLimits | Settings | Admin-set limits on what a user may enter in the profile |
+| 22 | billing_checkouts | BillingCheckouts | Billing | The subscription each user last started to pay for |
 
 ## Migrations
 
@@ -62,6 +63,7 @@ Source of truth in code: entities in `backend/src/JobAlert.Core/Entities/`, mapp
 | `AdminAlerts` | Creates `admin_alerts` with a unique index on `key` and an index on `sent_at`. `Down` drops it |
 | `SeedCompanies` | Data only. Inserts 48 companies with a Greenhouse board (34 product-based, 14 startups; none Service-based or GCC) with `ON CONFLICT DO NOTHING`, so a company with the same name or slug is left as it is. `Down` deletes only those slugs that were never fetched (`last_fetched_at` is null) and have no `created_by`, so a company with jobs stays |
 | `AppLimits` | Creates `app_limits` (key, value, updated_at) with a CHECK that the value is not negative. No rows are inserted: the defaults live in the API. `Down` drops the table |
+| `BillingCheckouts` | Creates `billing_checkouts`. `Down` drops it |
 | `AllowOnDemandSlot` | `notification_schedule.slot_type` also allows `on_demand`. `Down` deletes the on-demand rows first (their emails keep their slot type), then puts the old rule back |
 | `WidenJobMatching` | Adds `jobs.remote_countries`. Adds the role Software Engineer and more title keywords for five others, without touching what an admin changed, and matches the jobs of the last 30 days again. `Down` drops the column only |
 | `BillingWebhook` | `payments`: `user_id` becomes nullable (a payment nobody was matched to), adds `email` and `provider_subscription_id`. Creates `webhook_events`. `Down` deletes payments without a user |
@@ -295,6 +297,10 @@ id bigint PK; actor_user_id (FK users, SET NULL); action varchar(100), for examp
 
 `user_id` uuid (FK users, CASCADE), `job_id` bigint (FK jobs, CASCADE), `is_saved` boolean, `applied_at` timestamptz (NULL if not applied), `created_at`. PK `(user_id, job_id)`, index `(job_id)`. CHECK `ck_user_jobs_marked`: a row is saved, applied, or both. The app deletes it when neither is true any more.
 
+## 22. billing_checkouts
+
+`user_id` uuid PK (FK users, CASCADE), `provider_plan_id` varchar(100), `provider_subscription_id` varchar(100), `created_at` timestamptz default now(). One row per user, replaced when they start to pay for another subscription, so a second tab gets the same one. Whether it was paid is asked at Razorpay, not stored here.
+
 ## Seed data
 
 `plans` and `company_types` are listed in their sections above. `roles` is seeded with a starter list. The title keywords are a product decision and should be reviewed; they are matched as phrases against `jobs.title_tsv` with `phraseto_tsquery('english', keyword)`. Seed timestamps are fixed (2026-01-01 UTC) so the rows are stable across migrations. `WidenJobMatching` added Software Engineer and the keywords after the semicolons.
@@ -317,7 +323,7 @@ Companies: `SeedCompanies` adds a starter list (48 Greenhouse boards, product-ba
 
 | Child | Parent | On delete |
 |-------|--------|-----------|
-| user_preferences, user_roles, user_company_types, notification_schedule, email_deliveries, user_job_deliveries, user_jobs, subscriptions, payments | users | CASCADE |
+| user_preferences, user_roles, user_company_types, notification_schedule, email_deliveries, user_job_deliveries, user_jobs, subscriptions, payments, billing_checkouts | users | CASCADE |
 | user_roles | roles | RESTRICT |
 | job_roles | roles | CASCADE |
 | job_roles, user_job_deliveries, user_jobs | jobs | CASCADE |

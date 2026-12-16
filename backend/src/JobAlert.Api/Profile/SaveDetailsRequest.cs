@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Globalization;
 using System.Text.RegularExpressions;
 
 namespace JobAlert.Api.Profile;
@@ -9,6 +10,8 @@ public partial record SaveDetailsRequest(
     ProfileDetails? Profile, PreferenceDetails? Preferences, SkillDetails? Skills, string[]? AlertSlots) : IValidatableObject
 {
     private const int MaxPhotoLength = 60_000;
+    private const int MinCompanyTypes = 2;
+    private const decimal MaxExperienceYears = 50;
     private static readonly string[] WorkModes = ["remote", "hybrid", "onsite"];
     private static readonly string[] Slots = ["morning", "afternoon", "evening"];
 
@@ -24,7 +27,7 @@ public partial record SaveDetailsRequest(
             if (p.Phone is not null && !Phone().IsMatch(p.Phone)) yield return Invalid("profile.phone");
             if (p.PhoneCountry is null || !Country().IsMatch(p.PhoneCountry)) yield return Invalid("profile.phoneCountry");
             if (!IsText(p.City, 120)) yield return Invalid("profile.city");
-            if (p.LinkedinUrl?.Length > 300) yield return Invalid("profile.linkedinUrl");
+            if (!IsLinkedin(p.LinkedinUrl)) yield return Invalid("profile.linkedinUrl");
             if (p.Photo is not null && (p.Photo.Length > MaxPhotoLength || !Photo().IsMatch(p.Photo)))
                 yield return Invalid("profile.photo");
         }
@@ -40,8 +43,9 @@ public partial record SaveDetailsRequest(
         if (Skills is { } s)
         {
             if (!IsList(s.Skills, ProfileLimits.Floors.SkillsMin, ProfileLimits.Ceilings.SkillsMax, 50)) yield return Invalid("skills.skills");
-            if (!IsText(s.Experience, 20)) yield return Invalid("skills.experience");
-            if (!IsList(s.CompanyTypes, 1, 10, 20)) yield return Invalid("skills.companyTypes");
+            if (!IsExperience(s.Experience)) yield return Invalid("skills.experience");
+            if (!IsList(s.CompanyTypes, MinCompanyTypes, 10, 20) || s.CompanyTypes.Distinct().Count() < MinCompanyTypes)
+                yield return Invalid("skills.companyTypes");
             if (!IsList(s.DreamCompanies, 0, ProfileLimits.Ceilings.DreamCompaniesMax, 100)) yield return Invalid("skills.dreamCompanies");
             if (!IsText(s.Qualification, 100)) yield return Invalid("skills.qualification");
         }
@@ -57,8 +61,25 @@ public partial record SaveDetailsRequest(
     private static bool IsList(string[]? values, int min, int max, int maxLength) =>
         values is not null && values.Length >= min && values.Length <= max && values.All(v => IsText(v, maxLength));
 
-    [GeneratedRegex(@"^\+[0-9]{7,19}\z")]
+    /// <summary>Empty, a LinkedIn address, or only the name at its end. Nothing else, because it may be shown as a link.</summary>
+    private static bool IsLinkedin(string? value) =>
+        string.IsNullOrWhiteSpace(value) || (value.Length <= 300 && Linkedin().IsMatch(value.Trim()));
+
+    /// <summary>"Fresher", years such as "4.5 yrs", or a range such as "3–5 yrs", up to 50 years.</summary>
+    private static bool IsExperience(string? value) =>
+        IsText(value, 20) && (value == "Fresher" || (Years().Match(value!) is { Success: true } match
+            && match.Groups["years"].Captures.All(c => decimal.Parse(c.Value, CultureInfo.InvariantCulture) <= MaxExperienceYears)));
+
+    // With the country code, a phone number has at most 15 digits (E.164).
+    [GeneratedRegex(@"^\+[0-9]{7,15}\z")]
     private static partial Regex Phone();
+
+    // The profile form has the same rule (PersonalDetailsCard).
+    [GeneratedRegex(@"^(?:(?:https?://)?(?:[a-z0-9-]+\.)*linkedin\.com(?:/[^\s<>""']*)?|[a-z0-9-]+)\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Linkedin();
+
+    [GeneratedRegex(@"^(?<years>[0-9]{1,3}(?:\.[0-9])?)(?:[–-](?<years>[0-9]{1,3}))? yrs?\z")]
+    private static partial Regex Years();
 
     [GeneratedRegex(@"^[A-Z]{2}\z")]
     private static partial Regex Country();

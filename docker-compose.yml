@@ -22,6 +22,7 @@ services:
       - ConnectionStrings__Default=${ConnectionStrings__Default}
       - Google__ClientId=${Google__ClientId}
       - App__PublicUrl=${App__PublicUrl:-}
+      - AllowedHosts=${AllowedHosts:-*} # in production: the site's own domain
       - Jwt__Key=${Jwt__Key}
       - Encryption__Key=${Encryption__Key}
       - Admin__Emails=${Admin__Emails:-}

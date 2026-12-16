@@ -22,7 +22,7 @@ public class AdminLimitsEndpointTests(PostgresFixture pg)
     private static object Skills(int skills = 3, int companies = 1) => new
     {
         skills = Enumerable.Range(1, skills).Select(i => $"Skill {i}").ToArray(), experience = "3–5 yrs",
-        companyTypes = new[] { "product" }, dreamCompanies = Enumerable.Range(1, companies).Select(i => $"Company {i}").ToArray(),
+        companyTypes = new[] { "product", "startup" }, dreamCompanies = Enumerable.Range(1, companies).Select(i => $"Company {i}").ToArray(),
         qualification = "B.Tech / B.E.",
     };
 
