@@ -1,0 +1,90 @@
+# Production stack for one EC2 host. Use it with the production env file:
+#   docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+#
+# caddy (80/443, automatic HTTPS) -> frontend (nginx) -> backend -> db
+# Only caddy is published to the internet. Sign-in cookies are Secure outside Development and Google and Razorpay need
+# HTTPS, so the site cannot work over plain HTTP.
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      - DOMAIN=${DOMAIN}
+      - ACME_EMAIL=${ACME_EMAIL}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data # the certificates; keep it, or Let's Encrypt rate limits can lock you out
+      - caddy_config:/config
+    depends_on:
+      - frontend
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        - VITE_GOOGLE_CLIENT_ID=${Google__ClientId}
+        - VITE_RESUME_ENABLED=${VITE_RESUME_ENABLED:-false}
+        - VITE_BUSINESS_NAME=${Business__Name:-}
+        - VITE_BUSINESS_EMAIL=${Business__Email:-}
+        - VITE_BUSINESS_PHONE=${Business__Phone:-}
+        - VITE_BUSINESS_ADDRESS=${Business__Address:-}
+    restart: unless-stopped
+    expose:
+      - "80" # reachable by caddy only, not published to the host
+    depends_on:
+      - backend
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    expose:
+      - "8080"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Production
+      - ConnectionStrings__Default=${ConnectionStrings__Default}
+      - Google__ClientId=${Google__ClientId}
+      - App__PublicUrl=${App__PublicUrl}
+      - Jwt__Key=${Jwt__Key}
+      - Encryption__Key=${Encryption__Key}
+      - Admin__Emails=${Admin__Emails}
+      # Two proxies in front of the backend: caddy, then nginx. Both connect from the private Docker network.
+      - Proxy__TrustedNetworks=${Proxy__TrustedNetworks:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
+      - Proxy__Hops=2
+      - Email__Smtp__Username=${Email__Smtp__Username}
+      - Email__Smtp__Password=${Email__Smtp__Password}
+      - Email__FromAddress=${Email__FromAddress}
+      - Email__MessageIdDomain=${Email__MessageIdDomain}
+      - Email__WebhookKey=${Email__WebhookKey:-}
+      - Razorpay__KeyId=${Razorpay__KeyId:-}
+      - Razorpay__KeySecret=${Razorpay__KeySecret:-}
+      - Razorpay__WebhookSecret=${Razorpay__WebhookSecret:-}
+      - Razorpay__Plans__pro=${Razorpay__Plans__pro:-}
+      - Razorpay__Plans__premium=${Razorpay__Plans__premium:-}
+      - Workers__Enabled=true
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - POSTGRES_DB=${POSTGRES_DB}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    # No "ports": the database is never published to the host.
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:
