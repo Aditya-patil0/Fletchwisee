@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using JobAlert.Api.Controllers;
 using JobAlert.Core.Entities;
 using JobAlert.Infrastructure.Jobs;
@@ -136,23 +137,20 @@ public class DashboardReader(AppDbContext db, PhoneProtector phones, IOptions<Ra
         if (preferences.WorkModes is { Length: > 0 } workModes)
             jobs = jobs.Where(j => workModes.Contains(j.WorkMode));
 
-        // "Pune, Maharashtra" is matched as "Pune", because job boards write "Pune, India".
-        var cities = Patterns(preferences.PreferredLocations.Select(l => l.Split(',')[0]));
+        var cities = Patterns(PlaceNames.For(preferences.PreferredLocations));
         var anyCity = cities.Length == 0;
         jobs = jobs.Where(j =>
             (j.WorkMode == "remote" ? j.RemoteCountries.Length == 0 || j.RemoteCountries.Contains(country) : anyCity)
             || cities.Any(c => EF.Functions.ILike(j.Location!, c)));
 
-        var excluded = Patterns(preferences.ExcludedKeywords);
-        if (excluded.Length > 0)
-            jobs = jobs.Where(j => !excluded.Any(w => EF.Functions.ILike(j.Title, w)));
+        if (ExcludedWords.Pattern(preferences.ExcludedKeywords) is { } excluded)
+            jobs = jobs.Where(j => !Regex.IsMatch(j.Title, excluded, RegexOptions.IgnoreCase));
         return jobs;
     }
 
     /// <summary>ILIKE patterns that find the text anywhere, with its own % and _ taken literally.</summary>
     private static string[] Patterns(IEnumerable<string> values) =>
-        values.Select(v => v.Trim()).Where(v => v.Length > 0)
-            .Select(v => $"%{v.Replace(@"\", @"\\").Replace("%", @"\%").Replace("_", @"\_")}%")
+        values.Select(v => $"%{v.Replace(@"\", @"\\").Replace("%", @"\%").Replace("_", @"\_")}%")
             .ToArray();
 
     /// <summary>Newest first, with what this user marked.</summary>

@@ -493,6 +493,43 @@ public class DashboardEndpointTests(PostgresFixture pg)
     }
 
     [Fact]
+    public async Task The_only_admin_cannot_delete_their_account()
+    {
+        await using var api = await NewApiAsync();
+        var owner = await api.SignedInClientAsync("owner");
+        await api.SignedInClientAsync("asha");
+
+        var refused = await owner.DeleteAsync("/api/me");
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Contains("You are the only admin", await refused.Content.ReadAsStringAsync());
+
+        // A disabled admin cannot help either; an active one can.
+        await using var db = api.NewContext();
+        var asha = db.Users.Where(u => u.Email == "asha@example.com");
+        await asha.ExecuteUpdateAsync(s => s.SetProperty(u => u.Role, "admin").SetProperty(u => u.IsActive, false));
+        Assert.Equal(HttpStatusCode.Conflict, (await owner.DeleteAsync("/api/me")).StatusCode);
+        await asha.ExecuteUpdateAsync(s => s.SetProperty(u => u.IsActive, true));
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.DeleteAsync("/api/me")).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_state_finds_its_cities_and_an_excluded_word_only_whole_words()
+    {
+        await using var api = await NewApiAsync();
+        await using var db = api.NewContext();
+        await AddJobAsync(db, "International Backend Engineer", location: "Bengaluru, India", daysOld: 1);
+        await AddJobAsync(db, "Backend Engineer", location: "Bangalore", daysOld: 2);
+        await AddJobAsync(db, "Other state", location: "Pune, India");
+        await AddJobAsync(db, "Backend INTERN", location: "Bengaluru, India");
+        await AddJobAsync(db, "Intern (C++)", location: "Bengaluru, India");
+        var client = await OnboardedClientAsync(api);
+        await SaveAsync(client, new { preferences = Preferences(workModes: ["hybrid"], locations: ["Karnataka"]) });
+        await db.UserPreferences.ExecuteUpdateAsync(p => p.SetProperty(x => x.ExcludedKeywords, new[] { "intern", "C++", " " }));
+
+        Assert.Equal(["International Backend Engineer", "Backend Engineer"], Titles(await GetAsync(client)));
+    }
+
+    [Fact]
     public async Task Loads_with_a_fixed_number_of_queries()
     {
         var connectionString = await pg.CreateDatabaseAsync();

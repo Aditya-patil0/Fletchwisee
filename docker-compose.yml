@@ -39,6 +39,7 @@ services:
       - Razorpay__Plans__pro=${Razorpay__Plans__pro:-}
       - Razorpay__Plans__premium=${Razorpay__Plans__premium:-}
       - Email__WebhookKey=${Email__WebhookKey:-}
+      - Send__DailyLimit=${Send__DailyLimit:-300}
       - Workers__Enabled=${Workers__Enabled}
     depends_on:
       db:

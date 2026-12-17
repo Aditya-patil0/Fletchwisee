@@ -61,6 +61,20 @@ describe('SkillsCompaniesStep', () => {
     expect(onNext).toHaveBeenCalledWith({ ...VALID, skills: ['React', 'Go', 'SQL', 'Elixir'] })
   })
 
+  it('keeps a skill and a company that were typed without pressing Enter', () => {
+    const onNext = setup({ skills: ['React', 'Go'] })
+    fireEvent.change(screen.getByLabelText(/top skills/i), { target: { value: 'Elixir, react' } })
+    fireEvent.change(screen.getByLabelText('Dream companies'), { target: { value: ' Zoho ' } })
+    next()
+    expect(onNext).toHaveBeenCalledWith({
+      ...VALID,
+      skills: ['React', 'Go', 'Elixir'],
+      dreamCompanies: ['Zoho'],
+    })
+    expect(screen.getByLabelText(/top skills/i)).toHaveValue('')
+    expect(screen.getByRole('button', { name: 'Remove Elixir' })).toBeInTheDocument()
+  })
+
   it('hides the skill box at six skills', () => {
     setup({ skills: ['A', 'B', 'C', 'D', 'E', 'F'] })
     expect(screen.queryByLabelText(/top skills/i)).not.toBeInTheDocument()

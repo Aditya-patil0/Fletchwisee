@@ -64,6 +64,16 @@ const COMPANY_ICONS: Record<CompanyTypeId, React.ComponentType<{ className?: str
   service: Handshake,
 };
 
+/** The list with what is still in its text field, so an entry typed without Enter is not lost. */
+function withTyped(entries: string[], typed: string, max: number): string[] {
+  const next = [...entries];
+  for (const entry of typed.split(',').map((text) => text.trim())) {
+    const isNew = !next.some((e) => e.toLowerCase() === entry.toLowerCase());
+    if (entry && isNew && next.length < max) next.push(entry);
+  }
+  return next;
+}
+
 /**
  * Onboarding step 3: top skills, experience, company types (at least 2), dream companies, highest
  * qualification, and an optional resume. How many skills and dream companies are allowed comes from the limits the
@@ -213,8 +223,18 @@ export function SkillsCompaniesStep({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const nextErrors: typeof errors = {};
+    const answers = {
+      ...data,
+      skills: withTyped(data.skills, skillQuery, limits.skillsMax),
+      dreamCompanies: withTyped(data.dreamCompanies, companyQuery, limits.dreamCompaniesMax),
+    };
+    if (skillQuery.trim() || companyQuery.trim()) {
+      onChange(() => answers);
+      setSkillQuery('');
+      setCompanyQuery('');
+    }
 
-    if (data.skills.length < limits.skillsMin) {
+    if (answers.skills.length < limits.skillsMin) {
       nextErrors.skills = `Add at least ${limits.skillsMin} top skills.`;
     }
     if (!data.experience.trim()) {
@@ -230,7 +250,7 @@ export function SkillsCompaniesStep({
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
 
-    onNext(data);
+    onNext(answers);
   };
 
   return (

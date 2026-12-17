@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using JobAlert.Core.Entities;
 using JobAlert.Infrastructure.Jobs;
 using JobAlert.Infrastructure.Persistence;
@@ -212,7 +213,7 @@ public sealed class PrepareProcessor
                 delivered[slot.UserId].ToHashSet());
             if (matches.Count == 0 && !_options.SendWhenNoJobs) continue;
 
-            var included = matches.Take(slot.MaxJobs ?? int.MaxValue).ToList();
+            var included = matches.Take(Math.Min(slot.MaxJobs ?? int.MaxValue, _options.MaxJobsPerEmail)).ToList();
             emails.Add((new EmailDelivery
             {
                 UserId = slot.UserId,
@@ -284,9 +285,8 @@ public sealed class PrepareProcessor
         DueSlot slot, List<RecentJob> recentJobs, HashSet<int> roleIds, HashSet<short> companyTypeIds, HashSet<long> delivered)
     {
         var workModes = slot.WorkModes ?? [];
-        // "Pune, Maharashtra" is matched as "Pune", because job boards write "Pune, India".
-        var cities = NotBlank((slot.Locations ?? []).Select(l => l.Split(',')[0]));
-        var excludedWords = NotBlank(slot.ExcludedWords ?? []);
+        var cities = PlaceNames.For(slot.Locations ?? []);
+        var excluded = ExcludedWords.Pattern(slot.ExcludedWords ?? []);
 
         return recentJobs
             .Where(job => !delivered.Contains(job.Id)
@@ -294,15 +294,12 @@ public sealed class PrepareProcessor
                 && job.RoleIds.Any(roleIds.Contains)
                 && (workModes.Length == 0 || workModes.Contains(job.WorkMode))
                 && ((job.WorkMode == "remote" ? IsOpenTo(slot.Country, job) : cities.Count == 0) || ContainsAny(job.Location, cities))
-                && !ContainsAny(job.Title, excludedWords))
+                && (excluded is null || !Regex.IsMatch(job.Title, excluded, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)))
             .ToList();
     }
 
     private static bool IsOpenTo(string country, RecentJob job) =>
         job.RemoteCountries.Length == 0 || job.RemoteCountries.Contains(country);
-
-    private static List<string> NotBlank(IEnumerable<string> values) =>
-        values.Select(v => v.Trim()).Where(v => v.Length > 0).ToList();
 
     private static bool ContainsAny(string? text, List<string> words) =>
         text is not null && words.Any(w => text.Contains(w, StringComparison.OrdinalIgnoreCase));

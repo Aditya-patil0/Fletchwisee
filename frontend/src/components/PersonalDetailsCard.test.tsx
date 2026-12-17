@@ -86,6 +86,28 @@ describe('PersonalDetailsCard', () => {
     expect(onComplete).toHaveBeenCalled()
   })
 
+  it('does not save the country code twice when the number is typed with it', () => {
+    const onComplete = setup({ phoneNumber: '' })
+    const phone = screen.getByPlaceholderText('98490 12345')
+    fireEvent.change(phone, { target: { value: '+91 98490 12345' } })
+    expect(phone).toHaveValue('+91 98490 12345')
+    submit()
+    expect(onComplete).toHaveBeenCalledWith({ ...VALID, phoneNumber: '9849012345' })
+    expect(phone).toHaveValue('9849012345')
+
+    fireEvent.change(phone, { target: { value: '+44 7700 900123' } })
+    fireEvent.blur(phone)
+    expect(phone).toHaveValue('7700900123')
+    expect(screen.getByRole('button', { name: /United Kingdom \+44/ })).toBeInTheDocument()
+  })
+
+  it('refuses a number with an unknown country code', () => {
+    const onComplete = setup({ phoneNumber: '+999 12345678' })
+    submit()
+    expect(screen.getByText('Enter a valid mobile number.')).toBeInTheDocument()
+    expect(onComplete).not.toHaveBeenCalled()
+  })
+
   it('clears an error once the field is edited', () => {
     setup({ fullName: '' })
     submit()

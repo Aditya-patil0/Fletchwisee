@@ -5,7 +5,7 @@ public class SendOptions
 {
     public const string SectionName = "Send";
 
-    /// <summary>Seconds between runs. One batch per run, so the database and SMTP get a rest in between.</summary>
+    /// <summary>Seconds between runs. A run sends everything that is due, batch by batch.</summary>
     public int IntervalSec { get; set; } = 150;
 
     /// <summary>Outbox rows claimed per batch.</summary>

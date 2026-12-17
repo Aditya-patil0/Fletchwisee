@@ -79,7 +79,7 @@ Rules: migrations are generated with `dotnet ef migrations add <Name> --project 
 | name | varchar(50) | N | none | Display name |
 | price_inr | int | N | 0 | CHECK >= 0 |
 | max_slots_per_day | smallint | N | 1 | CHECK between 1 and 3 |
-| max_jobs_per_email | smallint | Y | none | NULL means all jobs |
+| max_jobs_per_email | smallint | Y | none | NULL means all jobs, up to `Prepare:MaxJobsPerEmail` (40) in one email |
 | allows_on_demand | boolean | N | false | |
 | is_active | boolean | N | true | |
 
@@ -150,7 +150,7 @@ Indexes: UNIQUE on `google_sub` and `email`; `(plan_id)`.
 | skills | text[] | N | '{}' | |
 | dream_companies | text[] | N | '{}' | Not used for matching |
 | qualification | varchar(100) | Y | none | Not used for matching |
-| excluded_keywords | text[] | N | '{}' | No screen sets it yet |
+| excluded_keywords | text[] | N | '{}' | Whole words that a job title must not have. No screen sets it yet |
 | created_at, updated_at | timestamptz | N | now() | |
 
 ## 6. user_roles

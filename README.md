@@ -82,7 +82,7 @@ W0 startup recovery runs once, first: migrations, then repairs stuck rows in bot
 | W0 | `StartupRecoveryService` | once at start | migrate, repair stuck rows | migrations and statements A to F done |
 | W1 | `FetchWorker` | checks every minute, fetches at 3 slot times | jobs in, role matches stored, slots planned | done |
 | W2 | `PrepareWorker` | every 1 minute | match jobs to each due user, create the email record | done |
-| W3 | `SendWorker` | every 150 seconds | send via Brevo SMTP, retry, record the result | done, smoke test pending |
+| W3 | `SendWorker` | every 150 seconds, until nothing is due | send via Brevo SMTP, retry, record the result | done, smoke test pending |
 | W4 | `BillingExpiryWorker` | every hour | return expired paid plans to Free | done |
 | W5 | `ReceiptWorker` | every minute | email a receipt for each new payment | done |
 | W6 | `CleanupWorker` | once a day | delete old closed jobs, emails, fetch runs, activity and webhook ids | done |
@@ -104,6 +104,7 @@ Status flow of `email_deliveries`: `ready -> sending -> sent -> bounced | compla
 
 - Run it on a real server with its own domain and HTTPS, not behind an ngrok tunnel.
 - In `.env`: `App__PublicUrl` and `AllowedHosts` (the domain only; the API refuses requests for other hosts), `Email__MessageIdDomain` (the sending domain), `Email__WebhookKey`, `Razorpay__*` and `Business__*` (shown on the policy pages; they need a new frontend build).
+- Set `Send__DailyLimit` to what the Brevo plan allows a day. The free plan's 300 is enough for about 300 free users, or 100 with three alerts a day; the admin Health page warns when users need more.
 - Keep the default fetch times (06:00, 12:00, 17:00). The backend logs a warning at startup for settings that are only right for testing.
 - Check for known vulnerabilities: `npm audit --omit=dev` in `frontend/`, `dotnet list package --vulnerable --include-transitive` in `backend/`.
 

@@ -69,6 +69,7 @@ frontend/
     auth/google.ts           loads Google's script and draws its button
     lib/onboarding.ts        which onboarding step is done
     lib/photo.ts             makes a chosen photo small
+    lib/phone.ts             takes the country code out of a typed phone number
     lib/timeAgo.ts           "2h ago"
     lib/theme.ts             light or dark choice (localStorage), shared dashboard styles
     lib/features.ts          features that can be switched on or off
@@ -189,7 +190,7 @@ Razorpay checks, before it allows live payments, that the site has terms, a priv
 |---|---|---|
 | Full name | Yes | Not empty |
 | Email | Read-only | From signing in. Google or the emailed link has verified it |
-| Mobile number and country code | Yes | At least 7 digits, and at most 15 with the country code |
+| Mobile number and country code | Yes | At least 7 digits, and at most 15 with the country code. A code typed with the number ("+91 98490 12345") is taken out and chooses the country (`lib/phone.ts`) |
 | On WhatsApp | No | On by default |
 | Current city | Yes | Not empty; free text is accepted |
 | LinkedIn URL | No | An address on `linkedin.com`, or a plain profile name |
@@ -216,7 +217,7 @@ A new user starts with Full Stack Engineer, Backend Engineer and Hybrid already 
 
 | Field | Required | Rules |
 |---|---|---|
-| Top skills | Yes | The admins' range (3 to 6 by default). Pick from the list or type your own |
+| Top skills | Yes | The admins' range (3 to 6 by default). Pick from the list or type your own; one still in the box on Next is added, also for dream companies |
 | Experience | Yes | A range, or exact years up to 50 with one decimal place |
 | Company types | Yes | At least 2 of Startup, GCC, Product-based, Service-based |
 | Dream companies | No | Up to the admins' limit (20 by default). Pick from the list or type your own. A counter shows how many are used |
@@ -376,6 +377,7 @@ Run `npm test` in `frontend/`. CI runs lint, tests and the build on every pull r
 | `src/components/DashboardPlanTab.test.tsx` | The current plan, paid plans cannot be bought, the same features as in onboarding |
 | `src/components/DashboardProfileTab.test.tsx` | Summaries, editing with the onboarding checks, staying open when saving fails, cancelling, data download, confirming deletion |
 | `src/components/AdminDashboardView.test.tsx` | Against an admin API in memory: health counts, periods, attention links and run details, running a failed slot again and a refusal, empty and failed states; companies filtered, searched and paged by the API, adding with checks and a refused duplicate, the board check, the active switch, resetting failures, deleting after asking, focus; the plans with their user counts, and payments filtered to review on the server; roles with keywords, rebuilt matches, a refused duplicate and a followed role that cannot be deleted; users filtered on the server, opened from Health, details without a phone number, plan and admin changes, disabling after asking, a refused change, sending a failed email again; the activity log with names, changed fields, filters and pages; billing user counts; Insights figures and charts from the API, another period, and a failed load |
+| `src/lib/phone.test.ts` | Phone numbers typed with and without the country code |
 | `src/lib/chart.test.ts` | Axis values, money and percentages |
 | `src/lib/adminActivity.test.ts` | How the repair actions, a change of the profile limits and unknown actions read in the activity log |
 | `src/data/locations.test.ts` | The city search lists a city once |

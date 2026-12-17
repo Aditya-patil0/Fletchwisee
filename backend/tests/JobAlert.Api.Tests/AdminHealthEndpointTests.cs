@@ -4,6 +4,8 @@ using System.Text.Json;
 using JobAlert.Core.Entities;
 using JobAlert.Workers.Tests;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace JobAlert.Api.Tests;
 
@@ -47,6 +49,31 @@ public class AdminHealthEndpointTests(PostgresFixture pg)
         var plans = health.GetProperty("usersByPlan");
         Assert.Equal(1, plans.GetProperty("free").GetInt32());
         Assert.Equal(0, plans.GetProperty("premium").GetInt32());
+    }
+
+    [Fact]
+    public async Task It_warns_before_users_go_without_email_because_the_daily_limit_is_too_low()
+    {
+        await using var api = new ApiFactory(await pg.CreateDatabaseAsync());
+        var admin = await api.SignedInClientAsync("owner");
+        await using (var db = api.NewContext())
+        {
+            var id = await db.Users.Select(u => u.Id).SingleAsync();
+            await db.Users.ExecuteUpdateAsync(s => s.SetProperty(u => u.OnboardingCompleted, true));
+            db.NotificationSchedules.AddRange(
+                new NotificationSchedule { UserId = id, SlotType = "morning", LocalTime = new TimeOnly(7, 30) },
+                new NotificationSchedule { UserId = id, SlotType = "evening", LocalTime = new TimeOnly(18, 30) },
+                new NotificationSchedule { UserId = id, SlotType = "afternoon", LocalTime = new TimeOnly(13, 30), IsEnabled = false });
+            await db.SaveChangesAsync();
+        }
+        Assert.DoesNotContain("daily-limit-low", Kinds(await Json(await admin.GetAsync(Url))));
+
+        var configuration = api.Services.GetRequiredService<IConfiguration>();
+        configuration["Send:DailyLimit"] = "1";
+        var health = await Json(await admin.GetAsync(Url));
+
+        Assert.Contains("daily-limit-low", Kinds(health));
+        Assert.Contains("need 2 emails a day", health.ToString());
     }
 
     [Fact]
