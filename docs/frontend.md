@@ -47,6 +47,7 @@ The React app in `frontend/`: what is built, how it is organised, and what is st
 | `/admin/limits` | Admin Limits: how much a user may enter in the profile |
 
 - **Where it lives.** `lib/navigation.ts`, without a router library. Use `navigate(path)` to open a page and `usePath()` to read the address. nginx and Vite return `index.html` for every address.
+- **Reload.** While the session is checked, a page of the app (`isAppPath`) shows only a loading sign, not the sign-in screen.
 - **Signed out.** Every address shows the sign-in screen, then opens that page after sign-in. Logout returns to `/`.
 - **Not allowed yet.** A step opens once the one before it is complete, and the dashboard once all are. Other addresses lead to the step to continue with, or to the dashboard (`allowedPath`). An account that had already finished onboarding when it was opened (sign-in or reload) never gets an onboarding step again: an onboarding address in the browser, for example one kept from sign-up, opens the dashboard instead (`wasOnboarded` in `App.tsx`). A user who finishes onboarding in this visit still sees the All set step.
 - **Continuing.** Each step saves its answers when it is completed, so a user who comes back, on any device, continues at the first step that is not done.
@@ -188,10 +189,10 @@ Razorpay checks, before it allows live payments, that the site has terms, a priv
 |---|---|---|
 | Full name | Yes | Not empty |
 | Email | Read-only | From signing in. Google or the emailed link has verified it |
-| Mobile number and country code | Yes | 7 to 15 digits |
+| Mobile number and country code | Yes | At least 7 digits, and at most 15 with the country code |
 | On WhatsApp | No | On by default |
 | Current city | Yes | Not empty; free text is accepted |
-| LinkedIn URL | No | Contains `linkedin.com`, or is a plain profile name |
+| LinkedIn URL | No | An address on `linkedin.com`, or a plain profile name |
 | Photo | No | Any image the browser can open. It is cut to a square of 192 pixels before it is saved, because it is loaded with every dashboard |
 
 **City search uses outside services.** From 2 characters on, the typed text is sent to Photon (`photon.komoot.io`), and to Open-Meteo (`geocoding-api.open-meteo.com`) when Photon finds few places. If both fail, the built-in list in `data/locations.ts` still works.
@@ -262,7 +263,7 @@ Shows the chosen role, work mode, locations and plan, and the time of the first 
 | Jobs | All matching jobs, with the same filters |
 | Saved | Two lists: saved jobs and applied jobs |
 | Resume, when switched on | The resume's name and size, with upload, replace and remove. The skills from onboarding. Tailoring is "Coming soon" |
-| Alerts | A switch to pause alerts, the channel (email only), the alert times and the last 5 emails that were sent. Free shows its one time (morning) fixed. A plan with more times a day (`alertsPerDay` from `usePlans()`) chooses them: each time is a checkbox, saved at once through `PUT /api/me/details` (`alertSlots`, earliest first), "N of M chosen" shows the count, the last time cannot be switched off (pause alerts instead) and no more than the plan allows can be switched on. The times shown come from the dashboard's `alertSlots`. Below them, "Send me new jobs now" asks for an on-demand email (`POST /api/me/alerts/now`) on a plan with `onDemand` (Premium), and shows the API's message or refusal; it is switched off on other plans, while alerts are paused and while a request is queued. While one is queued (the dashboard's `onDemandPending`, also set at once after a successful request), Recent alerts shows a note that the email is on its way, because the email is listed only once it is sent, which can take a few minutes. An on-demand email is listed as "On-demand email" |
+| Alerts | A switch to pause alerts (an unsubscribed user is told that this is why it is off), the channel (email only), the alert times and the last 5 emails that were sent. Free shows its one time (morning) fixed. A plan with more times a day (`alertsPerDay` from `usePlans()`) chooses them: each time is a checkbox, saved at once through `PUT /api/me/details` (`alertSlots`, earliest first), "N of M chosen" shows the count, the last time cannot be switched off (pause alerts instead) and no more than the plan allows can be switched on. The times shown come from the dashboard's `alertSlots`. Below them, "Send me new jobs now" asks for an on-demand email (`POST /api/me/alerts/now`) on a plan with `onDemand` (Premium), and shows the API's message or refusal; it is switched off on other plans, while alerts are paused and while a request is queued. While one is queued (the dashboard's `onDemandPending`, also set at once after a successful request), Recent alerts shows a note that the email is on its way, because the email is listed only once it is sent, which can take a few minutes. An on-demand email is listed as "On-demand email" |
 | Plan | The three plans, with the current one marked. "Upgrade" opens our payment page for a plan that can be bought, the renewal date, and cancelling, also while a failed renewal is being retried. A lower plan than the current one reads "Included in your plan"; others are "Coming soon" |
 | Profile | A card for each saved answer, "Download my data" and "Delete account" |
 
@@ -298,7 +299,7 @@ Open `/admin`, or the "Admin" button in the dashboard's sidebar. "User view" ret
 | Catalog: companies | Search, filters (type, failing, inactive), pages of 10, add, edit, a switch to stop fetching, checking a board on Greenhouse, resetting the failure count, deleting | `/api/admin/companies`, `/api/admin/company-types` |
 | Catalog: roles | Search, add, edit the title keywords, switch a role off, match recent jobs again, delete. Shows followers and the jobs matched in the last 24 hours | `/api/admin/roles` |
 | Plans & billing | The three plans, their limits and number of users. Below them every payment, newest first, 20 a page, filtered by captured or to review; a payment matched to no user shows the payer's email. Read-only | `usePlans()` (the `plans` table, through the dashboard), the user counts from the health report, and `/api/admin/payments` |
-| Users | Search, filters (plan, status, admins, failed email), pages of 10, and a panel with preferences, alert times and the last 10 emails. The plan can be changed, admin access given or taken, and the user disabled (after asking) or enabled. A failed email has "Send again" | `/api/admin/users`, `POST /api/admin/emails/{id}/resend` |
+| Users | Search, filters (plan, status, admins, failed email), pages of 10, and a panel with preferences, alert times and the last 10 emails. The plan can be changed, admin access given or taken, and the user disabled (after asking; a paid plan then stops renewing) or enabled. A failed email has "Send again" | `/api/admin/users`, `POST /api/admin/emails/{id}/resend` |
 | Activity log | Every admin change, newest first, 20 a page, filtered by companies, roles or users. Opening one shows the fields that changed, before and after | `/api/admin/activity` |
 | Insights | For 7, 14 or 30 days: revenue, paid users, payments to review, emails delivered, bounced or spam, average send delay, successful fetch runs, sign-ups; charts of revenue, emails and new jobs by day; the fetch runs of each slot; the top roles and companies. "Export CSV" downloads the days | `GET /api/admin/insights?days=7, 14 or 30` |
 | Limits | Four numbers: fewest and most top skills, most preferred cities, most dream companies. Each shows its default and range; "Use the defaults" fills them in, and Save stays off until every value is in range and something changed. Saved answers of users are not touched | `GET` and `PUT /api/admin/limits` |
@@ -358,12 +359,12 @@ Run `npm test` in `frontend/`. CI runs lint, tests and the build on every pull r
 
 | File | Covers |
 |---|---|
-| `src/App.test.tsx` | Signing in with Google, sign-in errors, opening everything with one call, page addresses and the Back button, the policy pages from the footer and while signed in, signing out, the sample user, the onboarding steps and what each one sends, a step that cannot be saved, dashboard changes with one call each, loading new jobs on request and on coming back, a refresh that fails, taking back a refused change, deleting the account, the theme, the Terms dialog, unsubscribing from an email link and a link that is not valid |
+| `src/App.test.tsx` | Signing in with Google, sign-in errors, opening everything with one call, page addresses and the Back button, the policy pages from the footer and while signed in, signing out, the onboarding steps and what each one sends, a step that cannot be saved, dashboard changes with one call each, loading new jobs on request and on coming back, a refresh that fails, taking back a refused change, deleting the account, the theme, the Terms dialog, unsubscribing from an email link and a link that is not valid |
 | `src/components/LegalPage.test.tsx` | The business details that are set, the refund rule, links between the policies |
 | `src/api/dashboard.test.ts` | Turning the API's answers into what the screens use and back, jobs with missing parts, links that are not web pages, a session that has ended |
 | `src/components/SignInCard.test.tsx` | The switched-off Google button and the message when no client id is set |
 | `src/auth/google.test.ts` | Client id checks, loading Google's script once, trying again after a failure |
-| `src/components/PersonalDetailsCard.test.tsx` | Required fields, LinkedIn validation, clearing errors, city search while offline |
+| `src/components/PersonalDetailsCard.test.tsx` | Required fields, phone length, LinkedIn validation, clearing errors, city search while offline |
 | `src/components/JobPreferencesStep.test.tsx` | Required fields, when a city is needed, clearing cities for Remote, choosing two different roles, the two-city limit |
 | `src/components/SkillsCompaniesStep.test.tsx` | Required fields, adding skills, the skill limit, exact years, resume checks, no resume while it is switched off |
 | `src/components/ChoosePlanStep.test.tsx` | Choosing Free, paid plans cannot be chosen, the saved choice, going back |
@@ -377,6 +378,7 @@ Run `npm test` in `frontend/`. CI runs lint, tests and the build on every pull r
 | `src/components/AdminDashboardView.test.tsx` | Against an admin API in memory: health counts, periods, attention links and run details, running a failed slot again and a refusal, empty and failed states; companies filtered, searched and paged by the API, adding with checks and a refused duplicate, the board check, the active switch, resetting failures, deleting after asking, focus; the plans with their user counts, and payments filtered to review on the server; roles with keywords, rebuilt matches, a refused duplicate and a followed role that cannot be deleted; users filtered on the server, opened from Health, details without a phone number, plan and admin changes, disabling after asking, a refused change, sending a failed email again; the activity log with names, changed fields, filters and pages; billing user counts; Insights figures and charts from the API, another period, and a failed load |
 | `src/lib/chart.test.ts` | Axis values, money and percentages |
 | `src/lib/adminActivity.test.ts` | How the repair actions, a change of the profile limits and unknown actions read in the activity log |
+| `src/data/locations.test.ts` | The city search lists a city once |
 | `src/data/limits.test.ts` | The profile limits: defaults, following a dashboard answer, reset |
 | `src/App.admin.test.tsx` | `/admin` opens for admins only, its tabs from the address, the Admin button, signed-out and ordinary users sent elsewhere, every tab and no sample user in a production build |
 | `src/lib/navigation.test.ts` | Which page each address opens, and browser history |

@@ -84,6 +84,11 @@ export function dashboardTabFromPath(path: string): DashboardTab {
   return tab === 'resume' && !isResumeEnabled() ? 'home' : tab;
 }
 
+/** True for the pages that need a session: onboarding, the dashboard and the admin pages. */
+export function isAppPath(path: string): boolean {
+  return /^\/(onboarding|dashboard|admin)(\/|\?|$)/.test(path);
+}
+
 export function isAdminPath(path: string): boolean {
   return /^\/admin(\/|\?|$)/.test(path);
 }

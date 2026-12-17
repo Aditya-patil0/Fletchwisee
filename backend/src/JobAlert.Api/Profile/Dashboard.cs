@@ -7,6 +7,8 @@ namespace JobAlert.Api.Profile;
 /// <param name="Roles">Names of the roles the user can choose from.</param>
 /// <param name="Jobs">Empty until onboarding is complete.</param>
 /// <param name="HasMoreJobs">True if more jobs match than are included.</param>
+/// <param name="AlertsEnabled">False while the user paused the alerts or is unsubscribed.</param>
+/// <param name="Unsubscribed">True if the alerts are off because the user unsubscribed from an email.</param>
 /// <param name="AlertSlots">The alert times that are switched on (morning, afternoon, evening), earliest first.</param>
 /// <param name="Limits">How much the profile forms accept, set by the admins.</param>
 /// <param name="OnDemandPending">True while an on-demand email was asked for and has not been sent yet.</param>
@@ -16,6 +18,7 @@ public record Dashboard(
     PreferenceDetails? Preferences,
     SkillDetails? Skills,
     bool AlertsEnabled,
+    bool Unsubscribed,
     IReadOnlyList<string> AlertSlots,
     IReadOnlyList<string> Roles,
     IReadOnlyList<DashboardJob> Jobs,

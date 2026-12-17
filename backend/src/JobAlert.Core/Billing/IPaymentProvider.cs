@@ -40,6 +40,9 @@ public record ProviderSubscription(string Status, DateTimeOffset? PeriodStart, D
     /// <summary>Nothing more is charged for it.</summary>
     public bool IsOver => Over.Contains(Status, StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>It was started, but the user has not paid or authorised anything yet.</summary>
+    public bool IsUnpaid => Status.Equals("created", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>It is paid for now.</summary>
     public bool IsPaid(DateTimeOffset now) => Status.Equals("active", StringComparison.OrdinalIgnoreCase) && PeriodEnd > now;
 }

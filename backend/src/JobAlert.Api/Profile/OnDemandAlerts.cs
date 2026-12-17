@@ -35,7 +35,9 @@ public sealed class OnDemandAlerts(AppDbContext db, IOptions<PrepareOptions> pre
             return Outcome<string>.Fail(StatusCodes.Status403Forbidden, "On-demand alerts are part of the Premium plan.");
         if (!user.OnboardingCompleted)
             return Outcome<string>.Fail(StatusCodes.Status409Conflict, "Please finish setting up your alerts first.");
-        if (!user.AlertsEnabled || user.UnsubscribedAt is not null)
+        if (user.UnsubscribedAt is not null)
+            return Outcome<string>.Fail(StatusCodes.Status409Conflict, "You unsubscribed from our emails. Switch your alerts on to get them again.");
+        if (!user.AlertsEnabled)
             return Outcome<string>.Fail(StatusCodes.Status409Conflict, "Your alerts are paused. Switch them on first.");
 
         if (!TimeZoneInfo.TryFindSystemTimeZoneById(user.Timezone, out var zone))

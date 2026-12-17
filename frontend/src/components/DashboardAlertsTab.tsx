@@ -9,6 +9,8 @@ interface DashboardAlertsTabProps {
   theme: Theme;
   email: string;
   enabled: boolean;
+  /** True if the alerts are off because the user unsubscribed from an email. */
+  unsubscribed?: boolean;
   /** Emails that were sent, newest first. */
   recentAlerts: RecentAlert[];
   /** True while an on-demand email was asked for and is not sent yet. */
@@ -44,6 +46,7 @@ export function DashboardAlertsTab({
   theme,
   email,
   enabled,
+  unsubscribed = false,
   recentAlerts,
   onDemandPending = false,
   onEnabledChange,
@@ -140,8 +143,12 @@ export function DashboardAlertsTab({
               <h2 id="job-alerts-label" className="text-[14.5px] font-bold">
                 Job alerts
               </h2>
-              <p className={`mt-0.5 truncate text-[12.5px] ${mutedText}`}>
-                {enabled ? `On, sent to ${email}` : 'Paused'}
+              <p className={`mt-0.5 text-[12.5px] ${enabled ? 'truncate' : ''} ${mutedText}`}>
+                {enabled
+                  ? `On, sent to ${email}`
+                  : unsubscribed
+                    ? 'You unsubscribed from our emails. Switch this on to get them again.'
+                    : 'Paused'}
               </p>
             </div>
             <button

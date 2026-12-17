@@ -34,6 +34,21 @@ internal class SubscriptionConfiguration : IEntityTypeConfiguration<Subscription
     }
 }
 
+internal class BillingCheckoutConfiguration : IEntityTypeConfiguration<BillingCheckout>
+{
+    public void Configure(EntityTypeBuilder<BillingCheckout> b)
+    {
+        b.ToTable("billing_checkouts");
+        b.HasKey(x => x.UserId);
+        b.Property(x => x.ProviderPlanId).HasMaxLength(100).IsRequired();
+        // Two tabs may replace the row at once: the second one sees that it changed.
+        b.Property(x => x.ProviderSubscriptionId).HasMaxLength(100).IsRequired().IsConcurrencyToken();
+        b.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
+
+        b.HasOne<User>().WithOne().HasForeignKey<BillingCheckout>(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
 internal class PaymentConfiguration : IEntityTypeConfiguration<Payment>
 {
     public void Configure(EntityTypeBuilder<Payment> b)

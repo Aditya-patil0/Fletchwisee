@@ -236,6 +236,12 @@ public class DashboardEndpointTests(PostgresFixture pg)
 
         Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsJsonAsync("/api/me/alerts", new { enabled = false })).StatusCode);
         Assert.Equal("Your alerts are paused. Switch them on first.", await Title(await client.PostAsync(Url, null)));
+        Assert.False((await GetAsync(client)).GetProperty("unsubscribed").GetBoolean());
+
+        await using (var db = api.NewContext())
+            await db.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.UnsubscribedAt, DateTimeOffset.UtcNow));
+        Assert.Equal("You unsubscribed from our emails. Switch your alerts on to get them again.", await Title(await client.PostAsync(Url, null)));
+        Assert.True((await GetAsync(client)).GetProperty("unsubscribed").GetBoolean());
     }
 
     [Fact]
@@ -266,7 +272,20 @@ public class DashboardEndpointTests(PostgresFixture pg)
             new { preferences = Preferences(locations: []) },
             new { preferences = new { primaryRole = "Astronaut", workModes = new[] { "remote" }, locations = Array.Empty<string>() } },
             new { skills = new { skills = new[] { "C#" } } },
+            new { profile = ProfileWith(phone: "+911234567890123456") }, // more than 15 digits
+            new { profile = ProfileWith(linkedin: "javascript:alert(document.domain)") },
+            new { profile = ProfileWith(linkedin: "data:text/html,<script>alert(1)</script>") },
+            new { profile = ProfileWith(linkedin: "https://evil.example.com/linkedin.com/in/asha") },
+            new { profile = ProfileWith(linkedin: "https://linkedin.com.evil.example.com/in/asha") },
+            new { profile = ProfileWith(linkedin: "https://linkedin.com@evil.example.com") },
+            new { skills = SkillsWith(experience: "51") },
+            new { skills = SkillsWith(experience: "51 yrs") },
+            new { skills = SkillsWith(experience: "-3") },
+            new { skills = SkillsWith(companyTypes: ["product"]) },
+            new { skills = SkillsWith(companyTypes: ["product", "product"]) },
+            new { skills = SkillsWith(skills: ["React", "react", "REACT"]) }, // one skill, and three are needed
             new { alertSlots = new[] { "midnight" } },
+            new { alertSlots = new[] { "evening" } }, // the one alert of the free plan is in the morning
             new { alertSlots = new[] { "morning", "evening" } }, // the free plan has one alert a day
         ];
 
@@ -274,6 +293,40 @@ public class DashboardEndpointTests(PostgresFixture pg)
             Assert.Equal(HttpStatusCode.BadRequest, (await SaveAsync(client, details)).StatusCode);
 
         Assert.Equal("Asha Iyer", (await GetAsync(client)).GetProperty("profile").GetProperty("fullName").GetString());
+    }
+
+    private static object ProfileWith(string phone = "+919000000000", string? linkedin = null) =>
+        new { fullName = "Asha", phone, phoneCountry = "IN", phoneOnWhatsApp = true, city = "Pune", linkedinUrl = linkedin };
+
+    private static object SkillsWith(string[]? skills = null, string experience = "Fresher", string[]? companyTypes = null) => new
+    {
+        skills = skills ?? ["C#", "SQL", "Docker"], experience, companyTypes = companyTypes ?? ["product", "gcc"],
+        dreamCompanies = Array.Empty<string>(), qualification = "B.Tech / B.E.",
+    };
+
+    [Fact]
+    public async Task Accepts_every_value_the_forms_can_send()
+    {
+        await using var api = await NewApiAsync();
+        var client = await OnboardedClientAsync(api);
+
+        foreach (var linkedin in new[] { null, "", "asha-iyer", "linkedin.com/in/asha", "https://www.linkedin.com/in/asha-iyer/?x=1", "http://in.linkedin.com/in/asha" })
+            Assert.Equal(HttpStatusCode.OK, (await SaveAsync(client, new { profile = ProfileWith("+123456789012345", linkedin) })).StatusCode);
+        foreach (var experience in new[] { "Fresher", "1–3 yrs", "3–5 yrs", "5–8 yrs", "1 yr", "0.5 yrs", "4.5 yrs", "50 yrs" })
+            Assert.Equal(HttpStatusCode.OK, (await SaveAsync(client, new { skills = SkillsWith(experience: experience) })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Saves_each_entry_once_and_no_cities_for_remote_only()
+    {
+        await using var api = await NewApiAsync();
+        var client = await OnboardedClientAsync(api);
+
+        await SaveAsync(client, new { skills = SkillsWith(skills: ["React", "react", "SQL", "Docker "]), preferences = Preferences(workModes: ["remote"]) });
+
+        var dashboard = await GetAsync(client);
+        Assert.Equal(["React", "SQL", "Docker"], dashboard.GetProperty("skills").GetProperty("skills").EnumerateArray().Select(s => s.GetString()!));
+        Assert.Equal(0, dashboard.GetProperty("preferences").GetProperty("locations").GetArrayLength());
     }
 
     [Fact]
@@ -344,6 +397,22 @@ public class DashboardEndpointTests(PostgresFixture pg)
         var payments = await read.Payments.OrderBy(p => p.ProviderPaymentId).ToListAsync();
         Assert.Equal((null, null), (payments[0].Email, payments[0].RawPayload));
         Assert.Equal("ravi@example.com", payments[1].Email);
+    }
+
+    [Fact]
+    public async Task The_same_job_can_be_marked_from_several_places_at_once()
+    {
+        await using var api = await NewApiAsync();
+        await using var db = api.NewContext();
+        var client = await OnboardedClientAsync(api);
+        for (var i = 0; i < 10; i++)
+        {
+            var job = await AddJobAsync(db, $"Job {i}");
+            var responses = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ =>
+                client.PutAsJsonAsync($"/api/me/jobs/{job}", new { saved = true, applied = true })));
+            Assert.All(responses, r => Assert.Equal(HttpStatusCode.NoContent, r.StatusCode));
+        }
+        Assert.Equal(10, await db.UserJobs.CountAsync(m => m.IsSaved && m.AppliedAt != null));
     }
 
     [Fact]

@@ -117,6 +117,15 @@ describe('App', () => {
     expect(await screen.findByLabelText('Full name')).toBeInTheDocument()
   })
 
+  it('shows only a loading sign while a page of the app is reloaded', async () => {
+    answers['/api/dashboard'] = () => Response.json(FINISHED)
+    window.history.replaceState(null, '', '/dashboard/alerts')
+    render(<App />)
+    expect(screen.getByRole('status', { name: 'Loading' })).toBeInTheDocument()
+    expect(screen.queryByText('Your next role,')).not.toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Alerts' })).toBeInTheDocument()
+  })
+
   it('keeps the user signed in after a reload, and continues where they stopped', async () => {
     answers['/api/dashboard'] = () => Response.json(apiDashboard({ profile: PROFILE }))
     render(<App />)

@@ -390,6 +390,120 @@ public class BillingEndpointTests(PostgresFixture pg)
         Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync("/api/billing/subscribe", new { plan = "pro" })).StatusCode);
     }
 
+    private static async Task<string?> SubscribeAsync(HttpClient client, string plan)
+    {
+        var response = await client.PostAsJsonAsync("/api/billing/subscribe", new { plan });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return (await Json(response)).GetProperty("subscriptionId").GetString();
+    }
+
+    [Fact]
+    public async Task Two_tabs_pay_for_the_same_subscription_and_another_plan_ends_the_first()
+    {
+        await using var api = new ApiFactory(await pg.CreateDatabaseAsync());
+        var client = await api.SignedInClientAsync("asha");
+
+        Assert.Equal("sub_test_1", await SubscribeAsync(client, "pro"));
+        Assert.Equal("sub_test_1", await SubscribeAsync(client, "pro"));
+        Assert.Empty(api.Payments.EndedNow);
+
+        Assert.Equal("sub_test_2", await SubscribeAsync(client, "premium"));
+        Assert.Equal(["sub_test_1"], api.Payments.EndedNow); // the Pro tab can no longer pay
+        Assert.Equal("sub_test_2", await SubscribeAsync(client, "premium"));
+    }
+
+    [Fact]
+    public async Task Two_tabs_at_the_same_moment_get_the_same_subscription()
+    {
+        await using var api = new ApiFactory(await pg.CreateDatabaseAsync());
+        for (var i = 0; i < 5; i++)
+        {
+            api.Accounts[$"user{i}"] = new($"sub-user{i}", $"user{i}@example.com", "User", null);
+            var client = await api.SignedInClientAsync($"user{i}");
+            var ids = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => SubscribeAsync(client, "pro")));
+            Assert.Single(ids.Distinct());
+        }
+    }
+
+    [Fact]
+    public async Task A_payment_that_is_still_being_confirmed_cannot_be_made_twice()
+    {
+        await using var api = new ApiFactory(await pg.CreateDatabaseAsync());
+        var id = await SignInAsync(api, "asha");
+        var client = await api.SignedInClientAsync("asha");
+        var subscription = (await SubscribeAsync(client, "pro"))!;
+
+        // Paid at Razorpay, but its webhook is not here yet.
+        api.Payments.Statuses[subscription] = "active";
+        foreach (var plan in new[] { "pro", "premium" })
+            Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync("/api/billing/subscribe", new { plan })).StatusCode);
+        Assert.Single(api.Payments.Created);
+        Assert.Empty(api.Payments.EndedNow);
+
+        // Later the plan is over, and the user buys again.
+        await PostWebhookAsync(api.CreateClient(), Event("subscription.charged", subscription, id.ToString()), "evt_1");
+        await PostWebhookAsync(api.CreateClient(), Event("subscription.cancelled", subscription, id.ToString(), paymentId: null), "evt_2");
+        await using (var db = api.NewContext())
+            await db.Subscriptions.ExecuteUpdateAsync(s => s.SetProperty(x => x.CurrentPeriodEnd, DateTimeOffset.UtcNow.AddMinutes(-1)));
+        Assert.Equal(1, await ExpireAsync(api));
+        api.Payments.Statuses[subscription] = "cancelled";
+        Assert.Equal("sub_test_2", await SubscribeAsync(client, "pro"));
+    }
+
+    [Fact]
+    public async Task An_earlier_checkout_that_cannot_be_looked_up_stops_a_new_one_only_while_its_plan_is_sold()
+    {
+        await using var api = new ApiFactory(await pg.CreateDatabaseAsync());
+        var client = await api.SignedInClientAsync("asha");
+        api.Payments.Statuses[(await SubscribeAsync(client, "pro"))!] = "unknown";
+        Assert.Equal(HttpStatusCode.BadGateway, (await client.PostAsJsonAsync("/api/billing/subscribe", new { plan = "pro" })).StatusCode);
+
+        // It was made with the test keys, whose plans had other ids.
+        await using (var db = api.NewContext())
+            await db.BillingCheckouts.ExecuteUpdateAsync(s => s.SetProperty(c => c.ProviderPlanId, "plan_of_the_test_keys"));
+        Assert.Equal("sub_test_2", await SubscribeAsync(client, "pro"));
+    }
+
+    [Fact]
+    public async Task A_disabled_user_is_not_charged_again_and_keeps_what_was_paid_for()
+    {
+        await using var api = new ApiFactory(await pg.CreateDatabaseAsync());
+        var id = await SignInAsync(api, "asha");
+        var other = await SignInAsync(api, "owner");
+        await PostWebhookAsync(api.CreateClient(), Event("subscription.charged", "sub_1", id.ToString()), "evt_1");
+        await PostWebhookAsync(api.CreateClient(), Event("subscription.charged", "sub_2", other.ToString(), paymentId: "pay_2"), "evt_2");
+        var admin = await api.SignedInClientAsync("owner");
+        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsJsonAsync($"/api/admin/users/{id}", new { isActive = false })).StatusCode);
+
+        // Razorpay cannot be reached: the next run tries again.
+        api.Payments.Fails = true;
+        Assert.Equal(0, await ExpireAsync(api));
+        api.Payments.Fails = false;
+        Assert.Equal(0, await ExpireAsync(api));
+        Assert.Equal(0, await ExpireAsync(api));
+
+        Assert.Equal(["sub_1"], api.Payments.Cancelled); // once, and not the plan of the active user
+        await using var db = api.NewContext();
+        var subscription = await db.Subscriptions.SingleAsync(s => s.UserId == id);
+        Assert.Equal(("active", true), (subscription.Status, subscription.CancelAtPeriodEnd));
+        Assert.Equal(Pro, await db.Users.Where(u => u.Id == id).Select(u => u.PlanId).SingleAsync());
+        Assert.Null((await db.AuditLogs.SingleAsync(a => a.Action == "billing.cancel")).ActorUserId);
+    }
+
+    [Fact]
+    public async Task An_unpaid_renewal_of_a_disabled_user_is_ended_at_once()
+    {
+        await using var api = new ApiFactory(await pg.CreateDatabaseAsync());
+        await UnpaidRenewalAsync(api, TimeSpan.FromHours(5));
+        await using var db = api.NewContext();
+        await db.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.IsActive, false));
+
+        Assert.Equal(1, await ExpireAsync(api));
+
+        Assert.Equal(["sub_1"], api.Payments.EndedNow);
+        Assert.Equal(Free, await db.Users.Select(u => u.PlanId).SingleAsync());
+    }
+
     [Fact]
     public async Task An_unpaid_plan_is_ended_at_razorpay_before_it_expires()
     {

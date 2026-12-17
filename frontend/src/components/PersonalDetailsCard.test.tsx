@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PersonalDetailsCard, type UserProfileData } from './PersonalDetailsCard'
 
@@ -53,11 +53,37 @@ describe('PersonalDetailsCard', () => {
     expect(onComplete).not.toHaveBeenCalled()
   })
 
-  it('rejects a link that is not LinkedIn', () => {
-    const onComplete = setup({ linkedinUrl: 'https://example.com/me' })
+  it.each([
+    'https://example.com/me',
+    'https://evil.example.com/linkedin.com',
+    'https://linkedin.com.evil.example.com',
+    'javascript:alert(1)//linkedin.com',
+  ])('rejects a link that is not LinkedIn: %s', (linkedinUrl) => {
+    const onComplete = setup({ linkedinUrl })
     submit()
     expect(screen.getByText('Enter a valid LinkedIn profile URL.')).toBeInTheDocument()
     expect(onComplete).not.toHaveBeenCalled()
+  })
+
+  it.each(['asha-rao', 'linkedin.com/in/asha', ' https://www.linkedin.com/in/asha/?x=1 '])(
+    'accepts the LinkedIn profile %s',
+    (linkedinUrl) => {
+      const onComplete = setup({ linkedinUrl })
+      submit()
+      expect(onComplete).toHaveBeenCalled()
+    }
+  )
+
+  it('allows 15 digits in a phone number, with the country code', () => {
+    const tooLong = setup({ phoneNumber: '12345678901234' }) // and 91
+    submit()
+    expect(screen.getByText('Enter a valid mobile number.')).toBeInTheDocument()
+    expect(tooLong).not.toHaveBeenCalled()
+    cleanup()
+
+    const onComplete = setup({ phoneNumber: '1234567890123' })
+    submit()
+    expect(onComplete).toHaveBeenCalled()
   })
 
   it('clears an error once the field is edited', () => {

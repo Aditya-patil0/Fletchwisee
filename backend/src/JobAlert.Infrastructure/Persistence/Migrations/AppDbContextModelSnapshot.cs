@@ -147,6 +147,37 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
                     b.ToTable("audit_log", (string)null);
                 });
 
+            modelBuilder.Entity("JobAlert.Core.Entities.BillingCheckout", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("ProviderPlanId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("provider_plan_id");
+
+                    b.Property<string>("ProviderSubscriptionId")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("provider_subscription_id");
+
+                    b.HasKey("UserId")
+                        .HasName("pk_billing_checkouts");
+
+                    b.ToTable("billing_checkouts", (string)null);
+                });
+
             modelBuilder.Entity("JobAlert.Core.Entities.Company", b =>
                 {
                     b.Property<int>("Id")
@@ -1525,6 +1556,16 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
                         .HasForeignKey("ActorUserId")
                         .OnDelete(DeleteBehavior.SetNull)
                         .HasConstraintName("fk_audit_log_users_actor_user_id");
+                });
+
+            modelBuilder.Entity("JobAlert.Core.Entities.BillingCheckout", b =>
+                {
+                    b.HasOne("JobAlert.Core.Entities.User", null)
+                        .WithOne()
+                        .HasForeignKey("JobAlert.Core.Entities.BillingCheckout", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_billing_checkouts_users_user_id");
                 });
 
             modelBuilder.Entity("JobAlert.Core.Entities.Company", b =>

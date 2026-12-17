@@ -1,4 +1,5 @@
 using System.Net;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 
 namespace JobAlert.Api.Tests;
@@ -19,5 +20,17 @@ public class HealthEndpointTests : IClassFixture<WebApplicationFactory<Program>>
         var response = await client.GetAsync("/health");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("fletchwise.example", HttpStatusCode.OK)]
+    [InlineData("evil.example", HttpStatusCode.BadRequest)]
+    public async Task With_AllowedHosts_set_only_the_sites_own_domain_is_answered(string host, HttpStatusCode expected)
+    {
+        await using var app = _factory.WithWebHostBuilder(b => b.UseSetting("AllowedHosts", "fletchwise.example"));
+        var request = new HttpRequestMessage(HttpMethod.Get, "/health");
+        request.Headers.Host = host;
+
+        Assert.Equal(expected, (await app.CreateClient().SendAsync(request)).StatusCode);
     }
 }

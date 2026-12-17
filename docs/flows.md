@@ -303,7 +303,7 @@ sequenceDiagram
     participant DB as PostgreSQL
     U->>FE: Upgrade to Pro, then Pay
     FE->>API: POST /api/billing/subscribe
-    API->>RZ: create subscription (notes: user id, plan code)
+    API->>RZ: create subscription (notes: user id, plan code),<br/>or take the unpaid one started before (billing_checkouts)
     API-->>FE: key id and subscription id
     FE->>RZ: open Razorpay checkout, user pays
     RZ-->>FE: paid (not trusted)
@@ -316,7 +316,7 @@ sequenceDiagram
     API-->>FE: plan is Pro
 ```
 
-Within a minute of the payment, `ReceiptWorker` emails the user a receipt. After the paid period, `BillingExpiryWorker` (or the cancel webhook) returns the user to Free. Cancelling stops renewal at Razorpay and keeps the plan to the end of the period. A renewal that is not paid within 2 days is ended at Razorpay too.
+Within a minute of the payment, `ReceiptWorker` emails the user a receipt. After the paid period, `BillingExpiryWorker` (or the cancel webhook) returns the user to Free. Cancelling stops renewal at Razorpay and keeps the plan to the end of the period. A renewal that is not paid within 2 days is ended at Razorpay too. The plan of a user an admin disabled does not renew.
 
 ### Changing a slot time or pausing alerts
 

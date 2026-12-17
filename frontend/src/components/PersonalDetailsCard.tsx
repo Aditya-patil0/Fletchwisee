@@ -24,6 +24,18 @@ interface PersonalDetailsCardProps {
   onCancel?: () => void;
 }
 
+/** With the country code, a phone number has at most 15 digits. The API checks the same. */
+const MAX_PHONE_DIGITS = 15;
+
+/** A LinkedIn address, or only the name at its end. The API has the same rule (SaveDetailsRequest). */
+const LINKEDIN = /^(?:(?:https?:\/\/)?(?:[a-z0-9-]+\.)*linkedin\.com(?:\/[^\s<>"']*)?|[a-z0-9-]+)$/i;
+
+/** How many digits the country code has. */
+function getDialDigits(countryIso: string): number {
+  const country = COUNTRY_DIAL_CODES.find(({ iso }) => iso === countryIso);
+  return (country?.dial ?? '').replace(/\D/g, '').length;
+}
+
 function getInitials(name: string, fallbackEmail: string): string {
   const parts = name
     .trim()
@@ -112,17 +124,14 @@ export function PersonalDetailsCard({
       nextErrors.fullName = 'Please enter your full name.';
     }
     const digitsOnly = profile.phoneNumber.replace(/\D/g, '');
-    if (digitsOnly.length < 7 || digitsOnly.length > 15) {
+    const dialDigits = getDialDigits(profile.countryIso);
+    if (digitsOnly.length < 7 || dialDigits + digitsOnly.length > MAX_PHONE_DIGITS) {
       nextErrors.phoneNumber = 'Enter a valid mobile number.';
     }
     if (!profile.city.trim()) {
       nextErrors.city = 'Select or enter your current city.';
     }
-    if (
-      profile.linkedinUrl.trim() &&
-      !profile.linkedinUrl.toLowerCase().includes('linkedin.com') &&
-      !/^[a-zA-Z0-9-]+$/.test(profile.linkedinUrl.trim())
-    ) {
+    if (profile.linkedinUrl.trim() && !LINKEDIN.test(profile.linkedinUrl.trim())) {
       nextErrors.linkedinUrl = 'Enter a valid LinkedIn profile URL.';
     }
 

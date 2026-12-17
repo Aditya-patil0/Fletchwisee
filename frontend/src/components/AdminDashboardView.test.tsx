@@ -464,7 +464,7 @@ describe('AdminDashboardView', () => {
       await waitFor(() => expect(onNotify).toHaveBeenCalledWith('Priya Sharma is an admin now.'))
 
       fireEvent.click(within(panel).getByRole('button', { name: 'Disable user' }))
-      expect(panel).toHaveTextContent('will be signed out at once')
+      expect(panel).toHaveTextContent('A paid plan stops renewing')
       expect(api.state.calls.filter((call) => call.startsWith('PUT'))).toHaveLength(2)
       fireEvent.click(within(panel).getByRole('button', { name: 'Disable for sure' }))
       await waitFor(() => expect(rows()[0]).toHaveTextContent('Disabled'))

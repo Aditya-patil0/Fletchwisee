@@ -1,3 +1,4 @@
+using JobAlert.Core.Entities;
 using JobAlert.Infrastructure.Persistence;
 using JobAlert.Workers.Fetch;
 using Microsoft.EntityFrameworkCore;
@@ -58,8 +59,9 @@ public sealed class AdminActions(
 
     /// <summary>
     /// Prepares a fresh email for the slot of a failed one. The failed email's jobs were released when it failed, so it
-    /// cannot be sent as it was; the prepare worker builds a new one with those jobs and any newer ones. A failed email
-    /// of today is deleted first, because a user gets one email per slot and day.
+    /// cannot be sent as it was; the prepare worker builds a new one with those jobs and any newer ones. A user gets one
+    /// email per slot and day, so a failed email of today is deleted first, and an older one is refused while today's
+    /// email of its slot is still to come: the new one would take its place.
     /// </summary>
     public async Task<Outcome<ActionDone>> ResendEmailAsync(Guid actorId, long emailId, CancellationToken ct)
     {
@@ -83,11 +85,21 @@ public sealed class AdminActions(
         if (schedule.Status == "processing")
             return Outcome<ActionDone>.Fail(409, $"{name}'s {email.SlotType} email is being prepared now. Try again in a minute.");
 
-        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, FindZone(user.Timezone)).DateTime);
+        var local = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, FindZone(user.Timezone)).DateTime;
+        var today = DateOnly.FromDateTime(local);
         var hasToday = await db.EmailDeliveries.AnyAsync(e =>
             e.UserId == email.UserId && e.SlotType == email.SlotType && e.LocalDate == today && e.Id != email.Id, ct);
         if (hasToday)
             return Outcome<ActionDone>.Fail(409, $"{name} already has today's {email.SlotType} email. The jobs go out in the next one.");
+
+        if (email.LocalDate != today)
+        {
+            if (email.SlotType == NotificationSchedule.OnDemand)
+                return Outcome<ActionDone>.Fail(409, $"This would use up {name}'s on-demand email of today. They can ask for a new one themselves.");
+            if (TimeOnly.FromDateTime(local) < schedule.LocalTime)
+                return Outcome<ActionDone>.Fail(409,
+                    $"{name}'s {email.SlotType} email of today goes out at {schedule.LocalTime:HH:mm}, and takes these jobs along if they are still new. Sending one now would replace it.");
+        }
 
         var before = new { name, emailId, slot = email.SlotType, localDate = email.LocalDate, error = email.Error };
         if (email.LocalDate == today) db.EmailDeliveries.Remove(email);

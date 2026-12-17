@@ -116,6 +116,14 @@ public class EmailTemplateRendererTests
         Assert.Contains("&lt;script&gt;", mail.HtmlBody);
         Assert.DoesNotContain("javascript:", mail.HtmlBody);
         Assert.Contains("Hi {{Subject}}", mail.HtmlBody); // not re-expanded
+
+        // The user's own name is encoded too, also in the email without jobs.
+        foreach (var named in new[] { model with { FullName = "<img/src=x>" }, model with { FullName = "<img/src=x>", Jobs = [], TotalMatches = 0 } })
+        {
+            var html = Renderer().Render(named).HtmlBody;
+            Assert.Contains("Hi &lt;img/src=x&gt;", html);
+            Assert.DoesNotContain("<img/src=x>", html);
+        }
     }
 
     [Fact]

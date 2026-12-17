@@ -79,6 +79,8 @@ interface ApiDashboard {
     qualification: string;
   } | null;
   alertsEnabled: boolean;
+  /** True if the alerts are off because the user unsubscribed from an email. */
+  unsubscribed?: boolean;
   /** The alert times that are switched on, earliest first. */
   alertSlots?: AlertSlot[];
   roles: string[];
@@ -140,7 +142,7 @@ function toJob(job: ApiDashboard['jobs'][number]): DashboardJob {
 
 /** Turns the answer of the API into what the screens use. */
 export async function readDashboard(response: Response): Promise<Dashboard> {
-  const { user, profile, preferences, skills, alertsEnabled, alertSlots, jobs, ...rest } =
+  const { user, profile, preferences, skills, alertsEnabled, unsubscribed, alertSlots, jobs, ...rest } =
     (await response.json()) as ApiDashboard;
   setPlanLimits(rest.billing?.plans);
   setProfileLimits(rest.limits);
@@ -174,6 +176,7 @@ export async function readDashboard(response: Response): Promise<Dashboard> {
         ? { channels: ['email'], slots: alertSlots?.length ? alertSlots : FREE_PLAN_ALERTS.slots }
         : undefined,
       alertsEnabled,
+      unsubscribed,
     },
     jobs: jobs.map(toJob),
     ...rest,
