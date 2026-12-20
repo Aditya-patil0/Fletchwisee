@@ -21,7 +21,7 @@ import { AdminInsightsTab } from './AdminInsightsTab';
 import { AdminLimitsTab } from './AdminLimitsTab';
 import { AdminUsersTab, type UserFilter } from './AdminUsersTab';
 import { LeftPanelRings, RightCanvasRings } from './BackgroundRings';
-import { FletchwiseLogoIcon } from './Icons';
+import { FletchwiseeLogoIcon } from './Icons';
 
 interface AdminDashboardViewProps {
   theme: Theme;
@@ -86,13 +86,13 @@ export default function AdminDashboardView({
       {/* A sidebar on desktop, a header on smaller screens. */}
       <aside
         className={`relative flex shrink-0 flex-col gap-3 overflow-hidden border-b px-4 py-3 lg:w-[240px] lg:gap-6 lg:border-r lg:border-b-0 lg:py-5 ${divider} ${
-          isLight ? 'fletchwise-left-bg-light' : 'fletchwise-left-bg'
+          isLight ? 'fletchwisee-left-bg-light' : 'fletchwisee-left-bg'
         }`}
       >
         <LeftPanelRings theme={theme} />
         <div className="relative z-10 flex items-center gap-2 lg:px-2">
-          <FletchwiseLogoIcon className="h-[26px] w-[26px]" />
-          <span className="text-[18px] font-bold tracking-[-0.02em]">Fletchwise</span>
+          <FletchwiseeLogoIcon className="h-[26px] w-[26px]" />
+          <span className="text-[18px] font-bold tracking-[-0.02em]">Fletchwisee</span>
           <span className="rounded-[6px] bg-[#C2410C] px-2 py-0.5 text-[11px] font-bold text-white">
             Admin
           </span>
@@ -140,7 +140,7 @@ export default function AdminDashboardView({
 
       <main
         className={`relative flex-1 lg:overflow-y-auto ${
-          isLight ? 'fletchwise-right-bg-light' : 'fletchwise-right-bg'
+          isLight ? 'fletchwisee-right-bg-light' : 'fletchwisee-right-bg'
         }`}
       >
         <RightCanvasRings theme={theme} />

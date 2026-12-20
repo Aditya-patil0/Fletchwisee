@@ -53,7 +53,7 @@ public sealed class AdminAlerts(
             foreach (var admin in admins)
             {
                 var result = await sender.SendAsync(new OutgoingEmail(
-                    admin.Email, admin.FullName, $"[Fletchwise] {subject}", html, text,
+                    admin.Email, admin.FullName, $"[Fletchwisee] {subject}", html, text,
                     $"{Guid.NewGuid():N}@{options.MessageIdDomain}"), ct);
                 if (result.Outcome == SendOutcome.Accepted) reached++;
                 else logger.LogError("Admin alert to an admin not sent: {Outcome} {Error}", result.Outcome, result.Error);

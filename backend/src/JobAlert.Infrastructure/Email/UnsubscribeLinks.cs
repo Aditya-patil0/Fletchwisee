@@ -22,7 +22,8 @@ public sealed class UnsubscribeLinks
     public UnsubscribeLinks(IConfiguration configuration)
     {
         _publicUrl = (configuration["App:PublicUrl"] ?? string.Empty).TrimEnd('/');
-        // A key of its own, so an unsubscribe token can never pass as anything else signed with Jwt:Key.
+        // A key of its own, so an unsubscribe token can never pass as anything else signed with Jwt:Key. It keeps the
+        // app's first name on purpose: with another text the links in emails already sent would stop working.
         _key = SHA256.HashData(Encoding.UTF8.GetBytes("fletchwise-unsubscribe|" + (configuration["Jwt:Key"] ?? string.Empty)));
     }
 

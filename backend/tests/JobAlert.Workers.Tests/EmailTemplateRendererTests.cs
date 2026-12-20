@@ -15,7 +15,7 @@ public class EmailTemplateRendererTests
 
     private static EmailTemplateModel Model(string plan, int shown, int total, string? name = "Sanket Sawant") =>
         new(plan, name, "morning", total, Enumerable.Range(1, shown).Select(i => Job(i)).ToList(),
-            "https://fletchwise.example/unsubscribe?token=abc");
+            "https://fletchwisee.example/unsubscribe?token=abc");
 
     [Fact]
     public void An_on_demand_email_says_on_demand()
@@ -35,10 +35,10 @@ public class EmailTemplateRendererTests
     {
         var mail = Renderer().Render(Model(plan, shown, total));
         Assert.DoesNotContain("{{", mail.HtmlBody);
-        Assert.Contains("automated email from Fletchwise. Please do not reply", mail.HtmlBody);
-        Assert.Contains("automated email from Fletchwise. Please do not reply", mail.TextBody);
-        Assert.Contains("href=\"https://fletchwise.example/unsubscribe?token=abc\"", mail.HtmlBody);
-        Assert.Contains("Unsubscribe: https://fletchwise.example/unsubscribe?token=abc", mail.TextBody);
+        Assert.Contains("automated email from Fletchwisee. Please do not reply", mail.HtmlBody);
+        Assert.Contains("automated email from Fletchwisee. Please do not reply", mail.TextBody);
+        Assert.Contains("href=\"https://fletchwisee.example/unsubscribe?token=abc\"", mail.HtmlBody);
+        Assert.Contains("Unsubscribe: https://fletchwisee.example/unsubscribe?token=abc", mail.TextBody);
         Assert.Contains("Hi Sanket", mail.HtmlBody);
     }
 
@@ -53,11 +53,11 @@ public class EmailTemplateRendererTests
     [Fact]
     public void Free_links_the_upgrade_note_to_the_plan_page_with_the_real_count()
     {
-        var model = Model("free", 3, 9) with { PlansUrl = "https://fletchwise.example/dashboard/plan" };
+        var model = Model("free", 3, 9) with { PlansUrl = "https://fletchwisee.example/dashboard/plan" };
         var mail = Renderer().Render(model);
         Assert.Contains("+6 more", mail.HtmlBody);
-        Assert.Contains("href=\"https://fletchwise.example/dashboard/plan\"", mail.HtmlBody);
-        Assert.Contains("Upgrade to see them all: https://fletchwise.example/dashboard/plan", mail.TextBody);
+        Assert.Contains("href=\"https://fletchwisee.example/dashboard/plan\"", mail.HtmlBody);
+        Assert.Contains("Upgrade to see them all: https://fletchwisee.example/dashboard/plan", mail.TextBody);
     }
 
     [Theory]
@@ -66,7 +66,7 @@ public class EmailTemplateRendererTests
     [InlineData("premium", false)]
     public void An_alert_without_jobs_says_so_and_only_a_free_email_offers_the_upgrade(string plan, bool upgradeNote)
     {
-        var model = Model(plan, 0, 0) with { SlotType = "evening", PlansUrl = "https://fletchwise.example/dashboard/plan" };
+        var model = Model(plan, 0, 0) with { SlotType = "evening", PlansUrl = "https://fletchwisee.example/dashboard/plan" };
         var mail = Renderer().Render(model);
 
         Assert.Equal("No new jobs for your evening alert", mail.Subject);
@@ -76,9 +76,9 @@ public class EmailTemplateRendererTests
         Assert.DoesNotContain("{{", mail.HtmlBody);
         // The block is cut out of a paid plan email. In a free one its comment markers stay, which is harmless.
         if (!upgradeNote) Assert.DoesNotContain("UPGRADE_", mail.HtmlBody);
-        Assert.Equal(upgradeNote, mail.HtmlBody.Contains("href=\"https://fletchwise.example/dashboard/plan\""));
+        Assert.Equal(upgradeNote, mail.HtmlBody.Contains("href=\"https://fletchwisee.example/dashboard/plan\""));
         Assert.Equal(upgradeNote, mail.TextBody.Contains("See plans:"));
-        Assert.Contains("href=\"https://fletchwise.example/unsubscribe?token=abc\"", mail.HtmlBody);
+        Assert.Contains("href=\"https://fletchwisee.example/unsubscribe?token=abc\"", mail.HtmlBody);
         Assert.Contains(plan.ToUpperInvariant(), mail.HtmlBody);
     }
 
@@ -108,10 +108,10 @@ public class EmailTemplateRendererTests
     [InlineData("premium")]
     public void A_paid_email_that_cannot_hold_every_match_links_to_the_dashboard(string plan)
     {
-        var mail = Renderer().Render(Model(plan, 3, 9) with { JobsUrl = "https://fletchwise.example/dashboard/jobs" });
+        var mail = Renderer().Render(Model(plan, 3, 9) with { JobsUrl = "https://fletchwisee.example/dashboard/jobs" });
         Assert.Contains("+6 more", mail.HtmlBody);
-        Assert.Contains("href=\"https://fletchwise.example/dashboard/jobs\"", mail.HtmlBody);
-        Assert.Contains("+6 more matching jobs. See them all in your dashboard: https://fletchwise.example/dashboard/jobs", mail.TextBody);
+        Assert.Contains("href=\"https://fletchwisee.example/dashboard/jobs\"", mail.HtmlBody);
+        Assert.Contains("+6 more matching jobs. See them all in your dashboard: https://fletchwisee.example/dashboard/jobs", mail.TextBody);
 
         Assert.DoesNotContain("more", Renderer().Render(Model(plan, 3, 3)).TextBody);
         Assert.DoesNotContain("See them all", Renderer().Render(Model(plan, 3, 3)).HtmlBody);
@@ -126,7 +126,7 @@ public class EmailTemplateRendererTests
             "https://boards.greenhouse.io/company/jobs/" + new string('9', 160))).ToList();
         foreach (var plan in new[] { "pro", "premium" })
         {
-            var html = Renderer().Render(Model(plan, 1, 500) with { Jobs = jobs, JobsUrl = "https://fletchwise.example/dashboard/jobs" }).HtmlBody;
+            var html = Renderer().Render(Model(plan, 1, 500) with { Jobs = jobs, JobsUrl = "https://fletchwisee.example/dashboard/jobs" }).HtmlBody;
             Assert.InRange(System.Text.Encoding.UTF8.GetByteCount(html), 1, 90 * 1024);
         }
     }

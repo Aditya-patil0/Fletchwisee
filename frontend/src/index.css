@@ -27,25 +27,25 @@
   }
 }
 
-.fletchwise-left-bg {
+.fletchwisee-left-bg {
   background:
     radial-gradient(circle at 12% 8%, rgba(114, 78, 224, 0.25) 0%, rgba(114, 78, 224, 0.07) 30%, transparent 58%),
     radial-gradient(circle at 20% 95%, rgba(76, 40, 148, 0.18) 0%, transparent 54%),
     linear-gradient(180deg, #160e24 0%, #130b1f 55%, #120a1d 100%);
 }
 
-.fletchwise-right-bg {
+.fletchwisee-right-bg {
   background: linear-gradient(135deg, #150b24 0%, #190e2c 48%, #1d1032 100%);
 }
 
-.fletchwise-left-bg-light {
+.fletchwisee-left-bg-light {
   background:
     radial-gradient(circle at 14% 8%, rgba(124, 92, 255, 0.14) 0%, rgba(124, 92, 255, 0.04) 34%, transparent 62%),
     radial-gradient(circle at 22% 94%, rgba(99, 102, 241, 0.11) 0%, transparent 56%),
     linear-gradient(180deg, #fbfaff 0%, #f6f4fe 55%, #f2effc 100%);
 }
 
-.fletchwise-right-bg-light {
+.fletchwisee-right-bg-light {
   background: linear-gradient(135deg, #f6f4fe 0%, #f1edfc 50%, #ede8fb 100%);
 }
 

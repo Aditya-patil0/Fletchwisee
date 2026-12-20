@@ -5,7 +5,7 @@ interface IconProps {
   className?: string;
 }
 
-export function FletchwiseLogoIcon({ className = 'w-7 h-7' }: IconProps) {
+export function FletchwiseeLogoIcon({ className = 'w-7 h-7' }: IconProps) {
   // Unique per logo: a gradient shared with a hidden logo would not be drawn.
   const id = useId();
 

@@ -209,7 +209,7 @@ public class AuthEndpointTests(PostgresFixture pg)
         var response = await SignInAsync(api.CreateClient(), "asha");
 
         var cookie = Assert.Single(response.Headers.GetValues("Set-Cookie")).ToLowerInvariant();
-        Assert.StartsWith("fletchwise_session=", cookie);
+        Assert.StartsWith("fletchwisee_session=", cookie);
         Assert.Contains("; secure", cookie);
         Assert.Contains("; httponly", cookie);
         Assert.Contains("; samesite=strict", cookie);

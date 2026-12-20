@@ -11,7 +11,7 @@ public class EmailOptions
     /// <summary>The From address. Must be on an authenticated sending domain.</summary>
     public string FromAddress { get; set; } = string.Empty;
 
-    public string FromName { get; set; } = "Fletchwise";
+    public string FromName { get; set; } = "Fletchwisee";
 
     /// <summary>Domain used in the Message-ID header: &lt;hash@MessageIdDomain&gt;.</summary>
     public string MessageIdDomain { get; set; } = string.Empty;

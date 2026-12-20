@@ -13,7 +13,7 @@ import {
   User,
 } from 'lucide-react';
 import { isResumeEnabled } from '../lib/features';
-import { FletchwiseLogoIcon } from './Icons';
+import { FletchwiseeLogoIcon } from './Icons';
 import { LeftPanelRings } from './BackgroundRings';
 import type { PlanId } from './ChoosePlanStep';
 import { UserAvatar } from './UserAvatar';
@@ -64,7 +64,7 @@ export function DashboardSidebar({
   onOpenAdmin,
 }: DashboardSidebarProps) {
   const isLight = theme === 'light';
-  const displayName = fullName.trim() || 'Fletchwise Member';
+  const displayName = fullName.trim() || 'Fletchwisee Member';
   const navItems = NAV_ITEMS.filter(({ id }) => id !== 'resume' || isResumeEnabled());
 
   const planMeta =
@@ -89,8 +89,8 @@ export function DashboardSidebar({
       <aside
         className={`relative hidden lg:flex w-[248px] xl:w-[258px] shrink-0 flex-col justify-between overflow-hidden border-r px-4 py-5 select-none transition-colors duration-150 ${
           isLight
-            ? 'fletchwise-left-bg-light border-[#DDD8F3] text-[#141122]'
-            : 'fletchwise-left-bg border-white/[0.08] text-white'
+            ? 'fletchwisee-left-bg-light border-[#DDD8F3] text-[#141122]'
+            : 'fletchwisee-left-bg border-white/[0.08] text-white'
         }`}
       >
         <LeftPanelRings theme={theme} />
@@ -103,14 +103,14 @@ export function DashboardSidebar({
             className="group mb-6 flex cursor-pointer items-center gap-2.5 px-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8565FF] rounded-lg"
           >
             <span className="inline-flex items-center justify-center drop-shadow-[0_0_12px_rgba(124,92,255,0.55)] transition-transform duration-150 group-hover:scale-105">
-              <FletchwiseLogoIcon className="h-[27px] w-[27px]" />
+              <FletchwiseeLogoIcon className="h-[27px] w-[27px]" />
             </span>
             <span
               className={`text-[19px] font-bold tracking-[-0.02em] whitespace-nowrap ${
                 isLight ? 'text-[#141122]' : 'text-white'
               }`}
             >
-              Fletchwise
+              Fletchwisee
             </span>
           </button>
 
@@ -304,8 +304,8 @@ export function DashboardSidebar({
       <header
         className={`relative z-30 flex flex-col gap-2 border-b px-4 py-2.5 lg:hidden ${
           isLight
-            ? 'fletchwise-left-bg-light border-[#DFDAFA] text-[#141122]'
-            : 'fletchwise-left-bg border-white/[0.08] text-white'
+            ? 'fletchwisee-left-bg-light border-[#DFDAFA] text-[#141122]'
+            : 'fletchwisee-left-bg border-white/[0.08] text-white'
         }`}
       >
         <div className="flex items-center justify-between gap-3">
@@ -314,8 +314,8 @@ export function DashboardSidebar({
             onClick={() => onSelectTab('home')}
             className="flex items-center gap-2 cursor-pointer"
           >
-            <FletchwiseLogoIcon className="h-6 w-6" />
-            <span className="text-[17px] font-bold tracking-[-0.02em]">Fletchwise</span>
+            <FletchwiseeLogoIcon className="h-6 w-6" />
+            <span className="text-[17px] font-bold tracking-[-0.02em]">Fletchwisee</span>
           </button>
 
           <div className="flex items-center gap-2">

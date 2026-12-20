@@ -11,7 +11,7 @@ public class GreenhouseOptions
 
     public string BaseUrl { get; set; } = "https://boards-api.greenhouse.io/v1/boards";
 
-    public string UserAgent { get; set; } = "Fletchwise-JobFetcher/1.0";
+    public string UserAgent { get; set; } = "Fletchwisee-JobFetcher/1.0";
 
     /// <summary>Plain-text descriptions are cut to this many characters.</summary>
     public int DescriptionMaxChars { get; set; } = 20000;

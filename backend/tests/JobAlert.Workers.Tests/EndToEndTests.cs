@@ -59,7 +59,7 @@ public class EndToEndTests(PostgresFixture pg)
     private static UnsubscribeLinks Links() =>
         new(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["App:PublicUrl"] = "https://fletchwise.example",
+            ["App:PublicUrl"] = "https://fletchwisee.example",
             ["Jwt:Key"] = "a-test-signing-key-of-more-than-32-characters",
         }).Build());
 
@@ -138,7 +138,7 @@ public class EndToEndTests(PostgresFixture pg)
         Assert.DoesNotContain("Frontend Developer", toAsha.HtmlBody);
         Assert.DoesNotContain("Senior Backend Engineer", toAsha.HtmlBody); // a service company
         Assert.Contains("+3 more", toRavi.HtmlBody);
-        Assert.All(sender.Sent, m => Assert.StartsWith("https://fletchwise.example/api/unsubscribe?token=", m.OneClickUnsubscribeUrl));
+        Assert.All(sender.Sent, m => Assert.StartsWith("https://fletchwisee.example/api/unsubscribe?token=", m.OneClickUnsubscribeUrl));
         Assert.Equal(emails[asha.Id].ProviderMessageId, toAsha.MessageId);
 
         var slots = await db.NotificationSchedules.AsNoTracking().ToDictionaryAsync(s => s.UserId);

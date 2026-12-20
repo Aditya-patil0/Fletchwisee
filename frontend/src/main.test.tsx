@@ -33,7 +33,7 @@ describe('app startup', () => {
 
   it('sets the page title and language', () => {
     const page = loadIndexHtml()
-    expect(page.title).toMatch(/^Fletchwise/)
+    expect(page.title).toMatch(/^Fletchwisee/)
     expect(page.documentElement.lang).toBe('en')
   })
 })

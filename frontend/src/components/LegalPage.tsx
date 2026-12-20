@@ -63,7 +63,7 @@ function Terms() {
     <>
       <Section title="The service">
         <p>
-          Fletchwise sends you emails about newly posted jobs that match the roles, places and work
+          Fletchwisee sends you emails about newly posted jobs that match the roles, places and work
           modes you choose. Jobs come from public company job boards. We do not employ you, do not
           act for any employer, and cannot promise that you will get an interview or a job. Applying
           happens on the employer&apos;s own site.
@@ -142,7 +142,7 @@ function Privacy() {
       <Section title="Your choices">
         <p>
           You can change your details on the Profile tab, pause or stop emails at any time, and
-          delete your account, which removes all your data from Fletchwise. For anything else, see{' '}
+          delete your account, which removes all your data from Fletchwisee. For anything else, see{' '}
           <PageLink page="contact" />.
         </p>
       </Section>
@@ -173,7 +173,7 @@ function Refunds() {
       </Section>
       <Section title="Delivery">
         <p>
-          Fletchwise is an online service; nothing is shipped. A paid plan starts as soon as
+          Fletchwisee is an online service; nothing is shipped. A paid plan starts as soon as
           Razorpay confirms the payment, usually within a minute, and your receipt is emailed to
           you.
         </p>
@@ -242,7 +242,7 @@ export function LegalPage({ page, onClose }: { page: LegalPageId; onClose: () =>
         onClick={onClose}
         className="mt-7 h-11 w-full cursor-pointer rounded-[10px] bg-[#111318] text-[14px] font-semibold text-white hover:bg-[#2A2D35]"
       >
-        Back to Fletchwise
+        Back to Fletchwisee
       </button>
     </article>
   );

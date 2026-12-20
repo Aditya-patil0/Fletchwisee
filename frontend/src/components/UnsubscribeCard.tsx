@@ -55,7 +55,7 @@ export function UnsubscribeCard({ onDone }: UnsubscribeCardProps) {
       <p className="mt-2 text-[14px] leading-relaxed text-[#606573]">
         {state === 'done'
           ? 'We will not email you job alerts any more. To get them again, sign in and switch alerts on in the Alerts tab.'
-          : 'You will get no more job alert emails from Fletchwise. Your account and saved jobs stay.'}
+          : 'You will get no more job alert emails from Fletchwisee. Your account and saved jobs stay.'}
       </p>
       {error && (
         <p role="alert" className="mt-4 text-[13px] font-medium text-[#DC2626]">
@@ -75,7 +75,7 @@ export function UnsubscribeCard({ onDone }: UnsubscribeCardProps) {
           </button>
         )}
         <button type="button" onClick={onDone} className={secondary}>
-          {state === 'done' ? 'Go to Fletchwise' : 'Keep getting alerts'}
+          {state === 'done' ? 'Go to Fletchwisee' : 'Keep getting alerts'}
         </button>
       </div>
     </section>

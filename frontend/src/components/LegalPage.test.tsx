@@ -4,19 +4,19 @@ import { LegalPage } from './LegalPage'
 
 describe('LegalPage', () => {
   it('shows the business details that are set, and leaves out the others', () => {
-    vi.stubEnv('VITE_BUSINESS_NAME', 'Fletchwise Labs')
-    vi.stubEnv('VITE_BUSINESS_EMAIL', 'help@fletchwise.example')
+    vi.stubEnv('VITE_BUSINESS_NAME', 'Fletchwisee Labs')
+    vi.stubEnv('VITE_BUSINESS_EMAIL', 'help@fletchwisee.example')
     vi.stubEnv('VITE_BUSINESS_PHONE', '')
     vi.stubEnv('VITE_BUSINESS_ADDRESS', 'Pune, Maharashtra')
     render(<LegalPage page="contact" onClose={vi.fn()} />)
 
-    expect(screen.getByRole('link', { name: 'help@fletchwise.example' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'help@fletchwisee.example' })).toHaveAttribute(
       'href',
-      'mailto:help@fletchwise.example'
+      'mailto:help@fletchwisee.example'
     )
     expect(screen.getByText('Address: Pune, Maharashtra')).toBeInTheDocument()
     expect(screen.queryByText(/Phone:/)).not.toBeInTheDocument()
-    expect(screen.getAllByText(/Fletchwise Labs/).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/Fletchwisee Labs/).length).toBeGreaterThan(0)
   })
 
   it('states the refund rule the payment page shows, and links the other policies', () => {

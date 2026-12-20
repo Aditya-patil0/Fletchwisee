@@ -238,7 +238,7 @@ export function DashboardView({
 
       <main
         className={`relative flex flex-1 flex-col overflow-y-auto transition-colors duration-150 ${
-          isLight ? 'fletchwise-right-bg-light' : 'fletchwise-right-bg'
+          isLight ? 'fletchwisee-right-bg-light' : 'fletchwisee-right-bg'
         }`}
       >
         <RightCanvasRings theme={theme} />

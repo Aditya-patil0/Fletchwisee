@@ -23,11 +23,11 @@ public class HealthEndpointTests : IClassFixture<WebApplicationFactory<Program>>
     }
 
     [Theory]
-    [InlineData("fletchwise.example", HttpStatusCode.OK)]
+    [InlineData("fletchwisee.example", HttpStatusCode.OK)]
     [InlineData("evil.example", HttpStatusCode.BadRequest)]
     public async Task With_AllowedHosts_set_only_the_sites_own_domain_is_answered(string host, HttpStatusCode expected)
     {
-        await using var app = _factory.WithWebHostBuilder(b => b.UseSetting("AllowedHosts", "fletchwise.example"));
+        await using var app = _factory.WithWebHostBuilder(b => b.UseSetting("AllowedHosts", "fletchwisee.example"));
         var request = new HttpRequestMessage(HttpMethod.Get, "/health");
         request.Headers.Host = host;
 

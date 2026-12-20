@@ -56,7 +56,7 @@ public class ApiFactory(string connectionString, string environment = "Developme
         builder.UseSetting("Razorpay:WebhookSecret", WebhookSecret);
         builder.UseSetting("Razorpay:Plans:pro", "plan_pro_test");
         builder.UseSetting("Razorpay:Plans:premium", "plan_premium_test");
-        builder.UseSetting("App:PublicUrl", "https://fletchwise.example/");
+        builder.UseSetting("App:PublicUrl", "https://fletchwisee.example/");
         builder.ConfigureTestServices(services => services
             .AddSingleton<IGoogleTokenVerifier>(new FakeGoogle(Accounts))
             .AddSingleton<IEmailSender>(Emails)

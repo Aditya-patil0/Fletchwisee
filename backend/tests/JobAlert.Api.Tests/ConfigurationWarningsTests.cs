@@ -12,7 +12,7 @@ public class ConfigurationWarningsTests
     public void Good_production_settings_give_no_warning()
     {
         var warnings = ConfigurationWarnings.Find(Config(
-            ("Email:MessageIdDomain", "mail.fletchwise.app"), ("Email:WebhookKey", "k"), ("App:PublicUrl", "https://fletchwise.app"),
+            ("Email:MessageIdDomain", "mail.fletchwisee.app"), ("Email:WebhookKey", "k"), ("App:PublicUrl", "https://fletchwisee.app"),
             ("Fetch:SlotTimes:0", "06:00"), ("Fetch:SlotTimes:1", "12:00"), ("Fetch:SlotTimes:2", "17:00")));
         Assert.Empty(warnings);
     }

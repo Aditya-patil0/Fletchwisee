@@ -54,7 +54,7 @@ export async function openCheckout(request: CheckoutRequest): Promise<'paid' | '
     const window_ = new Checkout({
       key: request.keyId,
       subscription_id: request.subscriptionId,
-      name: 'Fletchwise',
+      name: 'Fletchwisee',
       description: request.description,
       prefill: { name: request.fullName, email: request.email },
       theme: { color: BRAND_COLOR },

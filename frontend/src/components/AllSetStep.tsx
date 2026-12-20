@@ -231,7 +231,7 @@ export function AllSetStep({
           />
         </svg>
 
-        {/* Continuous Looping Fletchwise Paper-Plane Arrow swooping in & launching */}
+        {/* Continuous Looping Fletchwisee Paper-Plane Arrow swooping in & launching */}
         <motion.div
           aria-hidden="true"
           className="pointer-events-none absolute z-30 drop-shadow-[0_0_14px_rgba(124,92,255,0.65)]"
