@@ -137,7 +137,7 @@ public sealed partial class EmailTemplateRenderer : IEmailTemplateRenderer
     }
 
     /// <summary>Only http(s) links are allowed in href attributes. Anything else becomes "#".</summary>
-    private static string SafeUrl(string url) =>
+    internal static string SafeUrl(string url) =>
         Uri.TryCreate(url, UriKind.Absolute, out var u) && (u.Scheme == Uri.UriSchemeHttps || u.Scheme == Uri.UriSchemeHttp)
             ? u.AbsoluteUri
             : "#";
@@ -162,14 +162,14 @@ public sealed partial class EmailTemplateRenderer : IEmailTemplateRenderer
         return sb.ToString();
     }
 
-    private static string Enc(string s) => WebUtility.HtmlEncode(s);
+    internal static string Enc(string s) => WebUtility.HtmlEncode(s);
 
-    private static string Fill(string template, IReadOnlyDictionary<string, string> values) =>
+    internal static string Fill(string template, IReadOnlyDictionary<string, string> values) =>
         Token().Replace(template, m => values.TryGetValue(m.Groups[1].Value, out var v)
             ? v
             : throw new InvalidOperationException($"Template placeholder '{m.Value}' has no value."));
 
-    private static string Load(string name)
+    internal static string Load(string name)
     {
         var asm = typeof(EmailTemplateRenderer).Assembly;
         var resource = $"JobAlert.Workers.Send.Templates.{name}.html";

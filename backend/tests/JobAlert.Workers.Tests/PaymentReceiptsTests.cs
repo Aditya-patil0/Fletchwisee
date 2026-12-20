@@ -72,6 +72,11 @@ public class PaymentReceiptsTests(PostgresFixture pg)
         Assert.Contains("Payment id: pay_new", email.TextBody);
         Assert.Contains("https://fletchwisee.example/dashboard/plan", email.TextBody);
         Assert.Contains("Hi Ravi &lt;Kumar&gt;,", email.HtmlBody); // names are encoded
+        Assert.Contains("Payment received", email.HtmlBody);
+        Assert.Contains("₹399", email.HtmlBody);
+        Assert.Contains("href=\"https://fletchwisee.example/dashboard/plan\"", email.HtmlBody);
+        Assert.Contains("href=\"https://fletchwisee.example/legal/contact\"", email.HtmlBody);
+        Assert.DoesNotContain("{{", email.HtmlBody);
 
         Assert.Equal(0, await Receipts(db, sender).RunAsync(default));
         Assert.Single(sender.Sent);

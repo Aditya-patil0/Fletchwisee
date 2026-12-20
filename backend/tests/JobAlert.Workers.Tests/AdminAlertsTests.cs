@@ -72,6 +72,9 @@ public class AdminAlertsTests(PostgresFixture pg)
         Assert.Contains("Acme failed 5 times in a row: Greenhouse answered 500", mail.TextBody);
         Assert.Contains("https://fletchwisee.example/admin", mail.TextBody);
 
+        Assert.Contains("href=\"https://fletchwisee.example/admin\"", mail.HtmlBody);
+        Assert.Contains("What to do", mail.HtmlBody);
+
         // Failing a sixth time is not news.
         await FetchAsync(db, new Boards("acme"), Alerts(db, sender));
         Assert.Single(sender.Sent);
