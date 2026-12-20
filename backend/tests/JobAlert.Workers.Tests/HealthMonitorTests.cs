@@ -158,14 +158,38 @@ public class HealthMonitorTests(PostgresFixture pg)
 
         Assert.Equal(["fetch-missed:evening:2026-12-14", "daily-report:2026-12-14"], keys);
         var report = s.Sender.Sent.Last();
-        Assert.Equal("[Fletchwisee] Daily report for 14 Dec: afternoon fetch failed, evening fetch did not run, 1 email(s) failed, 1 alert(s) today", report.Subject);
-        Assert.Contains("Morning (06:00): fetch success, 12 new of 200 jobs, 0 of 10 companies failed.", report.TextBody);
-        Assert.Contains("    Emails: 1 sent, 0 waiting, 0 failed, 0 bounced or marked as spam.", report.TextBody);
-        Assert.Contains("Evening (17:00): the fetch did not run.", report.TextBody);
-        Assert.Contains("- The evening fetch did not run", report.TextBody);
+        Assert.Equal("[Fletchwisee] Daily report for 14 Dec: 3 problems, afternoon fetch failed, evening fetch did not run, 1 email failed", report.Subject);
+        Assert.Contains("Morning (06:00): Success. 12 new jobs in 200 checked, from 10 companies.\n    1 email sent\n", report.TextBody);
+        Assert.Contains("No emails sent, 1 failed", report.TextBody);
+        Assert.Contains("Evening (17:00): Did not run. No jobs were fetched.", report.TextBody);
+        Assert.Contains("- The evening fetch did not run (Still open)", report.TextBody);
+        Assert.Contains("3 problems today", report.HtmlBody);
+        Assert.Contains("The evening fetch did not run, so users got no evening alert.", report.HtmlBody);
 
         s.Clock.Advance(TimeSpan.FromMinutes(10));
         Assert.Empty(await s.Monitor().RunAsync(default));
+    }
+
+    [Fact]
+    public async Task A_missed_fetch_that_ran_later_is_settled_in_the_report_and_other_alerts_are_not()
+    {
+        var s = await SetUpAsync(India(21, 0));
+        s.Db.FetchRuns.AddRange(Run("morning", "success", India(9, 0)), Run("afternoon", "success", India(12, 0)), Run("evening", "success", India(17, 0)));
+        s.Db.AdminAlerts.Add(new AdminAlert { Key = "fetch-missed:morning:2026-12-14", Subject = "The morning fetch did not run", SentAt = India(6, 31) });
+        await s.Db.SaveChangesAsync();
+
+        await s.Monitor().RunAsync(default);
+        var report = s.Sender.Sent.Single();
+        Assert.Equal("[Fletchwisee] Daily report for 14 Dec: all clear", report.Subject);
+        Assert.Contains("- The morning fetch did not run (Ran later)", report.TextBody);
+
+        await s.Db.AdminAlerts.Where(a => a.Key.StartsWith("daily-report:")).ExecuteDeleteAsync();
+        s.Db.ChangeTracker.Clear();
+        s.Db.AdminAlerts.Add(new AdminAlert { Key = "api-errors:2026-12-14T14", Subject = "The API is failing", SentAt = India(14, 5) });
+        await s.Db.SaveChangesAsync();
+        await s.Monitor().RunAsync(default);
+        Assert.Equal("[Fletchwisee] Daily report for 14 Dec: 1 problem, 1 other alert", s.Sender.Sent.Last().Subject);
+        Assert.Contains("- The API is failing (at 14:05)", s.Sender.Sent.Last().TextBody);
     }
 
     [Fact]

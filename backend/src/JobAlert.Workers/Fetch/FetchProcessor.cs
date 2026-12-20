@@ -4,6 +4,7 @@ using JobAlert.Core.Jobs;
 using JobAlert.Infrastructure.Jobs;
 using JobAlert.Infrastructure.Persistence;
 using JobAlert.Workers.Alerts;
+using JobAlert.Workers.Send;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -170,9 +171,9 @@ public sealed class FetchProcessor
                 .SetProperty(r => r.Status, "failed")
                 .SetProperty(r => r.FinishedAt, DateTimeOffset.UtcNow)
                 .SetProperty(r => r.ErrorSummary, Truncate(ex.Message, 2000)), CancellationToken.None);
-            await AlertAsync($"The {slot} fetch run stopped with an error",
-                [$"The {slot} fetch run stopped before it finished: {Truncate(ex.Message, 500)}",
-                 "It is tried again at the next check while the slot is due."]);
+            await AlertAsync(new($"The {slot} fetch run stopped with an error",
+                $"It stopped before it finished: {Truncate(ex.Message, 500)}",
+                "It is tried again by itself while the slot is due. If this email comes again, check the backend logs."));
             return new FetchRunResult(slot, "failed", 0, 0, 0, 0, 0);
         }
     }
@@ -226,13 +227,15 @@ public sealed class FetchProcessor
 
         // Tell the admins once, when a problem starts. A run where everything failed says enough on its own.
         if (status == "failed")
-            await AlertAsync($"All companies failed in the {slot} fetch run",
-                [$"All {companies.Count} companies failed, so no {slot} alerts go out today unless a later run works.",
-                 .. failures.Take(5)]);
+            await AlertAsync(new($"All companies failed in the {slot} fetch run",
+                $"All {companies.Count} companies failed, so no {slot} alerts go out today unless a later run works.",
+                Details: failures.Take(5).Select(f => new NoticeRow(f)).ToList(), DetailsTitle: "Some of the errors"));
         else if (startedFailing.Count > 0)
-            await AlertAsync(
+            await AlertAsync(new(
                 startedFailing.Count == 1 ? "A company keeps failing" : $"{startedFailing.Count} companies keep failing",
-                [.. startedFailing, "Check the board slug in the catalog, or set the company to inactive."]);
+                $"{(startedFailing.Count == 1 ? "Its" : "Their")} jobs are not updated any more.",
+                "Check the board slug in the catalog, or set the company to inactive.",
+                startedFailing.Select(f => new NoticeRow(f)).ToList()));
 
         return new FetchRunResult(slot, status, companies.Count, failed, seen, created, planned);
     }
@@ -309,10 +312,10 @@ public sealed class FetchProcessor
     /// <param name="StartedFailing">This failure made the company reach FailureFlagThreshold failures in a row.</param>
     private sealed record CompanyOutcome(int Seen, int Created, string? Error, bool StartedFailing = false);
 
-    private async Task AlertAsync(string subject, IReadOnlyList<string> lines)
+    private async Task AlertAsync(AdminProblem problem)
     {
         // Not cancelled with the run: the alert is short, and a shutdown should not swallow it.
-        if (_alerts is not null) await _alerts.SendAsync(subject, lines, CancellationToken.None);
+        if (_alerts is not null) await _alerts.SendAsync(problem, CancellationToken.None);
     }
 
     /// <summary>Steps 4 to 6 for one company. A failure here is recorded on the company and never stops the run.</summary>

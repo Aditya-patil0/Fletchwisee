@@ -1,8 +1,8 @@
 using System.Globalization;
-using System.Net;
 using JobAlert.Core.Email;
 using JobAlert.Infrastructure.Email;
 using JobAlert.Infrastructure.Persistence;
+using JobAlert.Workers.Send;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
@@ -96,17 +96,21 @@ public sealed class PaymentReceipts(
         lines.Add(("Payment id", r.ProviderPaymentId));
 
         var greeting = string.IsNullOrWhiteSpace(r.FullName) ? "Hi," : $"Hi {r.FullName.Trim()},";
-        var intro = "Thank you for your payment. Here is your receipt.";
+        var intro = "thank you for your payment. Here is your receipt.";
         var dashboard = string.IsNullOrEmpty(site) ? null : $"{site}/dashboard/plan";
+        var contact = string.IsNullOrEmpty(site) ? null : $"{site}/legal/contact";
+        var subject = $"Your Fletchwisee receipt for {amount}";
 
-        var text = $"{greeting}\n\n{intro}\n\n" + string.Join("\n", lines.Select(l => $"{l.Label}: {l.Value}"))
-            + (dashboard is null ? "" : $"\n\nManage your plan: {dashboard}") + "\n\nFletchwisee\n";
-        var html = $"<p>{WebUtility.HtmlEncode(greeting)}</p><p>{intro}</p><table cellpadding=\"4\">"
-            + string.Concat(lines.Select(l => $"<tr><td>{WebUtility.HtmlEncode(l.Label)}</td><td><strong>{WebUtility.HtmlEncode(l.Value)}</strong></td></tr>"))
-            + "</table>"
-            + (dashboard is null ? "" : $"<p><a href=\"{WebUtility.HtmlEncode(dashboard)}\">Manage your plan</a></p>")
-            + "<p>Fletchwisee</p>";
-        return ($"Your Fletchwisee receipt for {amount}", html, text);
+        var text = $"{greeting} {intro}\n\n" + string.Join("\n", lines.Select(l => $"{l.Label}: {l.Value}"))
+            + (dashboard is null ? "" : $"\n\nManage your plan: {dashboard}")
+            + (contact is null ? "" : $"\nQuestions about this payment: {contact}") + "\n\nFletchwisee\n";
+        var html = new NoticeEmail(subject, $"{r.Plan ?? "Paid plan"}, paid on {Day(r.PaidAt)}", "RECEIPT")
+            .Headline(NoticeTone.Good, "Payment received", amount, $"{greeting} {intro}")
+            .Rows(lines.Skip(1).Select(l => new NoticeRow(l.Label, l.Value))) // the amount is the title
+            .Button("Manage your plan", dashboard)
+            .Footer("You get this because you paid for a Fletchwisee plan.", "Questions about this payment?", contact)
+            .ToHtml();
+        return (subject, html, text);
     }
 
     private static string Day(DateTimeOffset at) =>
