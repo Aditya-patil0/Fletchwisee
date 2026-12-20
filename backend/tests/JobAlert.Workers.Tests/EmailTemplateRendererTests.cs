@@ -98,8 +98,36 @@ public class EmailTemplateRendererTests
             var html = Renderer().Render(Model(plan, 3, 9)).HtmlBody;
             Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, ">Unsubscribe<"));
             Assert.DoesNotContain("{{", html);
-            // the three job links and the unsubscribe link, and the "See plans" button of a free email
-            Assert.Equal(plan == "free" ? 5 : 4, System.Text.RegularExpressions.Regex.Matches(html, "href=").Count);
+            // the three job links, the unsubscribe link, and for the other matches "See plans" (free) or the dashboard (paid)
+            Assert.Equal(5, System.Text.RegularExpressions.Regex.Matches(html, "href=").Count);
+        }
+    }
+
+    [Theory]
+    [InlineData("pro")]
+    [InlineData("premium")]
+    public void A_paid_email_that_cannot_hold_every_match_links_to_the_dashboard(string plan)
+    {
+        var mail = Renderer().Render(Model(plan, 3, 9) with { JobsUrl = "https://fletchwise.example/dashboard/jobs" });
+        Assert.Contains("+6 more", mail.HtmlBody);
+        Assert.Contains("href=\"https://fletchwise.example/dashboard/jobs\"", mail.HtmlBody);
+        Assert.Contains("+6 more matching jobs. See them all in your dashboard: https://fletchwise.example/dashboard/jobs", mail.TextBody);
+
+        Assert.DoesNotContain("more", Renderer().Render(Model(plan, 3, 3)).TextBody);
+        Assert.DoesNotContain("See them all", Renderer().Render(Model(plan, 3, 3)).HtmlBody);
+    }
+
+    [Fact]
+    public void The_longest_email_is_short_enough_for_gmail()
+    {
+        // Gmail cuts an email off at 102 KB. Long texts in every job, as many jobs as an email may have.
+        var jobs = Enumerable.Range(1, new Prepare.PrepareOptions().MaxJobsPerEmail).Select(i => new EmailJobItem(
+            $"A company with quite a long name & {i}", new string('T', 120), new string('L', 100), "hybrid", Now.AddDays(-3),
+            "https://boards.greenhouse.io/company/jobs/" + new string('9', 160))).ToList();
+        foreach (var plan in new[] { "pro", "premium" })
+        {
+            var html = Renderer().Render(Model(plan, 1, 500) with { Jobs = jobs, JobsUrl = "https://fletchwise.example/dashboard/jobs" }).HtmlBody;
+            Assert.InRange(System.Text.Encoding.UTF8.GetByteCount(html), 1, 90 * 1024);
         }
     }
 

@@ -11,10 +11,10 @@ namespace JobAlert.Workers.Send;
 /// </summary>
 /// <remarks>
 /// Reads Queue 2 (email_deliveries, the outbox) and sends through IEmailSender (Brevo SMTP).
-/// Trigger: once at startup, then every <see cref="SendOptions.IntervalSec"/> (150 s). One batch per run,
-/// no immediate re-loop, so the database and the SMTP relay get a rest between runs.
+/// Trigger: once at startup, then every <see cref="SendOptions.IntervalSec"/> (150 s). A run sends batch after batch
+/// until nothing is due, at most RatePerSec emails a second.
 ///
-/// Per run: count what was sent in the last 24 h and claim at most (DailyLimit - sent) rows, up to
+/// Per batch: count what was sent in the last 24 h and claim at most (DailyLimit - sent) rows, up to
 /// <see cref="SendOptions.BatchSize"/>, with FOR UPDATE SKIP LOCKED. For each claimed row:
 ///  1. Load the delivery, its jobs (by position) and the user.
 ///  2. Pre-send checks: user inactive, unsubscribed or with paused alerts, or prepared more than MaxAgeHours ago: failed, jobs released.
@@ -67,7 +67,7 @@ public class SendWorker : BackgroundService
             using var scope = _scopeFactory.CreateScope();
             await scope.ServiceProvider.GetRequiredService<StuckWorkRepair>().RepairEmailsAsync(ct);
             var processor = scope.ServiceProvider.GetRequiredService<SendProcessor>();
-            var r = await processor.ProcessBatchAsync(ct);
+            var r = await processor.ProcessAllAsync(ct);
             if (r.Claimed > 0)
                 _logger.LogInformation(
                     "Send run: {Claimed} claimed, {Sent} sent, {Retried} to retry, {Failed} failed in {Ms} ms",

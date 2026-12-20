@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { ArrowRight, ChevronDown, Lightbulb, Link2, Lock, Search } from 'lucide-react';
 import { COUNTRY_DIAL_CODES, type CountryDialCode } from '../data/locations';
+import { splitPhone } from '../lib/phone';
 import { readPhoto } from '../lib/photo';
 import { CityCombobox } from './CityCombobox';
 
@@ -123,9 +124,12 @@ export function PersonalDetailsCard({
     if (!profile.fullName.trim()) {
       nextErrors.fullName = 'Please enter your full name.';
     }
-    const digitsOnly = profile.phoneNumber.replace(/\D/g, '');
-    const dialDigits = getDialDigits(profile.countryIso);
-    if (digitsOnly.length < 7 || dialDigits + digitsOnly.length > MAX_PHONE_DIGITS) {
+    // The number may have been typed with its country code, and submitted with Enter, so without leaving the field.
+    const details = { ...profile, ...splitPhone(profile.phoneNumber, profile.countryIso) };
+    if (details.phoneNumber !== profile.phoneNumber) onChange(() => details);
+    const digitsOnly = details.phoneNumber.replace(/\D/g, '');
+    const dialDigits = getDialDigits(details.countryIso);
+    if (details.phoneNumber.startsWith('+') || digitsOnly.length < 7 || dialDigits + digitsOnly.length > MAX_PHONE_DIGITS) {
       nextErrors.phoneNumber = 'Enter a valid mobile number.';
     }
     if (!profile.city.trim()) {
@@ -138,7 +142,7 @@ export function PersonalDetailsCard({
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
 
-    onComplete(profile);
+    onComplete(details);
   };
 
   return (
@@ -289,11 +293,16 @@ export function PersonalDetailsCard({
                   autoComplete="tel-national"
                   value={profile.phoneNumber}
                   onChange={(e) => {
-                    const cleaned = e.target.value.replace(/[^\d\s()-]/g, '').slice(0, 18);
+                    // A plus is kept at the start only: it tells that the country code follows.
+                    const cleaned = e.target.value.replace(/(?!^\+)[^\d\s()-]/g, '').slice(0, 22);
                     onChange((prev) => ({ ...prev, phoneNumber: cleaned }));
                     if (errors.phoneNumber) {
                       setErrors((prev) => ({ ...prev, phoneNumber: undefined }));
                     }
+                  }}
+                  onBlur={() => {
+                    const parts = splitPhone(profile.phoneNumber, profile.countryIso);
+                    if (parts.phoneNumber !== profile.phoneNumber) onChange((prev) => ({ ...prev, ...parts }));
                   }}
                   placeholder={selectedCountry.placeholder}
                   className="h-full w-full min-w-0 bg-transparent px-3 text-[14px] tabular-nums text-[#14171F] placeholder:text-[#989EAC] focus:outline-none"

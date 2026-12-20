@@ -156,6 +156,8 @@ flowchart TD
     Tr -->|yes| Ready[status ready,<br/>next_attempt_at = now + 1, 5, 15, 30 or 60 min,<br/>error saved]
     Tr -->|no| FailRel2[status failed, release jobs,<br/>shown on the admin health page]
     R -->|permanent: invalid address| FailRel2
+    Sent --> More{full batch, and not<br/>only passing errors?}
+    More -->|yes| Quota
     Sent -.->|Brevo webhook| BC[bounced or complained]
 ```
 
@@ -227,7 +229,7 @@ Recovery A to F are implemented. They run at startup; A, B and D also run before
 |---|------|-----|---------|
 | `plans.id` | 1 | 2 | 3 |
 | `max_slots_per_day` | 1 | 3 | 3 |
-| `max_jobs_per_email` | 3 | all (NULL) | all (NULL) |
+| `max_jobs_per_email` | 3 | all (NULL), at most 40 in one email | all (NULL), at most 40 in one email |
 | `allows_on_demand` | no | no | yes |
 | Price (INR) | 0 | 399 | 799 |
 | Email template | 3 jobs + "N more, upgrade" | full list | full list |

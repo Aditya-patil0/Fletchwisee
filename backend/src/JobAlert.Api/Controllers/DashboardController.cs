@@ -106,12 +106,17 @@ public class DashboardController(
 
     /// <summary>
     /// Deletes the account with everything that belongs to it, and signs out. A paid plan is ended at Razorpay first;
-    /// 502 with the reason, and nothing deleted, if that fails.
+    /// 502 with the reason, and nothing deleted, if that fails. 409 for the only admin.
     /// </summary>
     [HttpDelete("api/me")]
     public async Task<IActionResult> DeleteAccount(CancellationToken ct)
     {
         var userId = User.GetUserId();
+        // Without an admin nobody could manage the site, and only an admin can make another one.
+        if (User.IsInRole("admin") && !await db.Users.AnyAsync(u => u.Id != userId && u.Role == "admin" && u.IsActive, ct))
+            return Problem(statusCode: StatusCodes.Status409Conflict,
+                title: "You are the only admin. Make someone else an admin first, then delete your account.");
+
         // A paid plan is ended at Razorpay first; otherwise it would keep charging someone who has no account.
         if (await billing.EndSubscriptionsForDeletionAsync(userId, ct) is { } problem)
             return Problem(statusCode: StatusCodes.Status502BadGateway, title: problem);

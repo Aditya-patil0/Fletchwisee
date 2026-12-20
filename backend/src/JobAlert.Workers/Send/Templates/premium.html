@@ -32,7 +32,7 @@
               <tr>
                 <td style="padding:24px 22px;">
                   <div style="font-size:26px;line-height:32px;font-weight:800;color:#ffffff;">Hi {{FirstName}}, your {{SlotLabel}} briefing</div>
-                  <div style="padding-top:6px;font-size:15px;line-height:22px;color:#d8c2ee;">Every new job that matches you, newest first.</div>
+                  <div style="padding-top:6px;font-size:15px;line-height:22px;color:#d8c2ee;">Your new matching jobs, newest first.</div>
                   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:18px;">
                     <tr>
                       <td width="50%" style="padding-right:6px;">
@@ -63,6 +63,16 @@
             </table>
           </td>
         </tr>
+
+<!--MORE_START-->
+        <!-- Matches that did not fit -->
+        <tr>
+          <td align="center" style="padding:12px 20px 0 20px;font-size:14px;line-height:21px;color:#b9a1cf;">
+            <strong style="color:#e9d5ff;">+{{MoreCount}} more</strong> matching jobs.
+            <a href="{{JobsUrl}}" style="color:#c4b5fd;text-decoration:underline;">See them all in your dashboard</a>
+          </td>
+        </tr>
+<!--MORE_END-->
 
         <!-- Footer -->
         <tr>

@@ -14,7 +14,7 @@ public sealed record SendBatchResult(int Claimed, int Sent, int Retried, int Fai
 }
 
 /// <summary>
-/// One W3 run: claim a batch of "ready" deliveries (Queue 2), render, send, record the result.
+/// The work of W3: claim a batch of "ready" deliveries (Queue 2), render, send, record the result.
 /// Scoped, because it uses the DbContext. <see cref="SendWorker"/> only owns the timer.
 /// </summary>
 public sealed class SendProcessor
@@ -45,6 +45,22 @@ public sealed class SendProcessor
         _logger = logger;
     }
 
+    /// <summary>
+    /// Sends batch after batch until nothing is due or the daily limit is used, so many users are served within
+    /// <see cref="SendOptions.MaxAgeHours"/>. Stops early when a whole batch only got errors that pass: the provider is
+    /// down, and the next run tries again.
+    /// </summary>
+    public async Task<SendBatchResult> ProcessAllAsync(CancellationToken ct)
+    {
+        var total = SendBatchResult.None;
+        while (true)
+        {
+            var batch = await ProcessBatchAsync(ct);
+            total = new SendBatchResult(total.Claimed + batch.Claimed, total.Sent + batch.Sent, total.Retried + batch.Retried, total.Failed + batch.Failed);
+            if (batch.Claimed < _send.BatchSize || batch.Sent + batch.Failed == 0) return total;
+        }
+    }
+
     public async Task<SendBatchResult> ProcessBatchAsync(CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(_email.FromAddress) || string.IsNullOrWhiteSpace(_email.MessageIdDomain))
@@ -70,11 +86,12 @@ public sealed class SendProcessor
             return SendBatchResult.None;
         }
 
+        // When there are more emails than the limit allows, those with jobs go before "no new jobs", and paid plans first.
         var ids = await _db.Database.SqlQuery<long>($"""
             UPDATE email_deliveries SET status = 'sending', locked_at = now(), attempts = attempts + 1
             WHERE id IN (SELECT id FROM email_deliveries
                          WHERE status = 'ready' AND next_attempt_at <= now()
-                         ORDER BY next_attempt_at LIMIT {limit} FOR UPDATE SKIP LOCKED)
+                         ORDER BY (total_matches = 0), (plan_code = 'free'), next_attempt_at LIMIT {limit} FOR UPDATE SKIP LOCKED)
             RETURNING id AS "Value"
             """).ToListAsync(ct);
 
@@ -153,7 +170,7 @@ public sealed class SendProcessor
             {
                 rendered = _renderer.Render(new EmailTemplateModel(
                     delivery.PlanCode, user.FullName, delivery.SlotType, delivery.TotalMatches, jobs,
-                    _unsubscribe.PageUrl(user.Id), _unsubscribe.PlansUrl));
+                    _unsubscribe.PageUrl(user.Id), _unsubscribe.PlansUrl, _unsubscribe.JobsUrl));
             }
             catch (ArgumentException ex)
             {

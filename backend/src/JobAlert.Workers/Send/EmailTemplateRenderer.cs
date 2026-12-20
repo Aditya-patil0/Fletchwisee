@@ -50,6 +50,8 @@ public sealed partial class EmailTemplateRenderer : IEmailTemplateRenderer
 
         if (plan == "free" && more == 0)
             template = UpgradeBlock().Replace(template, string.Empty);
+        if (more == 0)
+            template = MoreBlock().Replace(template, string.Empty);
 
         var values = new Dictionary<string, string>
         {
@@ -66,6 +68,7 @@ public sealed partial class EmailTemplateRenderer : IEmailTemplateRenderer
             ["JobsHtml"] = rows,
             ["UnsubscribeUrl"] = Enc(SafeUrl(model.UnsubscribeUrl)),
             ["PlansUrl"] = Enc(SafeUrl(model.PlansUrl ?? string.Empty)),
+            ["JobsUrl"] = Enc(SafeUrl(model.JobsUrl ?? string.Empty)),
         };
 
         var html = Fill(template, values);
@@ -150,8 +153,10 @@ public sealed partial class EmailTemplateRenderer : IEmailTemplateRenderer
             if (meta.Length > 0) sb.AppendLine(meta);
             sb.AppendLine(SafeUrl(j.Url)).AppendLine();
         }
-        if (m.PlanCode.Equals("free", StringComparison.OrdinalIgnoreCase) && more > 0)
-            sb.AppendLine($"+{more} more matching jobs. Upgrade to see them all: {SafeUrl(m.PlansUrl ?? string.Empty)}").AppendLine();
+        if (more > 0)
+            sb.AppendLine(m.PlanCode.Equals("free", StringComparison.OrdinalIgnoreCase)
+                ? $"+{more} more matching jobs. Upgrade to see them all: {SafeUrl(m.PlansUrl ?? string.Empty)}"
+                : $"+{more} more matching jobs. See them all in your dashboard: {SafeUrl(m.JobsUrl ?? string.Empty)}").AppendLine();
         sb.AppendLine($"Unsubscribe: {SafeUrl(m.UnsubscribeUrl)}");
         sb.AppendLine("This is an automated email from Fletchwise. Please do not reply to this message.");
         return sb.ToString();
@@ -179,4 +184,7 @@ public sealed partial class EmailTemplateRenderer : IEmailTemplateRenderer
 
     [GeneratedRegex(@"<!--UPGRADE_START-->.*?<!--UPGRADE_END-->", RegexOptions.Singleline)]
     private static partial Regex UpgradeBlock();
+
+    [GeneratedRegex(@"<!--MORE_START-->.*?<!--MORE_END-->", RegexOptions.Singleline)]
+    private static partial Regex MoreBlock();
 }

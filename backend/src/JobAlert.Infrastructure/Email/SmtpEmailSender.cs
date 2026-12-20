@@ -36,8 +36,11 @@ public sealed class SmtpEmailSender : IEmailSender
             using var client = new SmtpClient { Timeout = smtp.TimeoutSec * 1000 };
             await client.ConnectAsync(smtp.Host, smtp.Port, ParseSecurity(smtp.SecureSocketOptions), cancellationToken);
             await client.AuthenticateAsync(smtp.Username, smtp.Password, cancellationToken);
-            await client.SendAsync(message, cancellationToken);
-            await client.DisconnectAsync(true, cancellationToken);
+            // Not cancelled when the app stops: the server may have accepted the email already, and only its answer is still
+            // on the way. Sending takes a moment, and Timeout limits it.
+            cancellationToken.ThrowIfCancellationRequested();
+            await client.SendAsync(message, CancellationToken.None);
+            await HangUpAsync(client);
             return SendResult.Accepted();
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -47,6 +50,23 @@ public sealed class SmtpEmailSender : IEmailSender
         catch (Exception ex)
         {
             return SmtpErrorMapper.Map(ex);
+        }
+    }
+
+    /// <summary>
+    /// Says goodbye to the server. The email is accepted by now, so nothing here may fail the send, or stop it when the
+    /// app shuts down: the email would be sent a second time.
+    /// </summary>
+    private static async Task HangUpAsync(SmtpClient client)
+    {
+        using var patience = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        try
+        {
+            await client.DisconnectAsync(true, patience.Token);
+        }
+        catch (Exception)
+        {
+            // The connection is closed by Dispose.
         }
     }
 

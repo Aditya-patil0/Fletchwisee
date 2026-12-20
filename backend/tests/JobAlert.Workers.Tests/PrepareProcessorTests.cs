@@ -301,6 +301,42 @@ public class PrepareProcessorTests(PostgresFixture pg) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task An_email_has_at_most_the_configured_number_of_jobs_and_the_next_one_has_the_rest()
+    {
+        var user = await AddUserAsync();
+        var jobs = new List<long>();
+        for (var i = 1; i <= 5; i++) jobs.Add(await AddJobAsync(hoursAgo: i));
+        var options = new PrepareOptions { MaxJobsPerEmail = 3 };
+
+        await RunAsync(options);
+        var email = await _db.EmailDeliveries.AsNoTracking().SingleAsync();
+        Assert.Equal((3, 5), (email.JobCount, email.TotalMatches));
+        await FreeSlotAsync();
+        await MakeDueAsync();
+        await RunAsync(options);
+
+        Assert.Equal(jobs, await SentJobsAsync(user.Id));
+    }
+
+    [Fact]
+    public async Task A_state_finds_its_cities_and_an_excluded_word_only_whole_words()
+    {
+        var user = await AddUserAsync(preferences: p =>
+        {
+            p.PreferredLocations = ["Karnataka"];
+            p.ExcludedKeywords = ["intern"];
+        });
+        var bengaluru = await AddJobAsync(hoursAgo: 1, location: "Bengaluru, India", title: "International Backend Engineer");
+        var bangalore = await AddJobAsync(hoursAgo: 2, location: "Bangalore");
+        await AddJobAsync(location: "Pune, India");
+        await AddJobAsync(location: "Bengaluru, India", title: "Backend Engineer Intern");
+
+        await RunAsync();
+
+        Assert.Equal([bengaluru, bangalore], await SentJobsAsync(user.Id));
+    }
+
+    [Fact]
     public async Task Next_email_has_every_recent_job_that_was_not_sent_yet()
     {
         var user = await AddUserAsync();

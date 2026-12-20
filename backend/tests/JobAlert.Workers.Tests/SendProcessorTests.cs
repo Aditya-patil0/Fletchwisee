@@ -178,6 +178,48 @@ public class SendProcessorTests
     }
 
     [Fact]
+    public async Task A_run_sends_everything_that_is_due_and_not_only_one_batch()
+    {
+        var cs = await _pg.CreateDatabaseAsync();
+        await using var db = PostgresFixture.NewContext(cs);
+        for (var i = 0; i < 7; i++) await SeedDeliveryAsync(db);
+
+        var result = await Processor(db, new FakeSender(), Fast(o => o.BatchSize = 3)).ProcessAllAsync(default);
+
+        Assert.Equal(new SendBatchResult(7, 7, 0, 0), result);
+    }
+
+    [Fact]
+    public async Task A_run_stops_after_a_batch_that_the_provider_did_not_take()
+    {
+        var cs = await _pg.CreateDatabaseAsync();
+        await using var db = PostgresFixture.NewContext(cs);
+        for (var i = 0; i < 5; i++) await SeedDeliveryAsync(db);
+        var sender = new FakeSender().Returns(SendResult.Transient("down")).Returns(SendResult.Transient("down"));
+
+        var result = await Processor(db, sender, Fast(o => o.BatchSize = 2)).ProcessAllAsync(default);
+
+        Assert.Equal(new SendBatchResult(2, 0, 2, 0), result);
+        Assert.Equal(3, await db.EmailDeliveries.CountAsync(d => d.Attempts == 0)); // the others lost no attempt
+    }
+
+    [Fact]
+    public async Task Near_the_daily_limit_emails_with_jobs_and_paid_plans_go_first()
+    {
+        var cs = await _pg.CreateDatabaseAsync();
+        await using var db = PostgresFixture.NewContext(cs);
+        var empty = await SeedDeliveryAsync(db, delivery: d => { d.JobCount = 0; d.TotalMatches = 0; d.NextAttemptAt = DateTimeOffset.UtcNow.AddMinutes(-9); });
+        var free = await SeedDeliveryAsync(db, plan: "free", delivery: d => d.NextAttemptAt = DateTimeOffset.UtcNow.AddMinutes(-5));
+        var pro = await SeedDeliveryAsync(db);
+
+        await Processor(db, new FakeSender(), Fast(o => o.DailyLimit = 1)).ProcessAllAsync(default);
+        Assert.Equal(("sent", "ready", "ready"), ((await LoadAsync(cs, pro)).Status, (await LoadAsync(cs, free)).Status, (await LoadAsync(cs, empty)).Status));
+
+        await Processor(db, new FakeSender(), Fast(o => o.DailyLimit = 2)).ProcessAllAsync(default);
+        Assert.Equal(("sent", "ready"), ((await LoadAsync(cs, free)).Status, (await LoadAsync(cs, empty)).Status));
+    }
+
+    [Fact]
     public async Task An_email_prepared_without_jobs_is_sent_and_tells_the_user_there_are_none()
     {
         var cs = await _pg.CreateDatabaseAsync();

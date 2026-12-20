@@ -36,6 +36,9 @@ public sealed class UnsubscribeLinks
     /// <summary>The plan page of the app, where a free user upgrades. Built from App:PublicUrl like the other links.</summary>
     public string PlansUrl => $"{_publicUrl}/dashboard/plan";
 
+    /// <summary>The jobs page of the app, with every job that matches.</summary>
+    public string JobsUrl => $"{_publicUrl}/dashboard/jobs";
+
     /// <summary>The API address for the List-Unsubscribe header. Mail apps POST to it when the user clicks their button.</summary>
     public string OneClickUrl(Guid userId) => $"{_publicUrl}/api/unsubscribe?token={TokenFor(userId)}";
 

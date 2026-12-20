@@ -13,6 +13,12 @@ public class PrepareOptions
     /// <summary>A first-time user, or one idle for long, only gets jobs seen in this many hours.</summary>
     public int CutoffHours { get; set; } = 48;
 
+    /// <summary>
+    /// The most jobs in one email, also on a plan without a limit. Gmail cuts an email off at 102 KB, and the unsubscribe
+    /// link is at the end. Jobs that do not fit stay new, so the next email can have them.
+    /// </summary>
+    public int MaxJobsPerEmail { get; set; } = 40;
+
     /// <summary>Attempts before a schedule row becomes failed.</summary>
     public int MaxAttempts { get; set; } = 3;
 

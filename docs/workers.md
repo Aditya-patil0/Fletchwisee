@@ -23,7 +23,7 @@ Greenhouse --> [W1 FETCH] --> jobs, job_roles, fetch_runs, companies
 | W0 | Startup recovery | `Recovery/StartupRecoveryService` | `IHostedService` one-shot | Once at start, before the others | Migrate and repair stuck rows |
 | W1 | Fetch | `Fetch/FetchWorker` | `BackgroundService` | Checks every minute, fetches at 3 slot times | Jobs in, role matches stored, slots planned |
 | W2 | Prepare | `Prepare/PrepareWorker` | `BackgroundService` | Every 1 minute | Match jobs to each due user, create the email record |
-| W3 | Send | `Send/SendWorker` | `BackgroundService` | Every 150 seconds (2.5 min), one batch per run | Send via Brevo SMTP, retry, record the result |
+| W3 | Send | `Send/SendWorker` | `BackgroundService` | Every 150 seconds (2.5 min), batch after batch until nothing is due | Send via Brevo SMTP, retry, record the result |
 | W4 | Billing expiry | `Billing/BillingExpiryWorker` | `BackgroundService` | Every hour | Ends paid plans whose period is over (see below) |
 | W5 | Payment receipts | `Billing/ReceiptWorker` | `BackgroundService` | Every minute | Emails a receipt for each new captured payment (see below) |
 | W6 | Data cleanup | `Housekeeping/CleanupWorker` | `BackgroundService` | Once a day, first run 10 minutes after start | Deletes rows past their keep period (see below) |
@@ -40,7 +40,7 @@ Registration order (in `ServiceCollectionExtensions.AddJobAlertWorkers`): recove
 | `Workers` | `Enabled` |
 | `Fetch` | `SlotTimes` (06:00, 12:00, 17:00; empty means these), `TimeZone` Asia/Kolkata, `CheckIntervalSec` 60, `Concurrency` 5, `DelayMs` 150, `TimeoutSec` 20, `Retries` 3, `BackoffBaseMs` 500, `MaxLatenessHours` 2, `RetryFailedRunAfterMinutes` 15, `MaxRunsPerSlot` 3, `OrphanRunAfterMinutes` 60, `FirstFetchHours` 24, `FailureFlagThreshold` 5, `UpsertBatchSize` 200 |
 | `Greenhouse` | `BaseUrl` (https://boards-api.greenhouse.io/v1/boards), `UserAgent`, `DescriptionMaxChars` 20000. The client reads `TimeoutSec`, `Retries` and `BackoffBaseMs` from `Fetch` |
-| `Prepare` | `IntervalSec` 60, `BatchSize` 50, `CutoffHours` 48, `MaxAttempts` 3, `BackoffMinutes` [1, 5, 15], `SendWhenNoJobs` true |
+| `Prepare` | `IntervalSec` 60, `BatchSize` 50, `CutoffHours` 48, `MaxJobsPerEmail` 40, `MaxAttempts` 3, `BackoffMinutes` [1, 5, 15], `SendWhenNoJobs` true |
 | `Send` | `IntervalSec` 150, `BatchSize` 20, `RatePerSec` 10, `MaxAttempts` 5, `BackoffMinutes` [1, 5, 15, 30, 60] (last value repeats), `DailyLimit` 300, `MaxAgeHours` 3 |
 | `Email` | `Provider` (Brevo), `FromAddress`, `FromName`, `MessageIdDomain`, `Smtp`: `Host` smtp-relay.brevo.com, `Port` 587, `SecureSocketOptions` StartTls, `Username`, `Password` (SMTP key), `TimeoutSec` 30. Secrets come from `Email__Smtp__Username` and `Email__Smtp__Password` |
 | `Cleanup` | `IntervalHours` 24, `BatchSize` 2000, `ClosedJobDays` 30, `EmailDays` 180, `FetchRunDays` 90, `AuditDays` 365, `WebhookEventDays` 30, `AdminAlertDays` 90. 0 or less keeps that table forever |
@@ -183,8 +183,9 @@ This replaces `FOR UPDATE SKIP LOCKED`, which EF Core cannot express. The differ
 - It is active, its company is not switched off, and it was first seen in the last 48 hours.
 - The user did not get it yet. The primary key of `user_job_deliveries` guarantees that no job is sent twice. A job that was stored late, that fits only since the user changed their preferences, or that was over the plan limit is still sent, as long as it is recent.
 - Work mode: one the user chose, if they chose any.
-- Location: contains one of the user's cities, if they chose any. Only the part before the comma counts, because the user's "Pune, Maharashtra" is "Pune, India" on a job board. A remote job does not need the city, but it must be open to the user's country (`jobs.remote_countries`): the country of their phone number, or India if they gave none. This holds also when they chose no city.
-- The title contains none of the excluded words.
+- Location: contains one of the user's cities, if they chose any. Only the part before the comma counts, because the user's "Pune, Maharashtra" is "Pune, India" on a job board. `PlaceNames` (Infrastructure/Jobs) adds the other names of a city (Bengaluru and Bangalore) and, for a whole state such as "Karnataka", its larger cities. A remote job does not need the city, but it must be open to the user's country (`jobs.remote_countries`): the country of their phone number, or India if they gave none. This holds also when they chose no city.
+- The title contains none of the excluded words, as whole words (`ExcludedWords`): "intern" does not leave out "International".
+- An email has at most `MaxJobsPerEmail` (40) jobs, also on a paid plan, because Gmail cuts an email off at 102 KB and the unsubscribe link is at the end. The jobs that do not fit stay new for the next email.
 
 The salary filter is not applied, because `jobs` has no salary. `experience_years` and `skills` are not used either.
 
@@ -210,9 +211,9 @@ Do not match users against `jobs` in the database, one user at a time. PostgreSQ
 
 ## W3: Send worker
 
-**Trigger.** Once at startup, then every `Send:IntervalSec` (150 s). One batch per run, no immediate re-loop, so the database and the SMTP relay rest between runs. Batch of `BatchSize`, throttled to `RatePerSec`.
+**Trigger.** Once at startup, then every `Send:IntervalSec` (150 s). A run sends batches of `BatchSize` until one comes back short (nothing more is due, or the daily cap is used), throttled to `RatePerSec`. It also stops after a batch in which every email got a passing error, because the provider is down; the next run tries again. (Earlier a run sent one batch, at most 480 emails an hour, so with many users the rest was dropped after `MaxAgeHours`.)
 
-**Daily cap.** Brevo's free plan allows 300 emails a day. Before each run the worker counts rows with `sent_at` in the last 24 hours (rolling, because the provider's reset time is not confirmed) and claims at most `DailyLimit - sent`. Rows over the cap stay `ready` and use no attempt. If `Email:FromAddress` or `Email:MessageIdDomain` is empty, or `App:PublicUrl` is not a web address (every email needs a working unsubscribe link), the worker logs a warning and claims nothing.
+**Daily cap.** Brevo's free plan allows 300 emails a day. Before each run the worker counts rows with `sent_at` in the last 24 hours (rolling, because the provider's reset time is not confirmed) and claims at most `DailyLimit - sent`. Rows over the cap stay `ready` and use no attempt. When not all fit, emails with jobs go before "no new jobs" emails, and paid plans before free. The admin health page warns (`daily-limit-low`) as soon as the alert times of all users add up to more emails a day than `DailyLimit`; raise the plan at the provider, then `Send__DailyLimit`. If `Email:FromAddress` or `Email:MessageIdDomain` is empty, or `App:PublicUrl` is not a web address (every email needs a working unsubscribe link), the worker logs a warning and claims nothing.
 
 Claim (Queue 2), `LIMIT` is `min(BatchSize, remaining quota)`:
 
@@ -220,9 +221,11 @@ Claim (Queue 2), `LIMIT` is `min(BatchSize, remaining quota)`:
 UPDATE email_deliveries SET status='sending', locked_at=now(), attempts=attempts+1
 WHERE id IN (SELECT id FROM email_deliveries
              WHERE status='ready' AND next_attempt_at <= now()
-             ORDER BY next_attempt_at LIMIT 20 FOR UPDATE SKIP LOCKED)
+             ORDER BY (total_matches = 0), (plan_code = 'free'), next_attempt_at LIMIT 20 FOR UPDATE SKIP LOCKED)
 RETURNING id;
 ```
+
+**Accepted is accepted.** Once the server has the email, nothing may make it look unsent: the send itself is not cancelled when the app stops (`Email:Smtp:TimeoutSec` limits it), and an error while hanging up is ignored.
 
 **Stopping.** A normal stop gives the rest of the batch back to `ready` with its attempt, so the next start sends it at once. After a crash, statement D does it in the first run after 15 minutes.
 
@@ -301,8 +304,8 @@ Never deleted: users, payments, subscriptions, plans, companies, roles, open job
 | Plan | Content |
 |------|---------|
 | free | Jobs shown (3) and a "+N more" box with a "See plans" button to `{App:PublicUrl}/dashboard/plan` (`{{PlansUrl}}`). N is the real number of matching jobs the plan hides, never an invented one |
-| pro | Full list |
-| premium | Stats (jobs, companies) and the full list |
+| pro | Full list, up to 40 jobs. If more matched: "+N more" with a link to `{App:PublicUrl}/dashboard/jobs` (`{{JobsUrl}}`) |
+| premium | Stats (jobs, companies) and the list like pro |
 | any, no jobs | `empty.html`: "No new jobs this time", the same for every plan. Only a free email has the note about upgrading, with the "See plans" button |
 
 Every email ends with "This is an automated email from Fletchwise. Please do not reply to this message." The footer also has the unsubscribe link (`{{UnsubscribeUrl}}`, the same in the plain-text body). Links to preferences, upgrade and on-demand fetch will come with those features.
@@ -343,8 +346,8 @@ Do not use the EF in-memory provider: it ignores `SKIP LOCKED`, partial indexes 
 |--------|-----------|
 | W0 | Stuck and stale scenarios for schedule rows, stuck and stale emails, orphan fetch run; idempotent when run twice; runs before the workers |
 | W1 | Upsert does not duplicate; vanished jobs set inactive; one failing company does not stop the run; `job_roles` created; slot plan converts timezones; `GREATEST(now())` when late; inactive users not planned; catch-up after a restart; advisory lock blocks a second instance |
-| W2 | Matching (role, company type, filters, excluded words); never repeats a job; sends jobs that were stored late or fit after a preference change; one job list per run; unknown timezone; free limit of 3 with correct `total_matches`; no jobs means no email; unique-key violation handled; a bad row does not stop the others; retry and giving up; two slots of one user; timezones; shutdown gives rows back; two workers never claim the same row (`PrepareProcessorTests`, needs Docker) |
-| W3 | Free vs pro template; automated-mail line present; retry and backoff; 5th failure releases the jobs; permanent error fails at once; pre-send unsubscribe and inactive checks; the unsubscribe link and header; idle without `App:PublicUrl`; stale email dropped; daily cap; two processors never claim the same row; provider faked via `IEmailSender` (`SendProcessorTests`, needs Docker) |
+| W2 | Matching (role, company type, filters, excluded words); never repeats a job; sends jobs that were stored late or fit after a preference change; one job list per run; unknown timezone; free limit of 3 with correct `total_matches`; no jobs means no email; unique-key violation handled; a bad row does not stop the others; retry and giving up; two slots of one user; timezones; shutdown gives rows back; states, old city names and whole excluded words (`PlaceNamesTests`); the most jobs in one email; two workers never claim the same row (`PrepareProcessorTests`, needs Docker) |
+| W3 | Free vs pro template; automated-mail line present; retry and backoff; 5th failure releases the jobs; permanent error fails at once; pre-send unsubscribe and inactive checks; the unsubscribe link and header; idle without `App:PublicUrl`; stale email dropped; daily cap and who goes first; a run sends every batch; an accepted email stays accepted (`SmtpEmailSenderTests`, with a small mail server in the test); the longest email fits Gmail; two processors never claim the same row; provider faked via `IEmailSender` (`SendProcessorTests`, needs Docker) |
 | End to end | Done (`EndToEndTests`, needs Docker): a fake Greenhouse with two companies and a fake email sender. Fetch, prepare and send for four users: a pro and a free user get their emails (all six jobs, and three of six with "+3 more"), an unsubscribed user is never planned, a user without a matching job gets nothing. Then the next run of the same slot sends nothing again |
 
 ## Build order

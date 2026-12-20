@@ -1,3 +1,4 @@
+using JobAlert.Core.Entities;
 using JobAlert.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -90,6 +91,14 @@ public sealed class HealthAdmin(AppDbContext db, ActivityAdmin activityLog, ICon
         var stuckEmails = await db.EmailDeliveries.CountAsync(e => e.Status == "sending" && e.LockedAt < stuckBefore, ct);
         var oldestReady = await db.EmailDeliveries.Where(e => e.Status == "ready").MinAsync(e => (DateTimeOffset?)e.QueuedAt, ct);
 
+        // What the alert times of all users add up to. Every alert sends an email, also one without new jobs.
+        var emailsPerDay = await (
+            from s in db.NotificationSchedules
+            join u in db.Users on s.UserId equals u.Id
+            where s.IsEnabled && s.SlotType != NotificationSchedule.OnDemand
+                  && u.IsActive && u.AlertsEnabled && u.OnboardingCompleted && u.UnsubscribedAt == null
+            select s.Id).CountAsync(ct);
+
         // Payments Razorpay took that no plan was given for: no user found, or an amount that is not the plan price.
         var unmatchedPayments = await db.Payments.CountAsync(p => p.Status == "review", ct);
 
@@ -127,6 +136,9 @@ public sealed class HealthAdmin(AppDbContext db, ActivityAdmin activityLog, ICon
                 $"{unmatchedPayments} payment(s) were taken but no plan was given. Find the user and set their plan on the Users page.", "payment", null));
         if (sentLast24h >= dailyLimit)
             attention.Add(new("daily-limit", "warning", $"The daily email limit ({dailyLimit}) is reached; the rest waits.", null, null));
+        if (emailsPerDay > dailyLimit)
+            attention.Add(new("daily-limit-low", "warning",
+                $"Users' alerts need {emailsPerDay} emails a day, but Send:DailyLimit is {dailyLimit}. Some users get none. Raise the plan at the email provider, then the limit.", null, null));
 
         return new HealthDto(
             now, period, workersEnabled, emailConfigured, userCounts, usersByPlan, companyCounts,
