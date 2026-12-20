@@ -108,13 +108,13 @@ describe('DashboardPlanTab', () => {
     it('opens the payment page of the plan chosen in onboarding, once', () => {
       const onCheckoutOpened = vi.fn();
       renderTab({ billing: PRO_ONLY, checkoutPlan: 'pro', onCheckoutOpened });
-      expect(screen.getByRole('heading', { name: 'Fletchwise Pro' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Fletchwisee Pro' })).toBeInTheDocument();
       expect(onCheckoutOpened).toHaveBeenCalledTimes(1);
     });
 
     it('shows the plans instead when the chosen plan cannot be bought', () => {
       renderTab({ billing: PRO_ONLY, checkoutPlan: 'premium', onCheckoutOpened: vi.fn() });
-      expect(screen.queryByRole('heading', { name: 'Fletchwise Premium' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Fletchwisee Premium' })).not.toBeInTheDocument();
       expect(screen.getByRole('article', { name: 'Pro plan' })).toBeInTheDocument();
     });
 
@@ -122,7 +122,7 @@ describe('DashboardPlanTab', () => {
       renderTab({ billing: PRO_ONLY });
       openCheckoutPage();
 
-      expect(screen.getByRole('heading', { name: 'Fletchwise Pro' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Fletchwisee Pro' })).toBeInTheDocument();
       expect(screen.getByText('asha@example.com')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Pay ₹399 securely' })).toBeInTheDocument();
 

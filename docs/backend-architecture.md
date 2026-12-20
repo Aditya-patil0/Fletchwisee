@@ -68,7 +68,7 @@ dotnet ef migrations has-pending-model-changes --project src/JobAlert.Infrastruc
 | Setting | Source |
 |---------|--------|
 | `ConnectionStrings:Default` | `ConnectionStrings__Default` |
-| `App:PublicUrl` | `App__PublicUrl`. The address users open, for example `https://fletchwise.example`. The unsubscribe link in every email starts with it; without it the send worker sends nothing |
+| `App:PublicUrl` | `App__PublicUrl`. The address users open, for example `https://fletchwisee.example`. The unsubscribe link in every email starts with it; without it the send worker sends nothing |
 | `RateLimits` | `appsettings.json`: `PerMinute` 300 (every request, per user or per address without a session), `SignInPerMinute` 20 (Google sign-in and unsubscribe, per address), `SlugChecksPerMinute` 10 (the admin board check), `SubscribesPerMinute` 5 (starting a paid plan, per user). See [Rate limits](#rate-limits) |
 | `Proxy:TrustedNetworks` | `Proxy__TrustedNetworks`, comma-separated networks such as `172.16.0.0/12`. Only proxies there may name the client's address. Empty means only this computer. docker-compose sets the private networks, because nginx connects from one |
 | `Proxy:Hops` | `Proxy__Hops`, 1. The number of proxies in front of the API. With a load balancer before nginx: 2, and add its network |
@@ -94,7 +94,7 @@ Google only. Password sign-in existed for a while and was removed (migration `Re
 
 - **Google token.** The signature, issuer, audience (`Google:ClientId`) and expiry are checked, and Google must have verified the email.
 - **Finding the user.** By `google_sub`, never by email. A different Google account with an email that is already in use gets 409. The exception is an account made when password sign-up existed: it has no `google_sub`, and its owner proved the email then, as Google does now, so Google is added to it at the first Google sign-in.
-- **Session.** A JWT with only the user id, in the cookie `fletchwise_session`: httpOnly, SameSite=Strict, and Secure outside Development. SameSite is also the protection against CSRF, so do not loosen it.
+- **Session.** A JWT with only the user id, in the cookie `fletchwisee_session`: httpOnly, SameSite=Strict, and Secure outside Development. SameSite is also the protection against CSRF, so do not loosen it.
 - **Checked on every request.** The user is read from the database each time. Disabling a user or removing the admin role works at once.
 - **Logout** clears the cookie. A copied token stays valid until it expires.
 - **Closed by default.** Every endpoint needs a session unless it is marked `[AllowAnonymous]`. Admin endpoints add `[Authorize(Roles = "admin")]`.

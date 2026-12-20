@@ -5,7 +5,7 @@ namespace JobAlert.Workers.Tests;
 
 public class UnsubscribeLinksTests
 {
-    private static UnsubscribeLinks Links(string key = "a-test-signing-key-of-more-than-32-characters", string url = "https://fletchwise.example/") =>
+    private static UnsubscribeLinks Links(string key = "a-test-signing-key-of-more-than-32-characters", string url = "https://fletchwisee.example/") =>
         new(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["App:PublicUrl"] = url,
@@ -20,14 +20,14 @@ public class UnsubscribeLinksTests
 
         Assert.Equal(id, Links().Read(token));
         Assert.Matches("^[A-Za-z0-9_-]{43}$", token);
-        Assert.Equal($"https://fletchwise.example/unsubscribe?token={token}", Links().PageUrl(id));
-        Assert.Equal($"https://fletchwise.example/api/unsubscribe?token={token}", Links().OneClickUrl(id));
+        Assert.Equal($"https://fletchwisee.example/unsubscribe?token={token}", Links().PageUrl(id));
+        Assert.Equal($"https://fletchwisee.example/api/unsubscribe?token={token}", Links().OneClickUrl(id));
     }
 
     [Fact]
     public void The_plan_page_link_is_built_from_the_site_address_setting()
     {
-        Assert.Equal("https://fletchwise.example/dashboard/plan", Links().PlansUrl);
+        Assert.Equal("https://fletchwisee.example/dashboard/plan", Links().PlansUrl);
         Assert.Equal("https://app.example.com/dashboard/plan", Links(url: "https://app.example.com").PlansUrl);
     }
 
@@ -45,10 +45,15 @@ public class UnsubscribeLinksTests
         Assert.Null(Links().Read(new string('A', 500)));
     }
 
+    /// <summary>A token made before the app was renamed. Links in emails already sent must go on working.</summary>
+    [Fact]
+    public void A_link_from_before_the_rename_still_works() =>
+        Assert.Equal(Guid.Parse("11111111-2222-3333-4444-555555555555"), Links().Read("ERERESIiMzNERFVVVVVVVUFTl4VHup_NCQYND-jj_JY"));
+
     [Theory]
-    [InlineData("https://fletchwise.example", true)]
+    [InlineData("https://fletchwisee.example", true)]
     [InlineData("", false)]
-    [InlineData("fletchwise.example", false)]
+    [InlineData("fletchwisee.example", false)]
     public void Links_need_the_site_address(string url, bool configured) =>
         Assert.Equal(configured, Links(url: url).IsConfigured);
 }

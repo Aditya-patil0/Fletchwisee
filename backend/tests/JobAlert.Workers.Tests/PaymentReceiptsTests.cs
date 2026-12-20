@@ -34,7 +34,7 @@ public class PaymentReceiptsTests(PostgresFixture pg)
     private static PaymentReceipts Receipts(AppDbContext db, FakeSender sender, string from = "billing@example.com") =>
         new(db, sender,
             Options.Create(new EmailOptions { FromAddress = from, MessageIdDomain = "example.com" }),
-            new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["App:PublicUrl"] = "https://fletchwise.example/" }).Build(),
+            new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["App:PublicUrl"] = "https://fletchwisee.example/" }).Build(),
             NullLogger<PaymentReceipts>.Instance);
 
     /// <summary>Ravi paid for Pro; one payment is waiting for review and one is from before the receipt window.</summary>
@@ -65,12 +65,12 @@ public class PaymentReceiptsTests(PostgresFixture pg)
         Assert.Equal(1, await Receipts(db, sender).RunAsync(default));
         var email = Assert.Single(sender.Sent);
         Assert.Equal("ravi@example.com", email.ToAddress);
-        Assert.Equal("Your Fletchwise receipt for ₹399", email.Subject);
+        Assert.Equal("Your Fletchwisee receipt for ₹399", email.Subject);
         Assert.Contains("Plan: Pro", email.TextBody);
         Assert.Contains("Paid on: 14 Dec 2026", email.TextBody);
         Assert.Contains("Renews on: 14 Jan 2027", email.TextBody);
         Assert.Contains("Payment id: pay_new", email.TextBody);
-        Assert.Contains("https://fletchwise.example/dashboard/plan", email.TextBody);
+        Assert.Contains("https://fletchwisee.example/dashboard/plan", email.TextBody);
         Assert.Contains("Hi Ravi &lt;Kumar&gt;,", email.HtmlBody); // names are encoded
 
         Assert.Equal(0, await Receipts(db, sender).RunAsync(default));

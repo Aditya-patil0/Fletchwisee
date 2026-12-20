@@ -182,7 +182,7 @@ Google is the only way to sign in. The first sign-in also creates the account.
 Razorpay checks, before it allows live payments, that the site has terms, a privacy policy, a cancellation and refund policy and contact details, each at its own address. `LegalPage` shows them at `/legal/<page>` (`LEGAL_PAGES` in `lib/navigation.ts`), in the same place as the sign-in card, for everyone. The sign-in screen's footer links all four (Terms, Privacy, Refunds, Contact), and the payment page links the terms and the refund policy.
 
 - **Wording.** Written from what the app does: Google sign-in, the data stored, Brevo and Razorpay, the one session cookie, cancelling at the end of the paid period, and the payment page's rule that a started period is not refunded. Payments taken in error are refunded within 7 working days. Change `POLICIES_UPDATED` in `LegalPage.tsx` with every change of wording.
-- **Business details.** `lib/business.ts` reads `VITE_BUSINESS_NAME`, `VITE_BUSINESS_EMAIL`, `VITE_BUSINESS_PHONE` and `VITE_BUSINESS_ADDRESS`, built into the page. In Docker they come from `Business__Name`, `Business__Email`, `Business__Phone` and `Business__Address` in the root `.env`. A value that is not set is left out; the name falls back to "Fletchwise".
+- **Business details.** `lib/business.ts` reads `VITE_BUSINESS_NAME`, `VITE_BUSINESS_EMAIL`, `VITE_BUSINESS_PHONE` and `VITE_BUSINESS_ADDRESS`, built into the page. In Docker they come from `Business__Name`, `Business__Email`, `Business__Phone` and `Business__Address` in the root `.env`. A value that is not set is left out; the name falls back to "Fletchwisee".
 
 ## Personal details step
 
@@ -238,7 +238,7 @@ A new user starts with sample answers from the design already filled in for ever
 | Pro | ₹399 a month (from the `plans` table) | "Choose Pro", when `billing.availablePlans` has it; otherwise "Not available yet" |
 | Premium | ₹799 a month (from the `plans` table) | "Choose Premium", the same way |
 
-**A paid plan is paid for after onboarding.** Choosing Pro or Premium only records the wish (App state `planChoice`, also kept in `sessionStorage` under `fletchwise.planChoice` so a reload keeps it). Every account finishes onboarding on Free. On the All set step the button reads "Continue to pay for Pro" and opens `/dashboard/plan` with that plan's payment page already open (`DashboardPlanTab` `checkoutPlan`, used once). Closing it without paying leaves the user on Free; they can pay later from the Plan tab. Nothing is sent to the API for this step.
+**A paid plan is paid for after onboarding.** Choosing Pro or Premium only records the wish (App state `planChoice`, also kept in `sessionStorage` under `fletchwisee.planChoice` so a reload keeps it). Every account finishes onboarding on Free. On the All set step the button reads "Continue to pay for Pro" and opens `/dashboard/plan` with that plan's payment page already open (`DashboardPlanTab` `checkoutPlan`, used once). Closing it without paying leaves the user on Free; they can pay later from the Plan tab. Nothing is sent to the API for this step.
 
 Prices and limits come from the `plans` table (see [schema.md](schema.md#1-plans)): every dashboard answer carries `billing.plans`, `readDashboard` hands them to `data/plans.ts`, and this step, the plan tab, the payment page and the admin billing tab read them with `usePlans()`. Changing a price or limit in the table is all it takes; the screens follow on the next dashboard answer. `data/plans.ts` holds only the words (tagline, period, extra features) and the values used before the first answer, which no screen shows before sign-in. The limit features ("1 alert / day", "3 jobs per email", "All matching jobs", "On-demand alerts") are written from the numbers. A feature with `needsResume` shows only while resumes are switched on.
 
@@ -282,9 +282,9 @@ Shows the chosen role, work mode, locations and plan, and the time of the first 
 - **Recent alerts.** From `email_deliveries`. Empty until the workers send the first email.
 - **Saving.** Saved jobs and the alert switch are saved at once; there is no save button.
 - **Editing answers.** The profile cards open the onboarding forms for steps 1 to 3 in a dialog, so the rules are the same in both places. The dialog closes only with Cancel or Save, so a stray click does not lose edits. The sign-in email cannot be changed.
-- **Downloading data.** Makes `fletchwise-data.json` in the browser with the profile, answers, plan and alert setting. It never includes the resume file.
+- **Downloading data.** Makes `fletchwisee-data.json` in the browser with the profile, answers, plan and alert setting. It never includes the resume file.
 - **Deleting the account.** After a confirmation, which says that a paid plan ends without a refund for the current month, the API ends the plan at Razorpay, deletes the user with everything that belongs to it, and the user is signed out. This cannot be undone. If Razorpay cannot be reached, the API's reason is shown and nothing is deleted.
-- **Theme.** Light or dark, saved in localStorage under `fletchwise_theme_v1`. Sign-in and onboarding are always dark.
+- **Theme.** Light or dark, saved in localStorage under `fletchwisee_theme_v1`. Sign-in and onboarding are always dark.
 
 ## Admin dashboard
 
@@ -322,11 +322,11 @@ Open `/admin`, or the "Admin" button in the dashboard's sidebar. "User view" ret
 
 `CheckoutPage` (opened from the Plan tab, no address of its own) is our own page for buying a plan: logo, the plan and its price, the account, the renewal and refund terms, and "Pay securely". Razorpay's window draws the card or UPI form (`lib/razorpay.ts`), so no payment details pass through us.
 
-- **Calls.** `POST /api/billing/subscribe` when the user presses Pay, then Razorpay's window. After it says "paid" the page shows "Confirming your payment" and asks `GET /api/dashboard` every 2 seconds, up to 90 seconds, until the plan has changed. The plan changes through the webhook, never because the browser says so. After 90 seconds it tells the user the plan will switch on within minutes and gives the support email.
+- **Calls.** `POST /api/billing/subscribe` when the user presses Pay, then Razorpay's window. After it says "paid" the page shows "Confirming your payment" and asks `GET /api/dashboard` every 2 seconds, up to 90 seconds, until the plan has changed. The plan changes through the webhook, never because the browser says so. After 90 seconds it tells the user the plan will switch on within minutes and gives the business email (`Business__Email`).
 - **Cancelling** is on the current plan's card, after a confirmation: `POST /api/billing/cancel`. The plan stays to the end of the period.
 - **Which plans.** The dashboard's `billing.availablePlans` decides. A plan without a Razorpay plan id is "Coming soon".
 - **Outside script.** `https://checkout.razorpay.com/v1/checkout.js`, loaded once when the user presses Pay.
-- **Logo.** `FletchwiseLogoIcon` in `components/Icons.tsx`; no image file.
+- **Logo.** `FletchwiseeLogoIcon` in `components/Icons.tsx`; no image file.
 
 ## Security headers
 

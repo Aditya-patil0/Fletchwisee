@@ -11,10 +11,10 @@ namespace JobAlert.Api.Auth;
 /// </summary>
 public class SessionCookie(IOptions<JwtOptions> options, IHostEnvironment environment)
 {
-    public const string Name = "fletchwise_session";
+    public const string Name = "fletchwisee_session";
 
     /// <summary>Issuer and audience of our tokens.</summary>
-    public const string Issuer = "fletchwise";
+    public const string Issuer = "fletchwisee";
 
     public static SymmetricSecurityKey SigningKey(JwtOptions options) => new(Encoding.UTF8.GetBytes(options.Key));
 

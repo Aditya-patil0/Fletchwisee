@@ -24,7 +24,7 @@ import {
 } from './api/dashboard';
 import {
   ClockFeatureIcon,
-  FletchwiseLogoIcon,
+  FletchwiseeLogoIcon,
   MailAlertFeatureIcon,
   SparkleIcon,
   TargetFeatureIcon,
@@ -136,7 +136,7 @@ type DashboardLists = Pick<
 const REFRESH_AFTER_MS = 2 * 60_000;
 
 /** A paid plan chosen in onboarding, kept for this tab until the payment page opens, so a reload keeps it. */
-const PLAN_CHOICE_KEY = 'fletchwise.planChoice';
+const PLAN_CHOICE_KEY = 'fletchwisee.planChoice';
 const readPaidChoice = (): PlanId | null => {
   const value = sessionStorage.getItem(PLAN_CHOICE_KEY);
   return value === 'pro' || value === 'premium' ? value : null;
@@ -655,7 +655,7 @@ export default function App() {
     <MotionConfig reducedMotion="user">
       <div className="min-h-screen w-full flex flex-col lg:flex-row bg-[#140B21] text-white overflow-x-hidden">
         {/* Persistent Left Sidebar Panel */}
-        <aside className="relative flex w-full shrink-0 flex-col justify-between overflow-hidden fletchwise-left-bg border-b border-white/[0.08] px-5 py-4 sm:px-8 sm:py-6 lg:min-h-screen lg:w-[27.4%] lg:min-w-[332px] lg:max-w-[420px] lg:border-r lg:border-b-0 lg:px-8 lg:py-7">
+        <aside className="relative flex w-full shrink-0 flex-col justify-between overflow-hidden fletchwisee-left-bg border-b border-white/[0.08] px-5 py-4 sm:px-8 sm:py-6 lg:min-h-screen lg:w-[27.4%] lg:min-w-[332px] lg:max-w-[420px] lg:border-r lg:border-b-0 lg:px-8 lg:py-7">
           <LeftPanelRings />
 
           {/* Persistent Brand Header */}
@@ -666,10 +666,10 @@ export default function App() {
               className="group inline-flex items-center gap-2.5 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8565FF]"
             >
               <span className="inline-flex items-center justify-center drop-shadow-[0_0_12px_rgba(124,92,255,0.6)] transition-transform duration-150 group-hover:scale-105">
-                <FletchwiseLogoIcon className="h-[28px] w-[28px] sm:h-[30px] sm:w-[30px]" />
+                <FletchwiseeLogoIcon className="h-[28px] w-[28px] sm:h-[30px] sm:w-[30px]" />
               </span>
               <span className="text-[19px] sm:text-[21px] font-bold tracking-[-0.02em] text-white whitespace-nowrap">
-                Fletchwise
+                Fletchwisee
               </span>
             </a>
           </header>
@@ -722,7 +722,7 @@ export default function App() {
 
                 <footer className="border-t border-white/[0.08] pt-4 text-[12px] text-[#6B6380]">
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span>© 2026 Fletchwise</span>
+                    <span>© 2026 Fletchwisee</span>
                     <span aria-hidden="true" className="opacity-60">
                       ·
                     </span>
@@ -770,7 +770,7 @@ export default function App() {
         </aside>
 
         {/* Right Animated Canvas */}
-        <main className="relative flex flex-1 flex-col items-center justify-center overflow-hidden fletchwise-right-bg px-4 py-8 sm:px-8 sm:py-10 lg:px-12">
+        <main className="relative flex flex-1 flex-col items-center justify-center overflow-hidden fletchwisee-right-bg px-4 py-8 sm:px-8 sm:py-10 lg:px-12">
           <RightCanvasRings />
           <CelebrationCanvas active={isCelebrating} />
 

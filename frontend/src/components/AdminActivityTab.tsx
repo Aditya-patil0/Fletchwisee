@@ -91,7 +91,7 @@ export function AdminActivityTab({ theme, onNotify }: AdminActivityTabProps) {
           type="button"
           disabled={entries.length === 0}
           onClick={() => {
-            downloadJson(`fletchwise-activity-page-${page}.json`, entries);
+            downloadJson(`fletchwisee-activity-page-${page}.json`, entries);
             onNotify('This page of the activity log is exported.');
           }}
           className={`inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-[9px] border px-3 text-[12.5px] font-semibold disabled:cursor-default disabled:opacity-60 sm:ml-auto ${button}`}

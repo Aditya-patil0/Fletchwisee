@@ -95,7 +95,7 @@ public class GreenhouseJobSourceTests
         await Source(handler).GetJobsAsync(new Company { AtsSlug = "a b/c" }, default);
 
         Assert.Equal("https://boards-api.greenhouse.io/v1/boards/a%20b%2Fc/jobs?content=true", handler.Requests.Single().AbsoluteUri);
-        Assert.Contains("Fletchwise", handler.UserAgents.Single());
+        Assert.Contains("Fletchwisee", handler.UserAgents.Single());
     }
 
     [Fact]

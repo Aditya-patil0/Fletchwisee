@@ -53,7 +53,7 @@ export function AdminInsightsTab({ theme, onNotify }: AdminInsightsTabProps) {
 
   const handleExport = () => {
     if (!insights) return;
-    downloadCsv(`fletchwise-insights-${insights.from}-to-${insights.to}.csv`, [
+    downloadCsv(`fletchwisee-insights-${insights.from}-to-${insights.to}.csv`, [
       [
         'Date',
         'Morning emails',

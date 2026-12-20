@@ -1,6 +1,6 @@
 export type Theme = 'dark' | 'light';
 
-const THEME_KEY = 'fletchwise_theme_v1';
+const THEME_KEY = 'fletchwisee_theme_v1';
 
 /** Dark unless the user chose light earlier in this browser. Only the dashboards can be light. */
 export function loadTheme(): Theme {

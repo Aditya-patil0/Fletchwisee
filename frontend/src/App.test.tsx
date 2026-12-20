@@ -110,7 +110,7 @@ describe('App', () => {
 
     delete answers['/api/auth/google']
     await signIn()
-    expect(await screen.findByText(/Could not reach Fletchwise/)).toBeInTheDocument()
+    expect(await screen.findByText(/Could not reach Fletchwisee/)).toBeInTheDocument()
 
     answers['/api/auth/google'] = () => Response.json(apiDashboard())
     await signIn()
@@ -374,16 +374,16 @@ describe('App', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Choose Pro' }))
     expect(await screen.findByRole('heading', { name: 'Where should we reach you?' })).toBeInTheDocument()
-    expect(sessionStorage.getItem('fletchwise.planChoice')).toBe('pro') // kept if the page is reloaded
+    expect(sessionStorage.getItem('fletchwisee.planChoice')).toBe('pro') // kept if the page is reloaded
 
     fireEvent.click(screen.getByRole('button', { name: 'Finish setup' }))
     await screen.findByRole('heading', { name: /you're all set, asha!/i })
     expect(screen.getByText(/You get Free alerts until the payment goes through/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Continue to pay for Pro' }))
 
-    expect(await screen.findByRole('heading', { name: 'Fletchwise Pro' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Fletchwisee Pro' })).toBeInTheDocument()
     expect(window.location.pathname).toBe('/dashboard/plan')
-    expect(sessionStorage.getItem('fletchwise.planChoice')).toBeNull()
+    expect(sessionStorage.getItem('fletchwisee.planChoice')).toBeNull()
     // Nothing was paid, so the account is still on Free.
     expect(calledUrls()).not.toContain('/api/billing/subscribe')
   })
@@ -459,7 +459,7 @@ describe('App', () => {
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Alerts' })[0])
     fireEvent.click(screen.getByRole('switch', { name: 'Job alerts' }))
-    expect(await screen.findByText(/Could not reach Fletchwise/)).toBeInTheDocument()
+    expect(await screen.findByText(/Could not reach Fletchwisee/)).toBeInTheDocument()
     expect(screen.getByRole('switch', { name: 'Job alerts' })).toBeChecked()
   })
 
@@ -476,7 +476,7 @@ describe('App', () => {
     expect(await screen.findByRole('heading', { name: 'You are unsubscribed' })).toBeInTheDocument()
     const [, request] = fetchMock.mock.calls.find(([url]) => url === '/api/unsubscribe?token=abc')!
     expect(request?.method).toBe('POST')
-    fireEvent.click(screen.getByRole('button', { name: 'Go to Fletchwise' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Go to Fletchwisee' }))
     expect(await screen.findByRole('heading', { name: 'Welcome' })).toBeInTheDocument()
   })
 
@@ -497,7 +497,7 @@ describe('App', () => {
 
     fireEvent.click(within(screen.getByRole('navigation', { name: 'Policies' })).getByRole('link', { name: 'Contact us' }))
     expect(screen.getByRole('heading', { name: 'Contact us' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Back to Fletchwise' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Fletchwisee' }))
     expect(await screen.findByRole('button', { name: 'Continue with Google' })).toBeInTheDocument()
   })
 
@@ -506,7 +506,7 @@ describe('App', () => {
     answers['/api/dashboard'] = () => Response.json(FINISHED)
     render(<App />)
     expect(await screen.findByRole('heading', { name: 'Privacy Policy' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Back to Fletchwise' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Fletchwisee' }))
     expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('Asha')
   })
 })

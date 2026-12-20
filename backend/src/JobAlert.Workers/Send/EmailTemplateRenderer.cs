@@ -102,7 +102,7 @@ public sealed partial class EmailTemplateRenderer : IEmailTemplateRenderer
         text.AppendLine($"Your {slot} alert ran, and no new job matched your roles, company types, work modes and cities since your last email. Your next alert will have any new match.").AppendLine();
         if (plan == "free") text.AppendLine($"Free sends one alert a day with up to 3 jobs. See plans: {SafeUrl(model.PlansUrl ?? string.Empty)}").AppendLine();
         text.AppendLine($"Unsubscribe: {SafeUrl(model.UnsubscribeUrl)}");
-        text.AppendLine("This is an automated email from Fletchwise. Please do not reply to this message.");
+        text.AppendLine("This is an automated email from Fletchwisee. Please do not reply to this message.");
         return new RenderedEmail(subject, html, text.ToString());
     }
 
@@ -158,7 +158,7 @@ public sealed partial class EmailTemplateRenderer : IEmailTemplateRenderer
                 ? $"+{more} more matching jobs. Upgrade to see them all: {SafeUrl(m.PlansUrl ?? string.Empty)}"
                 : $"+{more} more matching jobs. See them all in your dashboard: {SafeUrl(m.JobsUrl ?? string.Empty)}").AppendLine();
         sb.AppendLine($"Unsubscribe: {SafeUrl(m.UnsubscribeUrl)}");
-        sb.AppendLine("This is an automated email from Fletchwise. Please do not reply to this message.");
+        sb.AppendLine("This is an automated email from Fletchwisee. Please do not reply to this message.");
         return sb.ToString();
     }
 

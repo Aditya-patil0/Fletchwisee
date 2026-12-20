@@ -159,7 +159,7 @@ export function DashboardProfileTab({
   };
 
   const handleDownload = () =>
-    downloadJson('fletchwise-data.json', {
+    downloadJson('fletchwisee-data.json', {
       exportedAt: new Date().toISOString(),
       profile,
       jobPreferences,

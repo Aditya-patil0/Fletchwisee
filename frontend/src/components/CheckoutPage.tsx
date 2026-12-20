@@ -7,7 +7,8 @@ import { getPlanFeatures, type Plan } from '../data/plans';
 import { openCheckout } from '../lib/razorpay';
 import { legalPath } from '../lib/navigation';
 import { getDashboardStyles, type Theme } from '../lib/theme';
-import { FletchwiseLogoIcon } from './Icons';
+import { getBusinessDetails } from '../lib/business';
+import { FletchwiseeLogoIcon } from './Icons';
 
 interface CheckoutPageProps {
   theme: Theme;
@@ -76,7 +77,7 @@ export function CheckoutPage({
       const result = await openCheckout({
         keyId,
         subscriptionId,
-        description: `Fletchwise ${plan.name}, monthly`,
+        description: `Fletchwisee ${plan.name}, monthly`,
         email,
         fullName,
       });
@@ -110,8 +111,8 @@ export function CheckoutPage({
           Back to plans
         </button>
         <div className="flex items-center gap-2.5">
-          <FletchwiseLogoIcon className="h-8 w-8" />
-          <span className="text-[18px] font-extrabold tracking-[-0.02em]">Fletchwise</span>
+          <FletchwiseeLogoIcon className="h-8 w-8" />
+          <span className="text-[18px] font-extrabold tracking-[-0.02em]">Fletchwisee</span>
         </div>
       </div>
 
@@ -127,7 +128,7 @@ export function CheckoutPage({
             id="checkout-plan-heading"
             className="mt-1 text-[26px] font-extrabold tracking-[-0.03em]"
           >
-            Fletchwise {plan.name}
+            Fletchwisee {plan.name}
           </h1>
           <p className={`mt-1 text-[13px] ${mutedText}`}>{plan.tagline}</p>
 
@@ -242,8 +243,8 @@ export function CheckoutPage({
                 {step === 'late' && (
                   <p role="status" className="font-medium text-[#FBBF24]">
                     We have not heard from the bank yet. If money left your account, your plan will
-                    switch on within a few minutes. Reload the page, or write to
-                    contactus@fletchwise.com with the payment id.
+                    switch on within a few minutes. Reload the page, or write to{' '}
+                    {getBusinessDetails().email || 'us (see Contact)'} with the payment id.
                   </p>
                 )}
               </div>

@@ -22,7 +22,7 @@ export async function send(
       signal: AbortSignal.timeout(timeout),
     });
   } catch {
-    throw new Error('Could not reach Fletchwise. Check your connection and try again.');
+    throw new Error('Could not reach Fletchwisee. Check your connection and try again.');
   }
   if (response.ok) return response;
 

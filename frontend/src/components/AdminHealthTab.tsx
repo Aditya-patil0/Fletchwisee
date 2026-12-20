@@ -133,7 +133,7 @@ export function AdminHealthTab({
   const header = (
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h1 className="text-[20px] font-extrabold tracking-[-0.025em] sm:text-[23px]">
-        {getTimeGreeting()}, here&apos;s how Fletchwise is doing
+        {getTimeGreeting()}, here&apos;s how Fletchwisee is doing
       </h1>
       <select
         aria-label="Period"

@@ -76,7 +76,7 @@ public class HealthMonitorTests(PostgresFixture pg)
         var s = await SetUpAsync(India(6, 31)); // the 06:00 morning fetch is 31 minutes late
 
         Assert.Equal(["fetch-missed:morning:2026-12-14"], await s.Monitor().RunAsync(default));
-        Assert.Equal(["[Fletchwise] The morning fetch did not run"], s.Subjects);
+        Assert.Equal(["[Fletchwisee] The morning fetch did not run"], s.Subjects);
 
         s.Clock.Advance(TimeSpan.FromMinutes(30));
         Assert.Empty(await s.Monitor().RunAsync(default)); // still missing, but already emailed
@@ -95,7 +95,7 @@ public class HealthMonitorTests(PostgresFixture pg)
         s.Sender.Down = false;
         s.Clock.Advance(TimeSpan.FromMinutes(5));
         Assert.Equal(["fetch-missed:morning:2026-12-14"], await s.Monitor().RunAsync(default));
-        Assert.Equal(["[Fletchwise] The morning fetch did not run"], s.Subjects);
+        Assert.Equal(["[Fletchwisee] The morning fetch did not run"], s.Subjects);
     }
 
     [Fact]
@@ -158,7 +158,7 @@ public class HealthMonitorTests(PostgresFixture pg)
 
         Assert.Equal(["fetch-missed:evening:2026-12-14", "daily-report:2026-12-14"], keys);
         var report = s.Sender.Sent.Last();
-        Assert.Equal("[Fletchwise] Daily report for 14 Dec: afternoon fetch failed, evening fetch did not run, 1 email(s) failed, 1 alert(s) today", report.Subject);
+        Assert.Equal("[Fletchwisee] Daily report for 14 Dec: afternoon fetch failed, evening fetch did not run, 1 email(s) failed, 1 alert(s) today", report.Subject);
         Assert.Contains("Morning (06:00): fetch success, 12 new of 200 jobs, 0 of 10 companies failed.", report.TextBody);
         Assert.Contains("    Emails: 1 sent, 0 waiting, 0 failed, 0 bounced or marked as spam.", report.TextBody);
         Assert.Contains("Evening (17:00): the fetch did not run.", report.TextBody);
@@ -177,6 +177,6 @@ public class HealthMonitorTests(PostgresFixture pg)
         await s.Db.SaveChangesAsync();
 
         Assert.Equal(["daily-report:2026-12-14"], await s.Monitor().RunAsync(default));
-        Assert.Equal("[Fletchwise] Daily report for 14 Dec: all clear", s.Sender.Sent.Single().Subject);
+        Assert.Equal("[Fletchwisee] Daily report for 14 Dec: all clear", s.Sender.Sent.Single().Subject);
     }
 }

@@ -142,7 +142,7 @@ describe('DashboardProfileTab', () => {
     renderTab();
     openCard(/^Download my data/);
     expect(downloadJson).toHaveBeenCalledWith(
-      'fletchwise-data.json',
+      'fletchwisee-data.json',
       expect.objectContaining({
         profile: expect.objectContaining({ email: 'asha@example.com' }),
         plan: 'free',

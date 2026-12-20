@@ -51,7 +51,7 @@ public class SendProcessorTests
             links ?? Links(),
             NullLogger<SendProcessor>.Instance);
 
-    private static UnsubscribeLinks Links(string publicUrl = "https://fletchwise.example") =>
+    private static UnsubscribeLinks Links(string publicUrl = "https://fletchwisee.example") =>
         new(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["App:PublicUrl"] = publicUrl,
@@ -168,13 +168,13 @@ public class SendProcessorTests
         var mail = Assert.Single(sender.Sent);
         Assert.Equal(mail.MessageId, d.ProviderMessageId);
         Assert.Equal(MessageIdFactory.Create(id, d.UserId, "morning", d.LocalDate, "example.com"), mail.MessageId);
-        Assert.Contains("automated email from Fletchwise", mail.HtmlBody);
+        Assert.Contains("automated email from Fletchwisee", mail.HtmlBody);
         // The one-click header and the footer link both lead back to this user.
         var token = new Uri(mail.OneClickUnsubscribeUrl!).Query.Split("token=")[1];
-        Assert.StartsWith("https://fletchwise.example/api/unsubscribe?token=", mail.OneClickUnsubscribeUrl);
+        Assert.StartsWith("https://fletchwisee.example/api/unsubscribe?token=", mail.OneClickUnsubscribeUrl);
         Assert.Equal(d.UserId, Links().Read(token));
-        Assert.Contains($"https://fletchwise.example/unsubscribe?token={token}", mail.HtmlBody);
-        Assert.Contains($"https://fletchwise.example/unsubscribe?token={token}", mail.TextBody);
+        Assert.Contains($"https://fletchwisee.example/unsubscribe?token={token}", mail.HtmlBody);
+        Assert.Contains($"https://fletchwisee.example/unsubscribe?token={token}", mail.TextBody);
     }
 
     [Fact]
@@ -236,7 +236,7 @@ public class SendProcessorTests
         Assert.Equal("No new jobs for your morning alert", mail.Subject);
         Assert.Contains("no new jobs this time", mail.HtmlBody);
         // The plan link comes from App:PublicUrl.
-        Assert.Contains("href=\"https://fletchwise.example/dashboard/plan\"", mail.HtmlBody);
+        Assert.Contains("href=\"https://fletchwisee.example/dashboard/plan\"", mail.HtmlBody);
     }
 
     [Fact]

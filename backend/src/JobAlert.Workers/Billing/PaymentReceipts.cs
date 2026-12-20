@@ -100,13 +100,13 @@ public sealed class PaymentReceipts(
         var dashboard = string.IsNullOrEmpty(site) ? null : $"{site}/dashboard/plan";
 
         var text = $"{greeting}\n\n{intro}\n\n" + string.Join("\n", lines.Select(l => $"{l.Label}: {l.Value}"))
-            + (dashboard is null ? "" : $"\n\nManage your plan: {dashboard}") + "\n\nFletchwise\n";
+            + (dashboard is null ? "" : $"\n\nManage your plan: {dashboard}") + "\n\nFletchwisee\n";
         var html = $"<p>{WebUtility.HtmlEncode(greeting)}</p><p>{intro}</p><table cellpadding=\"4\">"
             + string.Concat(lines.Select(l => $"<tr><td>{WebUtility.HtmlEncode(l.Label)}</td><td><strong>{WebUtility.HtmlEncode(l.Value)}</strong></td></tr>"))
             + "</table>"
             + (dashboard is null ? "" : $"<p><a href=\"{WebUtility.HtmlEncode(dashboard)}\">Manage your plan</a></p>")
-            + "<p>Fletchwise</p>";
-        return ($"Your Fletchwise receipt for {amount}", html, text);
+            + "<p>Fletchwisee</p>";
+        return ($"Your Fletchwisee receipt for {amount}", html, text);
     }
 
     private static string Day(DateTimeOffset at) =>

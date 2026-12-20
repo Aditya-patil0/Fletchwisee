@@ -38,7 +38,7 @@ public class AdminAlertsTests(PostgresFixture pg)
     private static AdminAlerts Alerts(AppDbContext db, FakeSender sender, string from = "alerts@example.com") =>
         new(db, sender,
             Options.Create(new EmailOptions { FromAddress = from, MessageIdDomain = "example.com" }),
-            new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["App:PublicUrl"] = "https://fletchwise.example" }).Build(),
+            new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["App:PublicUrl"] = "https://fletchwisee.example" }).Build(),
             NullLogger<AdminAlerts>.Instance);
 
     private static Task<FetchRunResult> FetchAsync(AppDbContext db, IJobSource source, AdminAlerts alerts) =>
@@ -68,9 +68,9 @@ public class AdminAlertsTests(PostgresFixture pg)
         await FetchAsync(db, new Boards("acme"), Alerts(db, sender));
 
         var mail = Assert.Single(sender.Sent);
-        Assert.Equal(("admin@example.com", "[Fletchwise] A company keeps failing"), (mail.ToAddress, mail.Subject));
+        Assert.Equal(("admin@example.com", "[Fletchwisee] A company keeps failing"), (mail.ToAddress, mail.Subject));
         Assert.Contains("Acme failed 5 times in a row: Greenhouse answered 500", mail.TextBody);
-        Assert.Contains("https://fletchwise.example/admin", mail.TextBody);
+        Assert.Contains("https://fletchwisee.example/admin", mail.TextBody);
 
         // Failing a sixth time is not news.
         await FetchAsync(db, new Boards("acme"), Alerts(db, sender));
@@ -87,7 +87,7 @@ public class AdminAlertsTests(PostgresFixture pg)
 
         Assert.Equal("failed", run.Status);
         var mail = Assert.Single(sender.Sent);
-        Assert.Equal("[Fletchwise] All companies failed in the morning fetch run", mail.Subject);
+        Assert.Equal("[Fletchwisee] All companies failed in the morning fetch run", mail.Subject);
         Assert.Contains("Globex: Greenhouse answered 500", mail.TextBody);
     }
 
