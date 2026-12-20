@@ -1,6 +1,6 @@
 # Database schema
 
-PostgreSQL 16, accessed only through EF Core (Npgsql). 22 tables, created by 19 migrations. This is the v2 schema for the 3-worker flow.
+PostgreSQL 16, accessed only through EF Core (Npgsql). 22 tables, created by 20 migrations. This is the v2 schema for the 3-worker flow.
 
 Flow diagrams are in [flows.md](flows.md).
 
@@ -64,6 +64,7 @@ Source of truth in code: entities in `backend/src/JobAlert.Core/Entities/`, mapp
 | `SeedCompanies` | Data only. Inserts 48 companies with a Greenhouse board (34 product-based, 14 startups; none Service-based or GCC) with `ON CONFLICT DO NOTHING`, so a company with the same name or slug is left as it is. `Down` deletes only those slugs that were never fetched (`last_fetched_at` is null) and have no `created_by`, so a company with jobs stays |
 | `AppLimits` | Creates `app_limits` (key, value, updated_at) with a CHECK that the value is not negative. No rows are inserted: the defaults live in the API. `Down` drops the table |
 | `BillingCheckouts` | Creates `billing_checkouts`. `Down` drops it |
+| `SeedIndiaHiringCompanies` | Data only. Inserts 10 more companies with a Greenhouse board and open jobs in India (Pure Storage, Rubrik, Netskope, Druva, 6sense, Tide, Sumo Logic, New Relic, JFrog, ZoomInfo; 9 product-based, 1 startup), because most of the `SeedCompanies` list hires in the US and Europe. Same rules as `SeedCompanies`: `ON CONFLICT DO NOTHING`, and `Down` deletes only never-fetched rows without a `created_by` |
 | `AllowOnDemandSlot` | `notification_schedule.slot_type` also allows `on_demand`. `Down` deletes the on-demand rows first (their emails keep their slot type), then puts the old rule back |
 | `WidenJobMatching` | Adds `jobs.remote_countries`. Adds the role Software Engineer and more title keywords for five others, without touching what an admin changed, and matches the jobs of the last 30 days again. `Down` drops the column only |
 | `BillingWebhook` | `payments`: `user_id` becomes nullable (a payment nobody was matched to), adds `email` and `provider_subscription_id`. Creates `webhook_events`. `Down` deletes payments without a user |
@@ -317,7 +318,7 @@ id bigint PK; actor_user_id (FK users, SET NULL); action varchar(100), for examp
 | 7 | DevOps Engineer | devops-engineer | 70 | devops, sre, site reliability, platform engineer, cloud engineer; devsecops, production engineer, reliability engineer |
 | 8 | QA Engineer | qa-engineer | 80 | qa engineer, test engineer, sdet, quality engineer, automation engineer; quality assurance |
 
-Companies: `SeedCompanies` adds a starter list (48 Greenhouse boards, product-based and startups); admins add, edit or stop more from the UI. The DB tests delete the seeded rows in `PostgresFixture` and add the companies they need, because the fetch worker fetches every active company.
+Companies: `SeedCompanies` and `SeedIndiaHiringCompanies` add a starter list (58 Greenhouse boards, product-based and startups, the last 10 chosen for their jobs in India); admins add, edit or stop more from the UI. The DB tests delete the seeded rows in `PostgresFixture` and add the companies they need, because the fetch worker fetches every active company.
 
 ## Foreign key delete behaviour
 
