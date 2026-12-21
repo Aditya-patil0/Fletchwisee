@@ -15,6 +15,8 @@ public static class AdminSetup
         services.AddScoped<PaymentAdmin>();
         services.AddScoped<LimitsAdmin>();
         services.AddScoped<JobSearchAdmin>();
+        services.AddSingleton<KeyCodes>();
+        services.AddScoped<ApiKeyAccess>();
         return services;
     }
 }

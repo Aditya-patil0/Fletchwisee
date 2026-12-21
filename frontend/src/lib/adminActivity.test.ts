@@ -25,6 +25,7 @@ describe('describeActivity', () => {
     const change = (before: object, after: object) => describeActivity({ ...api, before, after } as never)
     expect(change({ isEnabled: true }, { isEnabled: false })).toBe('Switched the job API Adzuna off')
     expect(change({ isEnabled: true, apiKey: 'not set' }, { isEnabled: true, apiKey: 'changed' })).toBe('Changed the job API Adzuna')
+    expect(describeActivity({ ...api, action: 'job-api.view-keys' })).toBe('Viewed the keys of the job APIs')
     expect(describeActivity({ ...api, action: 'job-search.update' })).toBe('Changed what the job APIs search for')
   })
 

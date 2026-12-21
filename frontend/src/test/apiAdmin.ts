@@ -9,6 +9,7 @@ import type {
   Insights,
   JobApi,
   JobApiTest,
+  ReadableKey,
   JobSearchAnswer,
   JobSearchValues,
   Payment,
@@ -445,6 +446,8 @@ export function fakeAdminApi({
     /** When set, the API refuses to save what to search for with this reason. */
     jobSearchRefusal: null as string | null,
     jobApiTest: { works: true, search: 'software developer in IN', jobs: 50, matching: 41, error: null, callsThisMonth: 1241 } as JobApiTest,
+    keyCodeRefusal: null as string | null,
+    jobApiKeys: [{ code: 'google_jobs', appId: null, apiKey: 'serp-key-0123456789-ab12' }] as ReadableKey[],
   };
 
   const handle = (method: string, url: URL, body: Record<string, unknown>): Response => {
@@ -581,6 +584,14 @@ export function fakeAdminApi({
       }
       return Response.json(state.jobSearch);
     }
+    if (path === '/api/admin/job-apis/keys/code')
+      return state.keyCodeRefusal
+        ? problem(503, state.keyCodeRefusal)
+        : Response.json({ email: 'owner@example.com' });
+    if (path === '/api/admin/job-apis/keys')
+      return body.code === '123456'
+        ? Response.json(state.jobApiKeys)
+        : problem(400, 'That code is not right. Check the newest email.');
     if (path.startsWith('/api/admin/job-apis/')) {
       const code = path.split('/')[4];
       if (path.endsWith('/test')) return Response.json(state.jobApiTest);

@@ -10,10 +10,8 @@ interface AdminSettingsTabProps {
 /** What admins can change about how the app works: the job search APIs and the limits of the profile. */
 export function AdminSettingsTab({ theme, onNotify }: AdminSettingsTabProps) {
   return (
-    <>
-      <h1 className="text-[20px] font-extrabold tracking-[-0.025em] sm:text-[23px]">Settings</h1>
-      <AdminJobApis theme={theme} onNotify={onNotify} />
+    <AdminJobApis theme={theme} onNotify={onNotify}>
       <AdminProfileLimits theme={theme} onNotify={onNotify} />
-    </>
+    </AdminJobApis>
   );
 }
