@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.RateLimiting;
 namespace JobAlert.Api.Controllers;
 
 /// <summary>
-/// Where jobs come from: the job search APIs with their keys, Greenhouse, and what is searched for. Admins only; every
+/// Where jobs come from: the job search APIs with their keys, the job boards, and what is searched for. Admins only; every
 /// change is audited. A saved key is never sent back.
 /// </summary>
 [ApiController]
@@ -23,7 +23,7 @@ public class AdminJobSearchController(JobSearchAdmin jobSearch) : ControllerBase
     public async Task<ActionResult<JobSearchAnswer>> Update(JobSearchValues request, CancellationToken ct) =>
         this.ToResult(await jobSearch.UpdateSettingsAsync(User.GetUserId(), request, ct));
 
-    /// <summary>Switches an API on or off, or changes its searches per run or its keys.</summary>
+    /// <summary>Switches an API on or off, or changes its searches per run, monthly limit or keys.</summary>
     [HttpPut("job-apis/{code}")]
     public async Task<ActionResult<JobSearchAnswer>> UpdateApi(string code, JobApiRequest request, CancellationToken ct) =>
         this.ToResult(await jobSearch.UpdateApiAsync(User.GetUserId(), code, request, ct));

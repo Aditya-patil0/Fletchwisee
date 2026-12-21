@@ -4,6 +4,7 @@ using JobAlert.Core.Jobs;
 using JobAlert.Infrastructure.Billing;
 using JobAlert.Infrastructure.Email;
 using JobAlert.Infrastructure.Jobs;
+using JobAlert.Infrastructure.Jobs.Boards;
 using JobAlert.Infrastructure.Jobs.Search;
 using JobAlert.Infrastructure.Persistence;
 using JobAlert.Infrastructure.Security;
@@ -46,7 +47,20 @@ public static class DependencyInjection
                 o.Retries = fetch.GetValue("Retries", o.Retries);
                 o.BackoffBaseMs = fetch.GetValue("BackoffBaseMs", o.BackoffBaseMs);
             });
-        services.AddHttpClient<IJobSource, GreenhouseJobSource>(c => c.Timeout = Timeout.InfiniteTimeSpan);
+        services.AddHttpClient<GreenhouseJobSource>(c => c.Timeout = Timeout.InfiniteTimeSpan);
+        services.AddHttpClient<BoardHttp>(c => c.Timeout = Timeout.InfiniteTimeSpan)
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+            {
+                AllowAutoRedirect = false, AutomaticDecompression = System.Net.DecompressionMethods.All,
+            })
+            .RemoveAllLoggers();
+        services.AddSingleton<IBoardJobs, BoardJobs>();
+        services.AddTransient<IJobBoard>(sp => sp.GetRequiredService<GreenhouseJobSource>());
+        services.AddTransient<IJobBoard, LeverBoard>();
+        services.AddTransient<IJobBoard, AshbyBoard>();
+        services.AddTransient<IJobBoard, SmartRecruitersBoard>();
+        services.AddTransient<IJobBoard, WorkdayBoard>();
+        services.AddTransient<IJobSource, JobBoards>();
 
         // The job search APIs. No request logging: it would write the addresses, and two of them contain the key. No
         // redirects either, so a key is never sent to another host.
@@ -57,6 +71,7 @@ public static class DependencyInjection
         services.AddTransient<IJobSearchApi, AdzunaApi>();
         services.AddTransient<IJobSearchApi, GoogleJobsApi>();
         services.AddTransient<IJobSearchApi, JSearchApi>();
+        services.AddTransient<IJobSearchApi, BrightDataApi>();
         services.AddSingleton<ApiKeyProtector>();
 
         return services;

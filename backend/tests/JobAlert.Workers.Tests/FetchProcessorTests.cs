@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using JobAlert.Core.Entities;
 using JobAlert.Core.Jobs;
 using JobAlert.Infrastructure.Persistence;
@@ -609,5 +610,64 @@ public class FetchProcessorTests
         Assert.Equal("failed", companies["broken"].LastFetchStatus);
         Assert.Equal("ok", companies["fine"].LastFetchStatus);
         Assert.Equal(["2"], await PostgresFixture.NewContext(cs).Jobs.Select(j => j.ExternalId).ToListAsync());
+    }
+
+    private sealed class ListedOnly(params string[] ids) : IJobSource
+    {
+        public Task<JobSourceResult> GetJobsAsync(Company company, CancellationToken cancellationToken) =>
+            Task.FromResult(JobSourceResult.Success([]) with { StillOpen = ids });
+    }
+
+    [Fact]
+    public async Task Jobs_that_are_only_listed_stay_open_and_the_others_are_closed()
+    {
+        var cs = await _pg.CreateDatabaseAsync();
+        await using var db = PostgresFixture.NewContext(cs);
+        await AddCompanyAsync(db, "acme");
+        await Processor(db, new FakeSource().Returns("acme", Job("1"), Job("2"), Job("3"))).RunSlotAsync("morning", default);
+        await db.Jobs.Where(j => j.ExternalId == "3").ExecuteUpdateAsync(set => set.SetProperty(j => j.IsActive, false));
+
+        await new FetchProcessor(db, new ListedOnly("1", "3"), Options.Create(new FetchOptions { DelayMs = 0 }), NullLogger<FetchProcessor>.Instance)
+            .RunSlotAsync("afternoon", default);
+
+        Assert.Equal([("1", true), ("2", false), ("3", true)],
+            (await db.Jobs.AsNoTracking().OrderBy(j => j.ExternalId).ToListAsync()).Select(j => (j.ExternalId, j.IsActive)));
+    }
+
+    private sealed class PartOfTheList : IJobSource
+    {
+        public Task<JobSourceResult> GetJobsAsync(Company company, CancellationToken cancellationToken) =>
+            Task.FromResult(JobSourceResult.Success([]) with { StillOpen = ["1"], IsWholeList = false });
+    }
+
+    [Fact]
+    public async Task A_list_that_was_not_read_to_the_end_closes_only_jobs_not_seen_for_two_weeks()
+    {
+        var cs = await _pg.CreateDatabaseAsync();
+        await using var db = PostgresFixture.NewContext(cs);
+        await AddCompanyAsync(db, "acme");
+        await Processor(db, new FakeSource().Returns("acme", Job("1"), Job("2"), Job("3"))).RunSlotAsync("morning", default);
+        await db.Jobs.Where(j => j.ExternalId == "3").ExecuteUpdateAsync(set => set.SetProperty(j => j.LastSeenAt, DateTimeOffset.UtcNow.AddDays(-15)));
+
+        await new FetchProcessor(db, new PartOfTheList(), Options.Create(new FetchOptions { DelayMs = 0 }), NullLogger<FetchProcessor>.Instance)
+            .RunSlotAsync("afternoon", default);
+
+        Assert.Equal([("1", true), ("2", true), ("3", false)],
+            (await db.Jobs.AsNoTracking().OrderBy(j => j.ExternalId).ToListAsync()).Select(j => (j.ExternalId, j.IsActive)));
+    }
+
+    [Fact]
+    public async Task Titles_and_stored_jobs_are_read_from_the_database_for_the_boards()
+    {
+        var cs = await _pg.CreateDatabaseAsync();
+        await using var db = PostgresFixture.NewContext(cs);
+        var company = await AddCompanyAsync(db, "acme");
+        await Processor(db, new FakeSource().Returns("acme", Job("1"))).RunSlotAsync("morning", default);
+        await using var services = new ServiceCollection().AddScoped(_ => PostgresFixture.NewContext(cs)).BuildServiceProvider();
+        var jobs = new JobAlert.Infrastructure.Jobs.Boards.BoardJobs(services.GetRequiredService<IServiceScopeFactory>());
+
+        Assert.Equal("Backend Engineer", (await jobs.StoredTitlesAsync(company.Id, default))["1"]);
+        Assert.Empty(await jobs.StoredTitlesAsync(company.Id + 1, default));
+        Assert.Equal(["Data Engineer"], await jobs.TitlesWithRoleAsync(["Cook", "Data Engineer"], default));
     }
 }

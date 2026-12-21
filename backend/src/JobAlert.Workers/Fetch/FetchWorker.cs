@@ -15,7 +15,7 @@ namespace JobAlert.Workers.Fetch;
 /// <see cref="FetchOptions.MaxLatenessHours"/>.
 ///
 /// The processor then takes pg_try_advisory_lock (one run at a time across instances) and runs steps 1 to 9:
-/// insert the fetch_runs row, fetch every active company from Greenhouse (<see cref="Core.Jobs.IJobSource"/>),
+/// insert the fetch_runs row, read the job board of every active company (<see cref="Core.Jobs.IJobSource"/>),
 /// upsert jobs, mark vanished jobs inactive, update each company, store job_roles for new jobs, close the run,
 /// and plan the slot (notification_schedule idle or failed to pending) for W2.
 ///

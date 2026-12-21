@@ -53,7 +53,7 @@ public class AdminJobSearchEndpointTests(PostgresFixture pg)
         var answer = await admin.GetFromJsonAsync<JsonElement>(Url);
 
         Assert.Equal(answer.GetProperty("defaults").GetRawText(), answer.GetProperty("settings").GetRawText());
-        Assert.Equal(["adzuna", "google_jobs", "jsearch", "greenhouse"], answer.GetProperty("apis").EnumerateArray().Select(a => a.GetProperty("code").GetString()));
+        Assert.Equal(["adzuna", "google_jobs", "jsearch", "bright_data", "greenhouse", "lever", "ashby", "smartrecruiters", "workday"], answer.GetProperty("apis").EnumerateArray().Select(a => a.GetProperty("code").GetString()));
         var adzuna = Api(answer, "adzuna");
         Assert.False(adzuna.GetProperty("apiKey").GetProperty("isSet").GetBoolean());
         Assert.Equal(14 * 8, adzuna.GetProperty("searchCount").GetInt32());
@@ -127,7 +127,7 @@ public class AdminJobSearchEndpointTests(PostgresFixture pg)
         var saved = Api(await admin.GetFromJsonAsync<JsonElement>(Url), "adzuna").GetProperty("apiKey");
         Assert.Equal((true, false), (saved.GetProperty("isSet").GetBoolean(), saved.GetProperty("isReadable").GetBoolean()));
         // It has a key but no app id, so it is still not used.
-        Assert.Contains("Adzuna, Google Jobs, JSearch: no key yet", (await admin.GetFromJsonAsync<JsonElement>("/api/admin/health"))
+        Assert.Contains("Adzuna, Bright Data, Google Jobs, JSearch: no key yet", (await admin.GetFromJsonAsync<JsonElement>("/api/admin/health"))
             .GetProperty("attention").EnumerateArray().Select(a => a.GetProperty("message").GetString()).Single(m => m!.Contains("no key yet")));
 
         var removed = Api(await Json(await SetAsync(admin, "adzuna", new { apiKey = "" })), "adzuna").GetProperty("apiKey");
@@ -237,6 +237,60 @@ public class AdminJobSearchEndpointTests(PostgresFixture pg)
 
         var clash = await admin.PostAsJsonAsync("/api/admin/companies", new { name = "found", slug = "foundboard", companyTypeId = 2 });
         Assert.Equal(HttpStatusCode.Conflict, clash.StatusCode);
-        Assert.Contains("Delete that one first", await clash.Content.ReadAsStringAsync());
+        Assert.Contains("Edit that one and choose its board type", await clash.Content.ReadAsStringAsync());
+
+        var withBoard = await Json(await admin.PutAsJsonAsync($"/api/admin/companies/{found.GetProperty("id").GetInt32()}",
+            new { name = "Found", slug = "foundboard", companyTypeId = 3, atsType = "ashby" }));
+        Assert.Equal(("ashby", "foundboard", false), (withBoard.GetProperty("atsType").GetString(), withBoard.GetProperty("slug").GetString(), withBoard.GetProperty("isFromApi").GetBoolean()));
+    }
+
+    [Fact]
+    public async Task The_monthly_limit_is_shown_with_the_calls_and_can_be_changed_or_removed()
+    {
+        await using var api = new ApiFactory(await pg.CreateDatabaseAsync());
+        var admin = await api.SignedInClientAsync("owner");
+        await using (var db = api.NewContext())
+        {
+            var month = new DateOnly(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1);
+            db.JobApiCalls.AddRange(
+                new JobApiCalls { Code = "jsearch", Month = month, Calls = 99 }, new JobApiCalls { Code = "jsearch", Month = month.AddMonths(-1), Calls = 500 });
+            await db.SaveChangesAsync();
+        }
+
+        var answer = await admin.GetFromJsonAsync<JsonElement>(Url);
+        var jsearch = Api(answer, "jsearch");
+        Assert.Equal((99, 100, 1, 100), (jsearch.GetProperty("callsThisMonth").GetInt32(), jsearch.GetProperty("monthlyLimit").GetInt32(),
+            jsearch.GetProperty("defaultCallsPerRun").GetInt32(), jsearch.GetProperty("defaultMonthlyLimit").GetInt32()));
+        Assert.Equal(25, Api(answer, "adzuna").GetProperty("defaultCallsPerRun").GetInt32());
+        Assert.Equal(JsonValueKind.Null, Api(answer, "greenhouse").GetProperty("monthlyLimit").ValueKind);
+
+        await Json(await SetAsync(admin, "jsearch", new { apiKey = Key }));
+        api.SearchAnswer = (HttpStatusCode.OK, """{"data":[]}""");
+        var works = await Json(await admin.PostAsync("/api/admin/job-apis/jsearch/test", null));
+        Assert.Equal((true, 100), (works.GetProperty("works").GetBoolean(), works.GetProperty("callsThisMonth").GetInt32()));
+        var refused = await Json(await admin.PostAsync("/api/admin/job-apis/jsearch/test", null));
+        Assert.Equal((false, 100), (refused.GetProperty("works").GetBoolean(), refused.GetProperty("callsThisMonth").GetInt32()));
+        Assert.Contains("Monthly limit reached", refused.GetProperty("error").GetString());
+
+        var raised = Api(await Json(await SetAsync(admin, "jsearch", new { monthlyLimit = 300 })), "jsearch");
+        Assert.Equal(300, raised.GetProperty("monthlyLimit").GetInt32());
+        Assert.Equal(JsonValueKind.Null, Api(await Json(await SetAsync(admin, "jsearch", new { monthlyLimit = 0 })), "jsearch").GetProperty("monthlyLimit").ValueKind);
+        Assert.Equal(HttpStatusCode.BadRequest, (await SetAsync(admin, "jsearch", new { monthlyLimit = -1 })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await SetAsync(admin, "jsearch", new { monthlyLimit = 1_000_001 })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Bright_data_works_with_a_key_only_and_can_have_a_zone()
+    {
+        await using var api = new ApiFactory(await pg.CreateDatabaseAsync());
+        var admin = await api.SignedInClientAsync("owner");
+        var bright = Api(await admin.GetFromJsonAsync<JsonElement>(Url), "bright_data");
+        Assert.Equal(("Bright Data", 55, false), (bright.GetProperty("name").GetString(), bright.GetProperty("callsPerRun").GetInt32(), bright.GetProperty("needsAppId").GetBoolean()));
+
+        await Json(await SetAsync(admin, "bright_data", new { apiKey = Key }));
+        api.SearchAnswer = (HttpStatusCode.OK, """{"general":{},"jobs":{"items":[{"title":"Software Developer","company":"Acme","link":"https://a.com/1"}]}}""");
+        var test = await Json(await admin.PostAsync("/api/admin/job-apis/bright_data/test", null));
+        Assert.Equal((true, 1), (test.GetProperty("works").GetBoolean(), test.GetProperty("jobs").GetInt32()));
+        Assert.True(Api(await Json(await SetAsync(admin, "bright_data", new { appId = "my_zone" })), "bright_data").GetProperty("appId").GetProperty("isSet").GetBoolean());
     }
 }

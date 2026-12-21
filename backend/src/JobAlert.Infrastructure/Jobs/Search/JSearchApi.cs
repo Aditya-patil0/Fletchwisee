@@ -20,7 +20,7 @@ public sealed class JSearchApi(JobSearchHttp http) : IJobSearchApi
         var url = $"https://{Host}/search?query={Uri.EscapeDataString($"{search.Term} jobs in {search.Place}")}"
             + $"&page=1&num_pages=1&date_posted={posted}";
         if (FoundJobs.CountriesOf(search.Place) is [var country]) url += $"&country={country.ToLowerInvariant()}";
-        return http.GetAsync("JSearch", url, [("X-RapidAPI-Key", keys.ApiKey), ("X-RapidAPI-Host", Host)], keys, Read, cancellationToken);
+        return http.GetAsync("JSearch", url, [("X-RapidAPI-Key", keys.ApiKey), ("X-RapidAPI-Host", Host)], keys, search.MaxCalls, Read, cancellationToken);
     }
 
     private static JobSearchResult Read(JsonElement root)
@@ -37,7 +37,8 @@ public sealed class JSearchApi(JobSearchHttp http) : IJobSearchApi
                 Str(r, "employer_name"), Str(r, "job_title"), place, Str(r, "job_apply_link"),
                 Str(r, "job_description"), Date(r, "job_posted_at_datetime_utc"), isRemote,
                 country is { Length: 2 } ? [country.ToUpperInvariant()] : FoundJobs.CountriesOf(place));
-            if (found is not null) jobs.Add(found);
+            var links = List(r, "apply_options").Select(o => Str(o, "apply_link")).Where(IsHttpUrl).OfType<string>().ToList();
+            if (found is not null) jobs.Add(found with { ApplyLinks = links });
         }
         return new JobSearchResult(jobs);
     }

@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
 using System.Text;
 using JobAlert.Core.Entities;
+using JobAlert.Core.Jobs;
+using JobAlert.Infrastructure.Jobs.Boards;
 using JobAlert.Infrastructure.Jobs.Search;
 using JobAlert.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -9,9 +11,9 @@ namespace JobAlert.Workers.Fetch;
 
 /// <summary>
 /// Finds the company of a job that a job search API returned, and adds the ones we do not know yet. A company that an
-/// admin switched off stays off, and one whose Greenhouse board is read keeps only the jobs of that board.
+/// admin switched off stays off, and one whose board is read keeps only the jobs of that board.
 /// </summary>
-internal sealed class ApiCompanies(AppDbContext db, bool boardsAreRead)
+internal sealed class ApiCompanies(AppDbContext db, IReadOnlyCollection<string> readBoards)
 {
     /// <summary>For jobs that come without a company name.</summary>
     private const string NoName = "Company not given";
@@ -22,9 +24,18 @@ internal sealed class ApiCompanies(AppDbContext db, bool boardsAreRead)
     private sealed record Known(int Id, bool Skip);
 
     private Dictionary<string, Known>? _byKey;
+    private HashSet<string> _skippedBoards = [];
 
-    /// <summary>The id for each of these names. Names whose jobs must not be stored are left out.</summary>
-    public async Task<Dictionary<string, int>> ResolveAsync(IEnumerable<string> names, CancellationToken ct)
+    /// <summary>Each job with the id of its company. Jobs that must not be stored are left out.</summary>
+    public async Task<List<(int CompanyId, FetchedJob Job)>> ResolveAsync(IEnumerable<FoundJob> jobs, CancellationToken ct)
+    {
+        _byKey ??= await LoadAsync(ct);
+        var wanted = jobs.Where(j => FoundBoards.BoardOf(j) is not { } board || !_skippedBoards.Contains(board.Key)).ToList();
+        var ids = await IdsAsync(wanted.Select(j => j.Company), ct);
+        return wanted.Where(j => ids.ContainsKey(j.Company)).Select(j => (ids[j.Company], j.Job)).ToList();
+    }
+
+    private async Task<Dictionary<string, int>> IdsAsync(IEnumerable<string> names, CancellationToken ct)
     {
         var keys = names.Distinct().ToDictionary(n => n, KeyOf);
         try
@@ -51,7 +62,7 @@ internal sealed class ApiCompanies(AppDbContext db, bool boardsAreRead)
             var now = DateTimeOffset.UtcNow;
             added[key] = new Company
             {
-                Name = key == KeyOf(NoName) ? NoName : Cut(name, MaxName),
+                Name = key == KeyOf(NoName) ? NoName : CutName(name),
                 AtsType = Company.FromApi,
                 AtsSlug = key.Replace(' ', '-'),
                 CompanyTypeId = CompanyType.OtherId,
@@ -70,20 +81,27 @@ internal sealed class ApiCompanies(AppDbContext db, bool boardsAreRead)
     {
         var companies = await db.Companies.AsNoTracking()
             .OrderBy(c => c.AtsType == Company.FromApi).ThenBy(c => c.Id) // a board comes before an API company
-            .Select(c => new { c.Id, c.Name, c.AtsType, c.AtsSlug, c.IsActive }).ToListAsync(ct);
+            .ToListAsync(ct);
         var byKey = new Dictionary<string, Known>();
+        _skippedBoards = [];
         foreach (var c in companies)
         {
-            var isBoard = c.AtsType != Company.FromApi;
-            var known = new Known(c.Id, !c.IsActive || (isBoard && boardsAreRead));
-            byKey.TryAdd(KeyOf(c.Name), known);
-            // The slug of an API company is made from the name it had first, so it is still found after an admin renamed it.
-            if (!isBoard) byKey.TryAdd(c.AtsSlug.Replace('-', ' '), known);
+            var known = new Known(c.Id, !c.IsActive || readBoards.Contains(c.AtsType));
+            foreach (var key in KeysOf(c.Name, c.AtsType, c.AtsSlug)) byKey.TryAdd(key, known);
+            if (known.Skip && c.AtsType != Company.FromApi) _skippedBoards.Add(BoardLink.Of(c).Key);
         }
         return byKey;
     }
 
-    private static string KeyOf(string name)
+    // The slug of an API company is made from the name it had first, so it is still found after an admin renamed it.
+    public static IEnumerable<string> KeysOf(string name, string atsType, string atsSlug) =>
+        atsType == Company.FromApi ? [KeyOf(name), atsSlug.Replace('-', ' ')] : [KeyOf(name)];
+
+    public static bool HasName(string name) => FoundJobs.CompanyKey(name).Length > 0;
+
+    public static string CutName(string name) => Cut(name, MaxName);
+
+    public static string KeyOf(string name)
     {
         var key = FoundJobs.CompanyKey(Cut(name, MaxName));
         if (key.Length == 0) key = FoundJobs.CompanyKey(NoName);

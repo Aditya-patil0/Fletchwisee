@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 namespace JobAlert.Workers.Fetch;
 
 /// <summary>
-/// Writes fetched jobs with their role matches (steps 4 and 7 of W1), for the Greenhouse boards and the job search
+/// Writes fetched jobs with their role matches (steps 4 and 7 of W1), for the job boards and the job search
 /// APIs alike.
 /// </summary>
 internal sealed class JobStore(AppDbContext db)
@@ -72,7 +72,7 @@ internal sealed class JobStore(AppDbContext db)
         var descriptions = jobs.Select(j => j.DescriptionText).ToArray();
         // Npgsql accepts only UTC offsets for timestamptz.
         var posted = jobs.Select(j => j.PostedAt?.ToUniversalTime()).ToArray();
-        var keepLonger = source != JobApi.Greenhouse;
+        var keepLonger = !JobApi.Boards.Contains(source);
 
         // xmax = 0 is true for a row that was inserted and false for one that was updated by ON CONFLICT.
         var rows = await db.Database.SqlQuery<UpsertedJob>($"""

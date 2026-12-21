@@ -23,7 +23,10 @@ interface AdminJobApisProps {
 }
 
 // What each source is, and where an admin gets a key for it.
-const ABOUT: Record<JobApiCode, { text: string; keyLabel?: string; site?: string }> = {
+const ABOUT: Record<
+  JobApiCode,
+  { text: string; keyLabel?: string; idLabel?: string; idDefault?: string; site?: string }
+> = {
   adzuna: {
     text: 'Jobs of many sites, one list per country. Gives the start of each description.',
     keyLabel: 'App key',
@@ -39,10 +42,21 @@ const ABOUT: Record<JobApiCode, { text: string; keyLabel?: string; site?: string
     keyLabel: 'RapidAPI key',
     site: 'https://rapidapi.com/',
   },
-  greenhouse: {
-    text: 'The job boards of the companies in the Catalog. Needs no key.',
+  bright_data: {
+    text: 'Google Jobs, through Bright Data. About 10 jobs a search, with the full description.',
+    keyLabel: 'Bright Data API key',
+    idLabel: 'Zone (optional)',
+    idDefault: 'serp_api1',
+    site: 'https://brightdata.com/products/serp-api',
   },
+  greenhouse: { text: 'boards.greenhouse.io' },
+  lever: { text: 'jobs.lever.co' },
+  ashby: { text: 'jobs.ashbyhq.com' },
+  smartrecruiters: { text: 'jobs.smartrecruiters.com' },
+  workday: { text: 'myworkdayjobs.com' },
 };
+
+const DAYS_A_MONTH = 30;
 
 const count = (value: number, word: string, plural = `${word}s`) =>
   `${value.toLocaleString('en-IN')} ${value === 1 ? word : plural}`;
@@ -72,6 +86,29 @@ export function AdminJobApis({ theme, onNotify }: AdminJobApisProps) {
     };
   }, []);
 
+  const countCalls = (code: JobApiCode, callsThisMonth: number) =>
+    setAnswer(
+      (prev) =>
+        prev && {
+          ...prev,
+          apis: prev.apis.map((api) => (api.code === code ? { ...api, callsThisMonth } : api)),
+        }
+    );
+
+  const cards = (apis: JobApi[], { ranges, runsPerDay }: JobSearchAnswer) =>
+    apis.map((api) => (
+      <ApiCard
+        key={api.code}
+        theme={theme}
+        api={api}
+        ranges={ranges}
+        runsPerDay={runsPerDay}
+        onSaved={setAnswer}
+        onCounted={(calls) => countCalls(api.code, calls)}
+        onNotify={onNotify}
+      />
+    ));
+
   return (
     <section aria-labelledby="job-apis-title">
       <h2 id="job-apis-title" className="text-[16px] font-extrabold tracking-[-0.02em]">
@@ -94,19 +131,17 @@ export function AdminJobApis({ theme, onNotify }: AdminJobApisProps) {
       {answer && (
         <>
           <div className="mt-4 grid items-start gap-4 lg:grid-cols-2">
-            {answer.apis.map((api) => (
-              <ApiCard
-                key={api.code}
-                theme={theme}
-                api={api}
-                callsRange={answer.ranges.callsPerRun}
-                runsPerDay={answer.runsPerDay}
-                onSaved={setAnswer}
-                onNotify={onNotify}
-              />
-            ))}
+            {cards(answer.apis.filter((api) => api.apiKey), answer)}
           </div>
           <SearchForm theme={theme} answer={answer} onSaved={setAnswer} onNotify={onNotify} />
+          <h2 className="mt-6 text-[16px] font-extrabold tracking-[-0.02em]">Job boards</h2>
+          <p className={`mt-1 max-w-[760px] text-[12.5px] ${mutedText}`}>
+            The companies&apos; own boards, which need no key. A company gets its board in the Catalog,
+            or by itself when a job an API found links to one.
+          </p>
+          <div className="mt-4 grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {cards(answer.apis.filter((api) => !api.apiKey), answer)}
+          </div>
         </>
       )}
     </section>
@@ -123,25 +158,38 @@ function savedText(key: SavedKey): string {
 interface ApiCardProps {
   theme: Theme;
   api: JobApi;
-  callsRange: NumberRange;
+  ranges: JobSearchAnswer['ranges'];
   runsPerDay: number;
   onSaved: (answer: JobSearchAnswer) => void;
+  onCounted: (callsThisMonth: number) => void;
   onNotify: (message: string) => void;
 }
 
-function ApiCard({ theme, api, callsRange, runsPerDay, onSaved, onNotify }: ApiCardProps) {
+const limitText = (limit: number | null) => (limit === null ? '' : String(limit));
+
+function ApiCard({ theme, api, ranges, runsPerDay, onSaved, onCounted, onNotify }: ApiCardProps) {
   const { panel, mutedText, button, divider } = getAdminStyles(theme);
   const about = ABOUT[api.code];
   const [appId, setAppId] = useState('');
   const [apiKey, setApiKey] = useState('');
   const [calls, setCalls] = useState(String(api.callsPerRun));
+  const [limit, setLimit] = useState(limitText(api.monthlyLimit));
   const [busy, setBusy] = useState<'save' | 'test' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<string | null>(null);
 
-  const callsPerRun = parseIn(calls, callsRange);
-  const hasKeys = !!api.apiKey?.isSet && (!api.appId || api.appId.isSet);
-  const changed = appId.trim() !== '' || apiKey.trim() !== '' || callsPerRun !== api.callsPerRun;
+  const callsPerRun = parseIn(calls, ranges.callsPerRun);
+  const monthlyLimit = limit.trim() === '' ? 0 : parseIn(limit, ranges.monthlyLimit);
+  const estimate = (callsPerRun ?? 0) * runsPerDay * DAYS_A_MONTH;
+  const isOverLimit = !!monthlyLimit && estimate > monthlyLimit;
+  const isDefault =
+    callsPerRun === api.defaultCallsPerRun && monthlyLimit === (api.defaultMonthlyLimit ?? 0);
+  const hasKeys = !!api.apiKey?.isSet && (!api.needsAppId || !!api.appId?.isSet);
+  const changed =
+    appId.trim() !== '' ||
+    apiKey.trim() !== '' ||
+    callsPerRun !== api.callsPerRun ||
+    monthlyLimit !== (api.monthlyLimit ?? 0);
 
   /** Runs one request, and shows its error in the card. */
   const run = async (kind: NonNullable<typeof busy>, request: () => Promise<void>) => {
@@ -167,9 +215,14 @@ function ApiCard({ theme, api, callsRange, runsPerDay, onSaved, onNotify }: ApiC
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (callsPerRun === null || !changed) return;
+    if (callsPerRun === null || monthlyLimit === null || !changed) return;
     void save(
-      { callsPerRun, appId: appId.trim() || undefined, apiKey: apiKey.trim() || undefined },
+      {
+        callsPerRun,
+        monthlyLimit,
+        appId: appId.trim() || undefined,
+        apiKey: apiKey.trim() || undefined,
+      },
       `${api.name} is saved.`
     );
   };
@@ -177,6 +230,7 @@ function ApiCard({ theme, api, callsRange, runsPerDay, onSaved, onNotify }: ApiC
   const test = () =>
     run('test', async () => {
       const result = await testJobApi(api.code);
+      onCounted(result.callsThisMonth);
       if (result.works)
         setTestResult(
           `It works: ${count(result.jobs, 'job')} for “${result.search}”, ${result.matching} of them match a role.`
@@ -207,10 +261,14 @@ function ApiCard({ theme, api, callsRange, runsPerDay, onSaved, onNotify }: ApiC
             {api.appId && (
               <TextField
                 theme={theme}
-                label="App id"
+                label={about.idLabel ?? 'App id'}
                 value={appId}
                 onChange={setAppId}
-                placeholder={savedText(api.appId)}
+                placeholder={
+                  about.idDefault && !api.appId.isSet
+                    ? `Not set, uses ${about.idDefault}`
+                    : savedText(api.appId)
+                }
               />
             )}
             <TextField
@@ -222,18 +280,44 @@ function ApiCard({ theme, api, callsRange, runsPerDay, onSaved, onNotify }: ApiC
               placeholder={savedText(api.apiKey)}
             />
           </div>
-          <TextField
-            theme={theme}
-            label="Searches per run"
-            value={calls}
-            onChange={setCalls}
-            hint={
-              callsPerRun === null
-                ? undefined
-                : `${count(callsPerRun * runsPerDay, 'search', 'searches')} a day (${runsPerDay} runs). Keep it below the limit of your account. All ${api.searchCount} searches take ${count(Math.ceil(api.searchCount / callsPerRun), 'run')}.`
-            }
-            error={callsPerRun === null ? rangeError(callsRange) : undefined}
-          />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <TextField
+              theme={theme}
+              label="Searches per run"
+              value={calls}
+              onChange={setCalls}
+              hint={
+                callsPerRun === null
+                  ? undefined
+                  : `${count(callsPerRun * runsPerDay, 'search', 'searches')} a day (${runsPerDay} runs). All ${api.searchCount} searches take ${count(Math.ceil(api.searchCount / callsPerRun), 'run')}.`
+              }
+              error={callsPerRun === null ? rangeError(ranges.callsPerRun) : undefined}
+            />
+            <TextField
+              theme={theme}
+              label="Monthly limit"
+              value={limit}
+              onChange={setLimit}
+              placeholder="No limit"
+              hint="The searches your account allows in a month. Empty for no limit."
+              error={monthlyLimit === null ? rangeError(ranges.monthlyLimit) : undefined}
+            />
+          </div>
+          <p className={`text-[12px] ${mutedText}`}>
+            <span className="font-semibold">
+              {api.monthlyLimit === null
+                ? `${api.callsThisMonth.toLocaleString('en-IN')} this month, no limit`
+                : `${api.callsThisMonth.toLocaleString('en-IN')} of ${api.monthlyLimit.toLocaleString('en-IN')} this month`}
+            </span>
+            {callsPerRun !== null &&
+              ` · Estimate: ${callsPerRun} × ${runsPerDay} runs × ${DAYS_A_MONTH} days = ${estimate.toLocaleString('en-IN')} a month`}
+          </p>
+          {isOverLimit && (
+            <p role="note" className="text-[12px] font-medium text-[#D97706]">
+              The estimate is over the monthly limit. The API stops for the rest of the month when the
+              limit is reached.
+            </p>
+          )}
           <div className="flex flex-wrap items-center justify-end gap-2">
             {about.site && (
               <a
@@ -263,6 +347,18 @@ function ApiCard({ theme, api, callsRange, runsPerDay, onSaved, onNotify }: ApiC
             )}
             <button
               type="button"
+              disabled={isDefault || busy !== null}
+              aria-label={`Use the defaults of ${api.name}`}
+              onClick={() => {
+                setCalls(String(api.defaultCallsPerRun));
+                setLimit(limitText(api.defaultMonthlyLimit));
+              }}
+              className={`h-[34px] cursor-pointer rounded-[8px] border px-3.5 text-[12.5px] font-semibold disabled:cursor-default disabled:opacity-50 ${button}`}
+            >
+              Use the defaults
+            </button>
+            <button
+              type="button"
               disabled={!hasKeys || changed || busy !== null}
               aria-label={`Test ${api.name}`}
               onClick={() => void test()}
@@ -272,7 +368,7 @@ function ApiCard({ theme, api, callsRange, runsPerDay, onSaved, onNotify }: ApiC
             </button>
             <button
               type="submit"
-              disabled={!changed || callsPerRun === null || busy !== null}
+              disabled={!changed || callsPerRun === null || monthlyLimit === null || busy !== null}
               aria-label={`Save ${api.name}`}
               className="h-[34px] cursor-pointer rounded-[8px] bg-[#2563EB] px-4 text-[12.5px] font-semibold text-white hover:bg-[#1D4ED8] disabled:cursor-default disabled:opacity-60"
             >
@@ -299,10 +395,10 @@ function ApiCard({ theme, api, callsRange, runsPerDay, onSaved, onNotify }: ApiC
   );
 }
 
-/** What the last fetch run got from this API. The boards of Greenhouse have their own status in the Catalog. */
+/** What the last fetch run got from this API. The job boards have their own status in the Catalog. */
 function LastRun({ api, hasKeys }: { api: JobApi; hasKeys: boolean }) {
   const open = `${count(api.openJobs, 'open job')} found here.`;
-  if (api.code === 'greenhouse') return <p>{open}</p>;
+  if (!api.apiKey) return <p>{open}</p>;
   if (!hasKeys) return <p>No key yet, so it is not used. {open}</p>;
   if (!api.lastRunAt) return <p>Not used yet. The next fetch run starts it.</p>;
   const failed = api.lastStatus === 'failed';
@@ -338,7 +434,7 @@ const LISTS: { key: ListKey; label: string; hint: string }[] = [
   },
   {
     key: 'locations',
-    label: 'Locations (Google Jobs, JSearch)',
+    label: 'Locations (Google Jobs, JSearch, Bright Data)',
     hint: 'One per line, for example “India” or “Remote”.',
   },
 ];
@@ -349,7 +445,7 @@ const NUMBERS: { key: NumberKey; label: string; hint: string }[] = [
     label: 'Jobs posted in the last (days)',
     hint: 'Older jobs are not asked for, and never emailed as new.',
   },
-  { key: 'resultsPerPage', label: 'Jobs per search (Adzuna)', hint: 'The other two decide this themselves.' },
+  { key: 'resultsPerPage', label: 'Jobs per search (Adzuna)', hint: 'The others decide this themselves.' },
   {
     key: 'keepDays',
     label: 'Close a job after (days)',
@@ -445,8 +541,8 @@ function SearchForm({ theme, answer, onSaved, onNotify }: SearchFormProps) {
     >
       <h3 className="text-[14px] font-bold">What to search for</h3>
       <p className={`mt-0.5 mb-4 text-[12px] ${mutedText}`}>
-        Every search word is searched in every country (Adzuna) or location (Google Jobs, JSearch).
-        Each run does the next few of them, and then starts again.
+        Every search word is searched in every country (Adzuna) or location (the other APIs). Each run
+        does the next few of them, and then starts again.
       </p>
       <div className="grid gap-4 md:grid-cols-3">
         {LISTS.map(({ key, label, hint }) => (

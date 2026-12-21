@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text;
 using System.Text.Json;
 using JobAlert.Core.Jobs;
 using Microsoft.Extensions.Options;
@@ -7,7 +8,7 @@ using static JobAlert.Infrastructure.Jobs.JobText;
 namespace JobAlert.Infrastructure.Jobs.Search;
 
 /// <summary>
-/// One GET to a job search API, with retries. The keys are part of the address or a header, so nothing here logs a
+/// One request to a job search API, with retries. The keys are part of the address or a header, so nothing here logs a
 /// request, and every key is taken out of an error text. Problems come back as a failure; only cancellation throws.
 /// </summary>
 public sealed class JobSearchHttp(HttpClient http, IOptions<JobApiOptions> options)
@@ -17,16 +18,27 @@ public sealed class JobSearchHttp(HttpClient http, IOptions<JobApiOptions> optio
 
     /// <param name="name">The name of the API for error texts.</param>
     /// <param name="read">Turns the answer into jobs. A JsonException means that the answer has another form than expected.</param>
-    public async Task<JobSearchResult> GetAsync(
-        string name, string url, IReadOnlyList<(string Name, string Value)> headers, JobApiKeys keys,
-        Func<JsonElement, JobSearchResult> read, CancellationToken ct)
+    public Task<JobSearchResult> GetAsync(
+        string name, string url, IReadOnlyList<(string Name, string Value)> headers, JobApiKeys keys, int maxCalls,
+        Func<JsonElement, JobSearchResult> read, CancellationToken ct) =>
+        SendAsync(name, HttpMethod.Get, url, null, headers, keys, maxCalls, read, ct);
+
+    public Task<JobSearchResult> PostAsync(
+        string name, string url, object body, IReadOnlyList<(string Name, string Value)> headers, JobApiKeys keys, int maxCalls,
+        Func<JsonElement, JobSearchResult> read, CancellationToken ct) =>
+        SendAsync(name, HttpMethod.Post, url, JsonSerializer.Serialize(body), headers, keys, maxCalls, read, ct);
+
+    private async Task<JobSearchResult> SendAsync(
+        string name, HttpMethod method, string url, string? json, IReadOnlyList<(string Name, string Value)> headers, JobApiKeys keys,
+        int maxCalls, Func<JsonElement, JobSearchResult> read, CancellationToken ct)
     {
         var o = options.Value;
         for (var attempt = 0; ; attempt++)
         {
-            var (result, retryAfter) = await TryOnceAsync(name, url, headers, read, o.TimeoutSec, ct);
+            var (result, retryAfter) = await TryOnceAsync(name, method, url, json, headers, read, o.TimeoutSec, ct);
+            result = result with { Calls = attempt + 1 };
             if (result.IsSuccess) return result;
-            if (attempt >= o.Retries || !IsRetryable(result.Failure!.Value))
+            if (attempt >= o.Retries || result.Calls >= maxCalls || !IsRetryable(result.Failure!.Value))
                 return result with { Error = Cut(Redact(result.Error ?? "", keys), MaxErrorLength) };
 
             var wait = retryAfter ?? TimeSpan.FromMilliseconds(o.BackoffBaseMs * Math.Pow(2, attempt));
@@ -38,14 +50,15 @@ public sealed class JobSearchHttp(HttpClient http, IOptions<JobApiOptions> optio
         f is JobSourceFailure.RateLimited or JobSourceFailure.ServerError or JobSourceFailure.Timeout or JobSourceFailure.Network;
 
     private async Task<(JobSearchResult Result, TimeSpan? RetryAfter)> TryOnceAsync(
-        string name, string url, IReadOnlyList<(string Name, string Value)> headers,
+        string name, HttpMethod method, string url, string? json, IReadOnlyList<(string Name, string Value)> headers,
         Func<JsonElement, JobSearchResult> read, int timeoutSec, CancellationToken ct)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(timeoutSec));
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            using var request = new HttpRequestMessage(method, url);
+            if (json is not null) request.Content = new StringContent(json, Encoding.UTF8, "application/json");
             request.Headers.UserAgent.ParseAdd("Fletchwisee-JobFetcher/1.0");
             request.Headers.Accept.ParseAdd("application/json");
             foreach (var (header, value) in headers) request.Headers.TryAddWithoutValidation(header, value);
@@ -107,7 +120,7 @@ public sealed class JobSearchHttp(HttpClient http, IOptions<JobApiOptions> optio
         }
         catch (JsonException)
         {
-            // a web page or nothing at all
+            return string.IsNullOrWhiteSpace(body) || body.Contains('<') ? null : Clean(body)!.Trim();
         }
         return null;
     }

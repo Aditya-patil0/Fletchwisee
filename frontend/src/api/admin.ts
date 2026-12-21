@@ -88,7 +88,16 @@ export interface CompanyType {
   name: string;
 }
 
-export interface Company {
+export type BoardType = 'greenhouse' | 'lever' | 'ashby' | 'smartrecruiters' | 'workday';
+
+export interface CompanyBoard {
+  atsType: BoardType | 'api';
+  slug: string;
+  host: string | null;
+  site: string | null;
+}
+
+export interface Company extends CompanyBoard {
   id: number;
   name: string;
   companyTypeId: number;
@@ -96,8 +105,6 @@ export interface Company {
   companyType: string;
   /** Brought by a job search API, so it has no board. */
   isFromApi: boolean;
-  /** Greenhouse board token. Only a name when `isFromApi`. */
-  slug: string;
   website: string | null;
   isActive: boolean;
   openJobs: number;
@@ -111,9 +118,8 @@ export interface Company {
 }
 
 /** What the form edits. The rest comes from the fetch worker. */
-export interface CompanyDraft {
+export interface CompanyDraft extends CompanyBoard {
   name: string;
-  slug: string;
   companyTypeId: number;
   website: string | null;
   isActive: boolean;
@@ -166,11 +172,11 @@ export interface SlugCheck {
   error: string | null;
 }
 
-/** Asks Greenhouse whether the board exists, without saving anything. */
-export async function checkSlug(slug: string): Promise<SlugCheck> {
-  // Greenhouse can be slow, and the API retries it.
+/** Asks the job board service whether the board exists, without saving anything. */
+export async function checkSlug({ atsType, slug, host, site }: CompanyBoard): Promise<SlugCheck> {
+  // These services can be slow, and the API tries again.
   return (
-    await send('/api/admin/companies/check-slug', { body: { slug }, timeout: 60_000 })
+    await send('/api/admin/companies/check-slug', { body: { atsType, slug, host, site }, timeout: 60_000 })
   ).json();
 }
 
@@ -445,7 +451,7 @@ export async function saveLimits(limits: ProfileLimits): Promise<LimitsAnswer> {
   return (await send('/api/admin/limits', { method: 'PUT', body: limits })).json();
 }
 
-export type JobApiCode = 'adzuna' | 'google_jobs' | 'jsearch' | 'greenhouse';
+export type JobApiCode = 'adzuna' | 'google_jobs' | 'jsearch' | 'bright_data' | BoardType;
 
 /** A saved key. The API sends at most its last characters, never the key. */
 export interface SavedKey {
@@ -461,14 +467,19 @@ export interface JobApi {
   isEnabled: boolean;
   /** Null when the API has no app id. */
   appId: SavedKey | null;
-  /** Null when it needs no key (Greenhouse). */
+  /** Null when it needs no key (the job boards). */
   apiKey: SavedKey | null;
+  needsAppId: boolean;
   callsPerRun: number;
+  monthlyLimit: number | null;
+  callsThisMonth: number;
+  defaultCallsPerRun: number;
+  defaultMonthlyLimit: number | null;
   /** Every search word with every place. A run makes `callsPerRun` of them. */
   searchCount: number;
   openJobs: number;
   lastRunAt: string | null;
-  lastStatus: 'ok' | 'failed' | null;
+  lastStatus: 'ok' | 'failed' | 'limit' | null;
   lastError: string | null;
   lastCalls: number;
   lastJobs: number;
@@ -481,7 +492,7 @@ export interface JobSearchValues {
   searchTerms: string[];
   /** Two letters, for Adzuna. */
   countries: string[];
-  /** Place names, for Google Jobs and JSearch. */
+  /** Place names, for the APIs that take them. */
   locations: string[];
   maxAgeDays: number;
   resultsPerPage: number;
@@ -497,7 +508,13 @@ export interface JobSearchAnswer {
   settings: JobSearchValues;
   defaults: JobSearchValues;
   ranges: Record<
-    'searchTerms' | 'locations' | 'maxAgeDays' | 'resultsPerPage' | 'keepDays' | 'callsPerRun',
+    | 'searchTerms'
+    | 'locations'
+    | 'maxAgeDays'
+    | 'resultsPerPage'
+    | 'keepDays'
+    | 'callsPerRun'
+    | 'monthlyLimit',
     NumberRange
   > & { countries: string[] };
   apis: JobApi[];
@@ -514,10 +531,16 @@ export async function saveJobSearch(values: JobSearchValues): Promise<JobSearchA
   return (await send('/api/admin/job-search', { method: 'PUT', body: values })).json();
 }
 
-/** Changes only what is given. An empty key removes the saved one. */
+/** Changes only what is given. An empty key removes the saved one, and a monthly limit of 0 the limit. */
 export async function saveJobApi(
   code: JobApiCode,
-  changes: { isEnabled?: boolean; callsPerRun?: number; appId?: string; apiKey?: string }
+  changes: {
+    isEnabled?: boolean;
+    callsPerRun?: number;
+    monthlyLimit?: number;
+    appId?: string;
+    apiKey?: string;
+  }
 ): Promise<JobSearchAnswer> {
   return (await send(`/api/admin/job-apis/${code}`, { method: 'PUT', body: changes })).json();
 }
@@ -530,6 +553,7 @@ export interface JobApiTest {
   /** Jobs whose title matches a role. */
   matching: number;
   error: string | null;
+  callsThisMonth: number;
 }
 
 /** One search with the saved keys, without storing anything. */

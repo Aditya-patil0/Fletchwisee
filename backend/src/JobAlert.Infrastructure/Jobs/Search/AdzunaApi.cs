@@ -25,7 +25,7 @@ public sealed class AdzunaApi(JobSearchHttp http) : IJobSearchApi
             + $"?app_id={Uri.EscapeDataString(keys.AppId ?? "")}&app_key={Uri.EscapeDataString(keys.ApiKey)}"
             + $"&results_per_page={search.ResultsPerPage}&what={Uri.EscapeDataString(search.Term)}"
             + $"&max_days_old={search.MaxAgeDays}&sort_by=date&content-type=application/json";
-        return http.GetAsync("Adzuna", url, [], keys, root => Read(root, search.Place), cancellationToken);
+        return http.GetAsync("Adzuna", url, [], keys, search.MaxCalls, root => Read(root, search.Place), cancellationToken);
     }
 
     private static JobSearchResult Read(JsonElement root, string country)

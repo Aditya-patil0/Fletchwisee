@@ -241,4 +241,37 @@ public class AdminCompaniesEndpointTests(PostgresFixture pg)
         Assert.False(missing.GetProperty("found").GetBoolean());
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync(Url + "/check-slug", new { slug = "../x" })).StatusCode);
     }
+
+    [Fact]
+    public async Task An_admin_chooses_the_board_type_and_a_workday_board_needs_host_and_site()
+    {
+        await using var api = new ApiFactory(await pg.CreateDatabaseAsync());
+        var admin = await api.SignedInClientAsync("owner");
+        Task<HttpResponseMessage> Add(string name, string atsType, string slug, string? host = null, string? site = null) =>
+            admin.PostAsJsonAsync(Url, new { name, slug, companyTypeId = 2, atsType, host, site });
+
+        var lever = await Json(await Add("Spotify", "lever", " Spotify "));
+        Assert.Equal(("lever", "Spotify"), (lever.GetProperty("atsType").GetString(), lever.GetProperty("slug").GetString()));
+        var workday = await Json(await Add("NVIDIA", "workday", "NVIDIA", "NVIDIA.wd5.myworkdayjobs.com", " NVIDIAExternalCareerSite "));
+        Assert.Equal(("nvidia", "nvidia.wd5.myworkdayjobs.com", "NVIDIAExternalCareerSite"),
+            (workday.GetProperty("slug").GetString(), workday.GetProperty("host").GetString(), workday.GetProperty("site").GetString()));
+
+        await Json(await Add("Spotify Ashby", "ashby", "Spotify"));
+        await Json(await Add("NVIDIA Campus", "workday", "nvidia", "nvidia.wd5.myworkdayjobs.com", "Campus"));
+        Assert.Equal(HttpStatusCode.Conflict, (await Add("Spotify Two", "lever", "Spotify")).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Add("NVIDIA Two", "workday", "nvidia", "nvidia.wd5.myworkdayjobs.com", "Campus")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Add("A", "workday", "acme")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Add("A", "workday", "acme", "evil.example.com", "x")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Add("A", "api", "acme")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Add("A", "monster", "acme")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Add("A", "lever", "a/b")).StatusCode);
+
+        var check = await Json(await admin.PostAsJsonAsync(Url + "/check-slug", new { slug = "stripe", atsType = "lever" }));
+        Assert.True(check.GetProperty("found").GetBoolean());
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync(Url + "/check-slug", new { slug = "stripe", atsType = "workday" })).StatusCode);
+
+        var id = workday.GetProperty("id").GetInt32();
+        var changed = await Json(await admin.PutAsJsonAsync($"{Url}/{id}", new { name = "NVIDIA", slug = "nvidia", companyTypeId = 3, atsType = "greenhouse" }));
+        Assert.Equal(("greenhouse", JsonValueKind.Null), (changed.GetProperty("atsType").GetString(), changed.GetProperty("site").ValueKind));
+    }
 }

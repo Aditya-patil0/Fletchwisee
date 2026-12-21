@@ -18,7 +18,7 @@ public sealed partial class GoogleJobsApi(JobSearchHttp http, TimeProvider clock
     {
         var url = $"https://serpapi.com/search.json?engine=google_jobs&q={Uri.EscapeDataString($"{search.Term} jobs in {search.Place}")}"
             + $"&hl=en&api_key={Uri.EscapeDataString(keys.ApiKey)}";
-        return http.GetAsync("Google Jobs (SerpApi)", url, [], keys, root => Read(root, search.Place), cancellationToken);
+        return http.GetAsync("Google Jobs (SerpApi)", url, [], keys, search.MaxCalls, root => Read(root, search.Place), cancellationToken);
     }
 
     private JobSearchResult Read(JsonElement root, string place)
@@ -40,14 +40,15 @@ public sealed partial class GoogleJobsApi(JobSearchHttp http, TimeProvider clock
             var extensions = Child(r, "detected_extensions") ?? default;
             var isRemote = Child(extensions, "work_from_home") is { ValueKind: JsonValueKind.True }
                 || string.Equals(location?.Trim(), "Anywhere", StringComparison.OrdinalIgnoreCase);
-            var link = List(r, "apply_options").Select(o => Str(o, "link")).FirstOrDefault(IsHttpUrl) ?? Str(r, "share_link");
+            var links = List(r, "apply_options").Select(o => Str(o, "link")).Where(IsHttpUrl).OfType<string>().ToList();
+            var link = links.FirstOrDefault() ?? Str(r, "share_link");
             var countries = FoundJobs.CountriesOf(location);
             var found = FoundJobs.Create(
                 Str(r, "company_name"), Str(r, "title"), location, link, Str(r, "description"),
                 PostedAt(Str(extensions, "posted_at"), clock.GetUtcNow()), isRemote,
                 // "Anywhere" in a search for India is anywhere in India.
                 countries.Length > 0 ? countries : searched);
-            if (found is not null) jobs.Add(found);
+            if (found is not null) jobs.Add(found with { ApplyLinks = links });
         }
         return new JobSearchResult(jobs);
     }

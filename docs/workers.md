@@ -7,7 +7,7 @@ ASP.NET Core (.NET 8) `BackgroundService`s in `backend/src/JobAlert.Workers/`, u
 ## Architecture
 
 ```
-Greenhouse boards, then Adzuna, JSearch, Google Jobs
+Job boards of the companies, then Adzuna, JSearch, Bright Data, Google Jobs
                   |
              [W1 FETCH] --> jobs, job_roles, fetch_runs, companies
                   |
@@ -41,7 +41,7 @@ Registration order (in `ServiceCollectionExtensions.AddJobAlertWorkers`): recove
 |---------|------|
 | `Workers` | `Enabled` |
 | `Fetch` | `SlotTimes` (06:00, 12:00, 17:00; empty means these), `TimeZone` Asia/Kolkata, `CheckIntervalSec` 60, `Concurrency` 5, `DelayMs` 150, `TimeoutSec` 20, `Retries` 3, `BackoffBaseMs` 500, `MaxLatenessHours` 2, `RetryFailedRunAfterMinutes` 15, `MaxRunsPerSlot` 3, `OrphanRunAfterMinutes` 60, `FirstFetchHours` 24, `FailureFlagThreshold` 5, `UpsertBatchSize` 200 |
-| `Greenhouse` | `BaseUrl` (https://boards-api.greenhouse.io/v1/boards), `UserAgent`, `DescriptionMaxChars` 20000. The client reads `TimeoutSec`, `Retries` and `BackoffBaseMs` from `Fetch` |
+| `Greenhouse` | `BaseUrl` (https://boards-api.greenhouse.io/v1/boards), `UserAgent`, `DescriptionMaxChars` 20000. All job boards read `TimeoutSec`, `Retries` and `BackoffBaseMs` from `Fetch`, and share `UserAgent` and `DescriptionMaxChars` |
 | `JobApis` | `TimeoutSec` 60, `Retries` 2, `BackoffBaseMs` 3000, `DelayMs` 2600 (pause between two searches of one API), `StopAfterFailures` 3, `AlertAfterRuns` 3. Technical values only: the keys, the switches and what is searched are in the database, and admins change them in the app |
 | `Prepare` | `IntervalSec` 60, `BatchSize` 50, `CutoffHours` 48, `MaxJobsPerEmail` 40, `MaxAttempts` 3, `BackoffMinutes` [1, 5, 15], `SendWhenNoJobs` true |
 | `Send` | `IntervalSec` 150, `BatchSize` 20, `RatePerSec` 10, `MaxAttempts` 5, `BackoffMinutes` [1, 5, 15, 30, 60] (last value repeats), `DailyLimit` 300, `MaxAgeHours` 3 |
@@ -77,8 +77,8 @@ Run A to F in one transaction, in that order. Log one summary line with all coun
 | Step | Action |
 |------|--------|
 | 1 | Insert `fetch_runs` (`running`, slot) |
-| 2 | Load companies with a board `WHERE is_active = true`. None when Greenhouse is switched off (`job_apis`) |
-| 3 | Per company, up to 5 in parallel, 100 to 200 ms between request starts, 20 s timeout, up to 3 retries with exponential backoff on 429 and 5xx: `IJobSource.GetJobsAsync(company)` (Greenhouse implementation) |
+| 2 | Load companies with a board `WHERE is_active = true`. Only the kinds of boards that are switched on (`job_apis`) |
+| 3 | Per company, up to 5 in parallel, 100 to 200 ms between request starts, 20 s timeout, up to 3 retries with exponential backoff on 429 and 5xx: `IJobSource.GetJobsAsync(company)`, see [Job boards](#job-boards) |
 | 4 | Upsert jobs: `INSERT ... ON CONFLICT (company_id, external_id) DO UPDATE SET last_seen_at = now(), is_active = true` (raw SQL, in batches) |
 | 5 | Mark vanished jobs: `UPDATE jobs SET is_active=false WHERE company_id=@c AND last_seen_at < @runStartedAt`, only if that company's fetch succeeded |
 | 6 | Update the company: success sets `last_fetch_status='ok'`, `consecutive_failures=0`; failure sets `last_error` and increments `consecutive_failures`. At 5, flag for admin review |
@@ -129,6 +129,26 @@ WHERE u.id = ns.user_id
 - **Role keyword edits.** The matching SQL is `JobAlert.Infrastructure/Jobs/JobRoleMatcher`: `MatchJobsAsync` for the jobs of a run, `RebuildRoleAsync` for one role and the jobs first seen since a date. The admin roles API calls the second one when an admin changes a role's keywords or active switch, so the matches of the last 48 hours follow the edit at once (see [backend-architecture.md](backend-architecture.md#endpoints)).
 - **Companies.** Admins now add companies through `POST /api/admin/companies`; the next fetch run picks up an active one. No SQL needed.
 
+### Job boards
+
+`Infrastructure/Jobs/Boards`. `JobBoards` is the `IJobSource`; it hands each company to the `IJobBoard` of its `ats_type`. None needs a key, and each has its own switch under Settings.
+
+| Board | One company is | How it is read |
+|---|---|---|
+| Greenhouse | slug | one call, with descriptions |
+| Lever | slug, case-sensitive | one call: `GET api.lever.co/v0/postings/{slug}?mode=json` |
+| Ashby | slug | one call: `GET api.ashbyhq.com/posting-api/job-board/{slug}?includeCompensation=true`. Jobs that are not listed are left out |
+| SmartRecruiters | company id | `GET api.smartrecruiters.com/v1/companies/{id}/postings`, 100 a page, then one call per job for the details |
+| Workday | host, tenant, site | `POST https://{host}/wday/cxs/{tenant}/{site}/jobs`, 20 a page, one page at a time with a short pause, then one call per job for the details. At most 2,000 jobs, which is also where Workday's own count stops |
+
+- **Details.** SmartRecruiters and Workday give the description only per job, and a big company lists thousands. So the details are read only for jobs that are new (or have a new title) and whose title matches a role: at most 60 per company and run, 6 at once. The rest follow in the next runs. Jobs of these two boards that match no role are not stored.
+- **Closing jobs.** The same rule as Greenhouse: a job that is not in the list any more is closed. A stored job that is still listed but was not read again is in `JobSourceResult.StillOpen` and stays open. If one page of the list fails, the whole company counts as failed, so nothing is closed by mistake.
+- **Told to slow down (429).** Workday refuses an address that asks too fast. No more calls are made for that company in this run, and the jobs read so far are stored. The list is then not whole (`JobSourceResult.IsWholeList`), so only jobs not seen for 14 days are closed. If the first page or every detail is refused, the company counts as failed.
+- **SmartRecruiters does not say** that a company does not exist; it answers with an empty list. The board check of the admins therefore says "not found" for a company without jobs.
+- **Workday hosts** must be `*.wd<number>.myworkdayjobs.com`; no other host is ever called.
+
+**Found by itself.** After the searches, `Fetch/FoundBoards` looks at every link to apply of the jobs the APIs found, also those that match no role: `boards.greenhouse.io`, `job-boards.greenhouse.io`, `jobs.lever.co`, `jobs.ashbyhq.com`, `jobs.smartrecruiters.com` and `*.myworkdayjobs.com`. The company is added with that board, or gets it if it had none, and the next run reads the board. A company keeps the board it has, unless that failed `FailureFlagThreshold` times in a row. A company that an admin switched off stays off. Jobs with a link to a board that is read, or whose company is off, are not stored from the API, whatever name the API gives the company. When a board is read for the first time, the jobs the APIs had stored for that company are closed, and the board's own rows replace them; a job that was already emailed can then be emailed once more.
+
 ### Job search APIs
 
 `Fetch/JobApiFetch`, called by `FetchProcessor` after the boards, in the same run and under the same lock. There is no extra worker, and W2 and W3 do not know where a job came from.
@@ -138,14 +158,16 @@ WHERE u.id = ns.user_id
 | Adzuna | `AdzunaApi` | a search word in a country | up to 50 jobs, with the start of the description |
 | JSearch (RapidAPI) | `JSearchApi` | "data analyst jobs in India" | about 10 jobs, full description |
 | Google Jobs (SerpApi) | `GoogleJobsApi` | "data analyst jobs in India" | about 10 jobs, full description, link to apply |
+| Bright Data | `BrightDataApi` | the same Google Jobs search, through Bright Data's SERP API (`POST https://ub.api.brightdata.com/request` with a zone, by default `serp_api1`) | about 10 jobs, description, links to apply |
 
 - **Settings.** Keys, switches, searches per run and what is searched are rows of `job_apis` and `job_search_settings`, read at the start of every run, so a change by an admin counts from the next fetch. An API that is off or has no key is skipped.
-- **Taking turns.** The list of searches is every search word with every place (14 words in 8 countries is 112 for Adzuna). A run makes `calls_per_run` of them and stores where it stopped (`next_position`), so the next run goes on there. With the first values Adzuna gets through its list in 3 runs (a day), Google Jobs in 35 and JSearch in 70.
+- **Taking turns.** The list of searches is every search word with every place (14 words in 8 countries is 112 for Adzuna). A run makes `calls_per_run` of them and stores where it stopped (`next_position`), so the next run goes on there. With the first values Adzuna gets through its list in 5 runs, Bright Data in 2, Google Jobs in 35 and JSearch in 70.
+- **Monthly limit.** Before each search `JobApiBudget` counts the call in `job_api_calls` (month in UTC). When `monthly_limit` is reached, the API is skipped for the rest of the run, with the status `limit` and "Monthly limit reached". That is no failure: the run is not `partial` and nobody is emailed. Retries count as calls, and an API never tries again past its limit. The Test button counts too.
 - **One filter: our roles.** A job is kept when its title matches the keywords of an active role, the same phrase search that fills `job_roles` (`JobRoleMatcher.TitlesWithRoleAsync`). There is no filter for level, skills, salary or excluded words here.
 - **The same job twice.** The APIs have different ids for one job, so ours is made from the title and the city, and companies are compared without "Pvt", "Ltd", "Inc" and the like. A job found by two APIs is one row; the longer description stays, and Google Jobs is asked last so that its link to apply wins.
-- **Companies.** An unknown company is added with `ats_type` `api` and the type Other, whose jobs every user can get; an admin can give it a type or switch it off in the Catalog. A company with a Greenhouse board that is read gets no jobs from the APIs, because the board is complete and tells when a job is gone. A company that is switched off stays off.
+- **Companies.** An unknown company is added with `ats_type` `api` and the type Other, whose jobs every user can get; an admin can give it a type or switch it off in the Catalog. A company with a job board that is read gets no jobs from the APIs, because the board is complete and tells when a job is gone. A company that is switched off stays off.
 - **New or old.** A job posted within `max_age_days` counts as new when it is first found, so it is emailed; an older one is stored with its posted date.
-- **Closing jobs.** A search does not say that a job is filled. An API job is closed when no search found it for `keep_days`. Jobs of a board are closed the same way while Greenhouse is switched off.
+- **Closing jobs.** A search does not say that a job is filled. An API job is closed when no search found it for `keep_days`. Jobs of a board are closed the same way while that kind of board is switched off.
 - **Problems.** 429, 5xx, timeouts and connection errors are retried `Retries` times. A refused key (401, 403) or a used-up limit (429 after the retries) stops that API for this run, and so do `StopAfterFailures` failed searches in a row; the other sources go on. The search is made again next time, unless the API did not understand it. An API whose every search failed in `AlertAfterRuns` runs in a row is emailed to the admins, once.
 - **Keys** are part of the address or a header, so the HTTP client logs nothing, follows no redirects, and keys are taken out of every error text.
 - **Adzuna's terms** ask to name "The Adzuna API" with a link wherever its jobs are shown. The emails do so in the footer when one of their jobs is from Adzuna, and the job details in the app do too.
@@ -155,7 +177,7 @@ WHERE u.id = ns.user_id
 1. **Start.** With `Workers:Enabled=true` the app starts W0 (migrations, repairs; it also fails `fetch_runs` stuck in `running`), then W1.
 2. **Trigger.** W1 wakes at startup and then every `Fetch:CheckIntervalSec` (60 s). Each wake-up only asks `SlotScheduler` "is a slot due?". There is no separate slot worker: the timer, the due check and the run all belong to W1. Most wake-ups find nothing due and do nothing.
 3. **Due.** A slot (morning 06:00, afternoon 12:00, evening 17:00 in `Fetch:TimeZone`) is due from its time until `MaxLatenessHours` later, unless it already succeeded today, is running, or has failed `MaxRunsPerSlot` times.
-4. **Run.** Take the advisory lock, then: create the `fetch_runs` row, load active companies, fetch each from Greenhouse (5 at a time), upsert jobs, deactivate vanished jobs, update each company, store `job_roles` for new jobs, ask the job search APIs, close the run (`success`, `partial` or `failed`), and plan the slot (`notification_schedule` to `pending`). Release the lock.
+4. **Run.** Take the advisory lock, then: create the `fetch_runs` row, load active companies, read the job board of each (5 at a time), upsert jobs, deactivate vanished jobs, update each company, store `job_roles` for new jobs, ask the job search APIs, close the run (`success`, `partial` or `failed`), and plan the slot (`notification_schedule` to `pending`). Release the lock.
 5. **Hand-off.** W1 only writes tables. W2 reads the `pending` rows; W3 sends what W2 prepares.
 
 ### Changing, adding and testing slots
@@ -377,7 +399,8 @@ Do not use the EF in-memory provider: it ignores `SKIP LOCKED`, partial indexes 
 | W1 | Upsert does not duplicate; vanished jobs set inactive; one failing company does not stop the run; `job_roles` created; slot plan converts timezones; `GREATEST(now())` when late; inactive users not planned; catch-up after a restart; advisory lock blocks a second instance |
 | W2 | Matching (role, company type, filters, excluded words); never repeats a job; sends jobs that were stored late or fit after a preference change; one job list per run; unknown timezone; free limit of 3 with correct `total_matches`; no jobs means no email; unique-key violation handled; a bad row does not stop the others; retry and giving up; two slots of one user; timezones; shutdown gives rows back; states, old city names and whole excluded words (`PlaceNamesTests`); the most jobs in one email; two workers never claim the same row (`PrepareProcessorTests`, needs Docker) |
 | W3 | Free vs pro template; automated-mail line present; retry and backoff; 5th failure releases the jobs; permanent error fails at once; pre-send unsubscribe and inactive checks; the unsubscribe link and header; idle without `App:PublicUrl`; stale email dropped; daily cap and who goes first; a run sends every batch; an accepted email stays accepted (`SmtpEmailSenderTests`, with a small mail server in the test); the longest email fits Gmail; two processors never claim the same row; provider faked via `IEmailSender` (`SendProcessorTests`, needs Docker) |
-| Job search APIs | The three clients against recorded forms of answers, retries, a refused key, no key in an error text (`JobSearchApiTests`); taking turns, the role filter, new companies, companies with a board or switched off, one job from two APIs, stopping, closing old jobs, run status, first values (`JobApiFetchTests`, needs Docker). Not tested against the real services, which need an account |
+| Job boards | Each board against an example of its answers, pages, which details are read, how many and how many at once, failures, the board in a link (`JobBoardTests`); jobs that are only listed stay open (`FetchProcessorTests`); boards found in links, switches per board (`JobApiFetchTests`) |
+| Job search APIs | The four clients against recorded forms of answers, retries, a refused key, no key in an error text (`JobSearchApiTests`); taking turns, the role filter, new companies, companies with a board or switched off, one job from two APIs, stopping, closing old jobs, run status, first values, the monthly limit (`JobApiFetchTests`, needs Docker). Not tested against the real services, which need an account |
 | End to end | Done (`EndToEndTests`, needs Docker): a fake Greenhouse with two companies and a fake email sender. Fetch, prepare and send for four users: a pro and a free user get their emails (all six jobs, and three of six with "+3 more"), an unsubscribed user is never planned, a user without a matching job gets nothing. Then the next run of the same slot sends nothing again |
 
 ## Build order

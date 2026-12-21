@@ -1,8 +1,8 @@
 # Fletchwisee
 
-Users sign in with Google, save their job preferences, and receive emails of fresh job openings at the times they choose. Jobs come from job search APIs (Adzuna, Google Jobs, JSearch) and from the public Greenhouse boards of a company list. Admins manage both from a UI.
+Users sign in with Google, save their job preferences, and receive emails of fresh job openings at the times they choose. Jobs come from job search APIs (Adzuna, Google Jobs, JSearch, Bright Data) and from the public job boards (Greenhouse, Lever, Ashby, SmartRecruiters, Workday) of a company list. Admins manage both from a UI.
 
-Work in progress. In place: the database schema (24 tables), startup recovery statements A to F, job fetching (W1), email preparation (W2) and sending (W3), Google sign-in, all six onboarding steps (Free plan only), the user dashboard, which loads with a single API call (paid plans choose up to 3 alert times there, and Premium can ask for an email with new jobs at any time), and the admin pages for health, companies, roles, users, plans and payments, insights, the activity log and the settings (admins only). Paid plans work through Razorpay Subscriptions (our own payment page; the webhook gives the plan, and a receipt email follows). Every email has an unsubscribe link, and a Brevo webhook records bounces and spam complaints. See [docs/frontend.md](docs/frontend.md) for what is built and what is mocked. The full design is in the High-Level Design document (`Job-Alert-App-HLD.pdf`, draft v1).
+Work in progress. In place: the database schema (25 tables), startup recovery statements A to F, job fetching (W1), email preparation (W2) and sending (W3), Google sign-in, all six onboarding steps (Free plan only), the user dashboard, which loads with a single API call (paid plans choose up to 3 alert times there, and Premium can ask for an email with new jobs at any time), and the admin pages for health, companies, roles, users, plans and payments, insights, the activity log and the settings (admins only). Paid plans work through Razorpay Subscriptions (our own payment page; the webhook gives the plan, and a receipt email follows). Every email has an unsubscribe link, and a Brevo webhook records bounces and spam complaints. See [docs/frontend.md](docs/frontend.md) for what is built and what is mocked. The full design is in the High-Level Design document (`Job-Alert-App-HLD.pdf`, draft v1).
 
 ## Tech stack
 
@@ -68,7 +68,7 @@ Before taking live payments, set `Business__Name`, `Business__Email`, `Business_
 Workers never call each other. They only read and write tables, through two queues:
 
 ```
-Greenhouse, Adzuna, Google Jobs, JSearch
+Job boards, Adzuna, Google Jobs, JSearch, Bright Data
            -> W1 fetch -> jobs, job_roles, fetch_runs, companies
                        -> notification_schedule (pending, at the user's time)   QUEUE 1
               W2 prepare (claims due rows, every 1 min)
@@ -105,15 +105,17 @@ Status flow of `email_deliveries`: `ready -> sending -> sent -> bounced | compla
 
 The fetch worker reads two kinds of sources, three times a day. An admin switches each one on or off under **Settings, Job search APIs** (`/admin/settings`); nothing about them is in `.env`.
 
-| Source | Needs | First setting, searches in one fetch |
-|---|---|---|
-| Greenhouse boards | nothing; the companies are in the Catalog | every active company |
-| Adzuna | app id and app key from [developer.adzuna.com](https://developer.adzuna.com) | 40 |
-| Google Jobs, through SerpApi | API key from [serpapi.com](https://serpapi.com) | 2 |
-| JSearch, on RapidAPI | API key from [rapidapi.com](https://rapidapi.com) | 1 |
+| Source | Needs | First setting, searches in one fetch | Monthly limit |
+|---|---|---|---|
+| Job boards: Greenhouse, Lever, Ashby, SmartRecruiters, Workday | nothing; the companies are in the Catalog | every active company | none |
+| Adzuna | app id and app key from [developer.adzuna.com](https://developer.adzuna.com) | 25 | 2,500 |
+| Google Jobs, through SerpApi | API key from [serpapi.com](https://serpapi.com) | 2 | 250 |
+| JSearch, on RapidAPI | API key from [rapidapi.com](https://rapidapi.com) | 1 | 100 |
+| Google Jobs, through Bright Data | API key from [brightdata.com](https://brightdata.com/products/serp-api), with a SERP API zone (`serp_api1` unless you enter another) | 55 | 5,000 |
 
 - **To start one:** enter its key, press Test (one real search, nothing is stored), and the next fetch uses it. Without a key an API is not used.
-- **Limits.** Three fetches a day, so 40 means 120 searches a day. Compare that with what your account allows, and change "Searches per run" to fit.
+- **Limits.** Three fetches a day, so 25 means 75 searches a day and about 2,250 a month. The card shows the calls of this month and warns when the estimate is over the monthly limit. An API stops at its limit until the next month (UTC). Set both numbers to what your account allows.
+- **Boards by themselves.** When a job an API found links to one of the five kinds of boards, the company gets that board in the Catalog, and the next fetch reads it. Companies an admin switched off stay off.
 - **What is searched** (search words, countries, places, age of the jobs) is on the same page. Which jobs are kept is decided by one thing only: the title must match a role of the Catalog.
 - Keys are encrypted with `Encryption__Key` and never shown again. With another `Encryption__Key` they must be entered again.
 

@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { apiActivity, apiCompany, apiHealth, apiRun, apiUser, fakeAdminApi } from '../test/apiAdmin'
+import { apiActivity, apiCompany, apiHealth, apiJobSearch, apiRun, apiUser, fakeAdminApi } from '../test/apiAdmin'
 import AdminDashboardView from './AdminDashboardView'
 
 let api: ReturnType<typeof fakeAdminApi>
@@ -196,7 +196,48 @@ describe('AdminDashboardView', () => {
       expect(row).toHaveTextContent('GCC')
       expect(row).toHaveTextContent('Not yet')
       expect(JSON.parse(api.fetch.mock.calls.find(([, init]) => init?.method === 'POST' && init.body?.toString().includes('Stripe'))![1]!.body as string))
-        .toEqual({ name: 'Stripe', slug: 'stripe', companyTypeId: 4, website: null, isActive: true })
+        .toEqual({ name: 'Stripe', slug: 'stripe', companyTypeId: 4, website: null, isActive: true, atsType: 'greenhouse', host: null, site: null })
+    })
+
+    it('asks for host, tenant and site of a Workday board', async () => {
+      const { onNotify } = renderAdmin('/admin/catalog')
+      await screen.findAllByRole('button', { name: /^Edit / })
+      click('Add company')
+      type('Company name', 'NVIDIA')
+      type('Job board', 'workday')
+      expect(screen.queryByLabelText('Greenhouse board slug')).not.toBeInTheDocument()
+      type('Workday host', 'example.com')
+      type('Workday tenant', 'NVIDIA')
+      click('Check board')
+      expect(screen.getByText('Enter the host, like acme.wd5.myworkdayjobs.com')).toBeInTheDocument()
+      expect(screen.getByText(/Enter the site/)).toBeInTheDocument()
+
+      type('Workday host', 'NVIDIA.wd5.myworkdayjobs.com')
+      type('Workday site', ' NVIDIAExternalCareerSite ')
+      click('Check board')
+      expect(await screen.findByText('Not found on Workday: Not found')).toBeInTheDocument()
+      click('Save')
+      await waitFor(() => expect(onNotify).toHaveBeenCalledWith('NVIDIA is added.'))
+      expect(api.state.companies.find((c) => c.name === 'NVIDIA')).toMatchObject({
+        atsType: 'workday',
+        slug: 'nvidia',
+        host: 'nvidia.wd5.myworkdayjobs.com',
+        site: 'NVIDIAExternalCareerSite',
+      })
+      expect(await screen.findByRole('row', { name: /NVIDIA/ })).toHaveTextContent('nvidia / NVIDIAExternalCareerSite Workday')
+    })
+
+    it('keeps the capital letters of a Lever slug and checks it on Lever', async () => {
+      renderAdmin('/admin/catalog')
+      await screen.findAllByRole('button', { name: /^Edit / })
+      click('Add company')
+      type('Company name', 'Lever Co')
+      type('Job board', 'lever')
+      type('Lever board slug', 'LeverCo')
+      click('Check board')
+      expect(await screen.findByText('Not found on Lever: Not found')).toBeInTheDocument()
+      const check = api.fetch.mock.calls.find(([url]) => String(url).endsWith('/check-slug'))!
+      expect(JSON.parse(check[1]!.body as string)).toEqual({ atsType: 'lever', slug: 'LeverCo', host: null, site: null })
     })
 
     it('stops fetching a company with the switch', async () => {
@@ -404,7 +445,63 @@ describe('AdminDashboardView', () => {
       // Greenhouse has a switch, but no key.
       expect(card('Greenhouse').getByRole('switch')).toBeChecked()
       expect(card('Greenhouse').queryByRole('textbox')).not.toBeInTheDocument()
-      expect(card('Adzuna').getByText(/120 searches a day \(3 runs\).*All 16 searches take 1 run\./)).toBeInTheDocument()
+      expect(card('Adzuna').getByText(/75 searches a day \(3 runs\).*All 16 searches take 1 run\./)).toBeInTheDocument()
+      for (const board of ['Lever', 'Ashby', 'SmartRecruiters', 'Workday'])
+        expect(card(board).getByRole('switch', { name: `Use ${board}` })).toBeChecked()
+      expect(card('Workday').getByText('1 open job found here.')).toBeInTheDocument()
+    })
+
+    it('shows the calls of the month and warns when the estimate is over the limit', async () => {
+      const props = renderAdmin('/admin/settings')
+      await screen.findByRole('article', { name: 'Adzuna' })
+      const adzuna = card('Adzuna')
+      expect(adzuna.getByText('1,240 of 2,500 this month')).toBeInTheDocument()
+      expect(adzuna.getByText(/25 × 3 runs × 30 days = 2,250 a month/)).toBeInTheDocument()
+      expect(adzuna.queryByRole('note')).not.toBeInTheDocument()
+      expect(adzuna.getByRole('button', { name: 'Use the defaults of Adzuna' })).toBeDisabled()
+
+      fireEvent.change(adzuna.getByLabelText('Searches per run'), { target: { value: '40' } })
+      expect(adzuna.getByText(/40 × 3 runs × 30 days = 3,600 a month/)).toBeInTheDocument()
+      expect(adzuna.getByRole('note')).toHaveTextContent('The estimate is over the monthly limit.')
+      fireEvent.change(adzuna.getByLabelText('Monthly limit'), { target: { value: '0' } })
+      expect(adzuna.getByText('Enter a whole number from 1 to 1000000.')).toBeInTheDocument()
+      expect(adzuna.getByRole('button', { name: 'Save Adzuna' })).toBeDisabled()
+
+      fireEvent.change(adzuna.getByLabelText('Monthly limit'), { target: { value: '' } })
+      expect(adzuna.queryByRole('note')).not.toBeInTheDocument()
+      click('Save Adzuna')
+      await waitFor(() => expect(props.onNotify).toHaveBeenCalledWith('Adzuna is saved.'))
+      expect(api.state.jobSearch.apis[0]).toMatchObject({ callsPerRun: 40, monthlyLimit: null })
+      expect(adzuna.getByText('1,240 this month, no limit')).toBeInTheDocument()
+
+      click('Use the defaults of Adzuna')
+      expect(adzuna.getByLabelText('Searches per run')).toHaveValue('25')
+      expect(adzuna.getByLabelText('Monthly limit')).toHaveValue('2500')
+      click('Save Adzuna')
+      await waitFor(() => expect(api.state.jobSearch.apis[0]).toMatchObject({ callsPerRun: 25, monthlyLimit: 2500 }))
+    })
+
+    it('says that an API stopped at its monthly limit', async () => {
+      const jobSearch = apiJobSearch()
+      jobSearch.apis[1] = { ...jobSearch.apis[1], callsThisMonth: 250, lastStatus: 'limit', lastError: 'Monthly limit reached', consecutiveFailures: 0 }
+      renderAdmin('/admin/settings', { jobSearch })
+      await screen.findByRole('article', { name: 'Google Jobs' })
+      expect(card('Google Jobs').getByText('250 of 250 this month')).toBeInTheDocument()
+      expect(card('Google Jobs').getByText('Monthly limit reached')).toBeInTheDocument()
+    })
+
+    it('uses Bright Data with a key only, and its zone can be left empty', async () => {
+      const props = renderAdmin('/admin/settings')
+      await screen.findByRole('article', { name: 'Bright Data' })
+      const bright = card('Bright Data')
+      expect(bright.getByLabelText('Zone (optional)')).toHaveAttribute('placeholder', 'Not set, uses serp_api1')
+      expect(bright.getByText(/55 × 3 runs × 30 days = 4,950 a month/)).toBeInTheDocument()
+      fireEvent.change(bright.getByLabelText('Bright Data API key'), { target: { value: '0123456789abcdef9f3c' } })
+      click('Save Bright Data')
+      await waitFor(() => expect(props.onNotify).toHaveBeenCalledWith('Bright Data is saved.'))
+      click('Test Bright Data')
+      expect(await bright.findByText(/It works: 50 jobs/)).toBeInTheDocument()
+      expect(bright.getByText('1,241 of 5,000 this month')).toBeInTheDocument()
     })
 
     it('saves the keys, hides them while typing and empties the fields', async () => {
@@ -434,7 +531,7 @@ describe('AdminDashboardView', () => {
     it('shows why a test failed', async () => {
       renderAdmin('/admin/settings')
       await screen.findByRole('article', { name: 'Google Jobs' })
-      api.state.jobApiTest = { works: false, search: 'x', jobs: 0, matching: 0, error: 'The limit of the account is reached' }
+      api.state.jobApiTest = { works: false, search: 'x', jobs: 0, matching: 0, error: 'The limit of the account is reached', callsThisMonth: 3 }
       click('Test Google Jobs')
       expect(await card('Google Jobs').findByRole('alert')).toHaveTextContent('The limit of the account is reached')
     })
@@ -488,7 +585,7 @@ describe('AdminDashboardView', () => {
     renderAdmin('/admin/catalog', {
       companies: [
         apiCompany(),
-        apiCompany({ id: 2, name: 'Found Ltd', slug: 'found', isFromApi: true, companyTypeId: 5, companyType: 'Other', lastFetchedAt: null, lastFetchStatus: null }),
+        apiCompany({ id: 2, name: 'Found Ltd', slug: 'found', isFromApi: true, atsType: 'api', companyTypeId: 5, companyType: 'Other', lastFetchedAt: null, lastFetchStatus: null }),
       ],
     })
     await screen.findByText('Acme Cloud')
@@ -501,6 +598,16 @@ describe('AdminDashboardView', () => {
     fireEvent.change(screen.getByLabelText('Company type'), { target: { value: '3' } })
     click('Save')
     await waitFor(() => expect(api.state.companies.find((c) => c.id === 2)?.companyTypeId).toBe(3))
+    expect(api.state.companies.find((c) => c.id === 2)).toMatchObject({ atsType: 'api', slug: 'found' })
+
+    click('Edit Found Ltd')
+    type('Job board', 'ashby')
+    expect(screen.getByLabelText('Ashby board slug')).toHaveValue('')
+    type('Ashby board slug', 'Found')
+    click('Save')
+    await waitFor(() =>
+      expect(api.state.companies.find((c) => c.id === 2)).toMatchObject({ atsType: 'ashby', slug: 'Found', isFromApi: false })
+    )
   })
 
   it('says when there are no payments yet', async () => {

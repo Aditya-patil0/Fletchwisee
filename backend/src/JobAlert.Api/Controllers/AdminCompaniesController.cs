@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.RateLimiting;
 
 namespace JobAlert.Api.Controllers;
 
-public record SlugRequest([System.ComponentModel.DataAnnotations.Required] string Slug);
+public record SlugRequest([System.ComponentModel.DataAnnotations.Required] string Slug, string? AtsType, string? Host, string? Site);
 
 /// <summary>The companies the fetch worker reads jobs from. Admins only; every change goes to the audit log.</summary>
 [ApiController]
@@ -43,9 +43,9 @@ public class AdminCompaniesController(CompanyAdmin companies) : ControllerBase
     public async Task<ActionResult<DeletedCompany>> Delete(int id, [FromQuery] bool confirm, CancellationToken ct) =>
         this.ToResult(await companies.DeleteAsync(User.GetUserId(), id, confirm, ct));
 
-    /// <summary>Asks Greenhouse whether a board exists, without saving anything.</summary>
+    /// <summary>Asks the job board service whether a board exists, without saving anything.</summary>
     [HttpPost("companies/check-slug")]
     [EnableRateLimiting(RateLimits.SlugCheck)]
     public async Task<ActionResult<SlugCheck>> CheckSlug(SlugRequest request, CancellationToken ct) =>
-        this.ToResult(await companies.CheckSlugAsync(request.Slug, ct));
+        this.ToResult(await companies.CheckSlugAsync(request.AtsType, request.Slug, request.Host, request.Site, ct));
 }

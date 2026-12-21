@@ -36,7 +36,10 @@ export function apiCompany(changes: Partial<Company> = {}): Company {
     companyTypeId: 2,
     companyType: 'Product-based',
     isFromApi: false,
+    atsType: 'greenhouse',
     slug: 'acmecloud',
+    host: null,
+    site: null,
     website: null,
     isActive: true,
     openJobs: 12,
@@ -57,7 +60,12 @@ export function apiJobApi(changes: Partial<JobApi> = {}): JobApi {
     isEnabled: true,
     appId: { isSet: false, isReadable: true, ending: null },
     apiKey: { isSet: false, isReadable: true, ending: null },
-    callsPerRun: 40,
+    needsAppId: false,
+    callsPerRun: 25,
+    monthlyLimit: 2500,
+    callsThisMonth: 0,
+    defaultCallsPerRun: 25,
+    defaultMonthlyLimit: 2500,
     searchCount: 16,
     openJobs: 0,
     lastRunAt: null,
@@ -70,6 +78,20 @@ export function apiJobApi(changes: Partial<JobApi> = {}): JobApi {
     ...changes,
   };
 }
+
+const apiBoard = (code: JobApi['code'], name: string, openJobs: number) =>
+  apiJobApi({
+    code,
+    name,
+    appId: null,
+    apiKey: null,
+    callsPerRun: 0,
+    monthlyLimit: null,
+    defaultCallsPerRun: 0,
+    defaultMonthlyLimit: null,
+    searchCount: 0,
+    openJobs,
+  });
 
 export function apiJobSearch(): JobSearchAnswer {
   const values: JobSearchValues = {
@@ -90,17 +112,21 @@ export function apiJobSearch(): JobSearchAnswer {
       resultsPerPage: { min: 10, max: 50 },
       keepDays: { min: 3, max: 60 },
       callsPerRun: { min: 1, max: 100 },
+      monthlyLimit: { min: 1, max: 1_000_000 },
       countries: ['de', 'gb', 'in', 'us'],
     },
     runsPerDay: 3,
     apis: [
-      apiJobApi(),
+      apiJobApi({ needsAppId: true, callsThisMonth: 1240 }),
       apiJobApi({
         code: 'google_jobs',
         name: 'Google Jobs',
         appId: null,
         apiKey: { isSet: true, isReadable: true, ending: 'ab12' },
         callsPerRun: 2,
+        monthlyLimit: 250,
+        defaultCallsPerRun: 2,
+        defaultMonthlyLimit: 250,
         searchCount: 4,
         openJobs: 31,
         lastRunAt: ago(2),
@@ -109,8 +135,13 @@ export function apiJobSearch(): JobSearchAnswer {
         lastCalls: 1,
         consecutiveFailures: 2,
       }),
-      apiJobApi({ code: 'jsearch', name: 'JSearch', appId: null, callsPerRun: 1, searchCount: 4 }),
-      apiJobApi({ code: 'greenhouse', name: 'Greenhouse', appId: null, apiKey: null, callsPerRun: 0, searchCount: 0, openJobs: 900 }),
+      apiJobApi({ code: 'jsearch', name: 'JSearch', appId: null, callsPerRun: 1, monthlyLimit: 100, defaultCallsPerRun: 1, defaultMonthlyLimit: 100, searchCount: 4 }),
+      apiBoard('greenhouse', 'Greenhouse', 900),
+      apiJobApi({ code: 'bright_data', name: 'Bright Data', callsPerRun: 55, monthlyLimit: 5000, defaultCallsPerRun: 55, defaultMonthlyLimit: 5000, searchCount: 4 }),
+      apiBoard('lever', 'Lever', 12),
+      apiBoard('ashby', 'Ashby', 0),
+      apiBoard('smartrecruiters', 'SmartRecruiters', 0),
+      apiBoard('workday', 'Workday', 1),
     ],
   };
 }
@@ -387,6 +418,7 @@ export function fakeAdminApi({
       providerPaymentId: 'pay_2',
     }),
   ],
+  jobSearch = apiJobSearch(),
 }: {
   companies?: Company[];
   roles?: Role[];
@@ -394,6 +426,7 @@ export function fakeAdminApi({
   users?: AdminUser[];
   activity?: ActivityChange[];
   payments?: Payment[];
+  jobSearch?: JobSearchAnswer;
 } = {}) {
   const state = {
     companies: [...companies],
@@ -408,10 +441,10 @@ export function fakeAdminApi({
     fetchRefusal: null as string | null,
     /** When set, the API refuses to save the limits with this reason. */
     limitsRefusal: null as string | null,
-    jobSearch: apiJobSearch(),
+    jobSearch,
     /** When set, the API refuses to save what to search for with this reason. */
     jobSearchRefusal: null as string | null,
-    jobApiTest: { works: true, search: 'software developer in IN', jobs: 50, matching: 41, error: null } as JobApiTest,
+    jobApiTest: { works: true, search: 'software developer in IN', jobs: 50, matching: 41, error: null, callsThisMonth: 1241 } as JobApiTest,
   };
 
   const handle = (method: string, url: URL, body: Record<string, unknown>): Response => {
@@ -460,6 +493,7 @@ export function fakeAdminApi({
         }),
         ...(body as Partial<Company>),
         companyType: type.name,
+        isFromApi: body.atsType === 'api',
       });
       state.companies = old
         ? state.companies.map((c) => (c.id === id ? saved : c))
@@ -561,6 +595,8 @@ export function fakeAdminApi({
               ...api,
               isEnabled: (body.isEnabled as boolean | undefined) ?? api.isEnabled,
               callsPerRun: (body.callsPerRun as number | undefined) ?? api.callsPerRun,
+              monthlyLimit:
+                body.monthlyLimit === undefined ? api.monthlyLimit : (body.monthlyLimit as number) || null,
               appId: key(api.appId, body.appId),
               apiKey: key(api.apiKey, body.apiKey),
             }

@@ -115,9 +115,12 @@ public class JobApiFetchTests(PostgresFixture pg) : IAsyncLifetime
         Assert.Equal((defaults.MaxAgeDays, defaults.ResultsPerPage, defaults.KeepDays), (saved.MaxAgeDays, saved.ResultsPerPage, saved.KeepDays));
 
         var apis = await _db.JobApis.ToDictionaryAsync(a => a.Code);
-        Assert.Equal(["adzuna", "google_jobs", "greenhouse", "jsearch"], apis.Keys.Order());
+        Assert.Equal(["adzuna", "ashby", "bright_data", "google_jobs", "greenhouse", "jsearch", "lever", "smartrecruiters", "workday"], apis.Keys.Order());
         Assert.All(apis.Values, a => Assert.True(a is { IsEnabled: true, ApiKeyEncrypted: null }));
-        Assert.Equal((40, 2, 1), (apis["adzuna"].CallsPerRun, apis["google_jobs"].CallsPerRun, apis["jsearch"].CallsPerRun));
+        Assert.Equal((25, 2, 1, 55), (apis["adzuna"].CallsPerRun, apis["google_jobs"].CallsPerRun, apis["jsearch"].CallsPerRun, apis["bright_data"].CallsPerRun));
+        Assert.Equal((2500, 250, 100, 5000), (apis["adzuna"].MonthlyLimit, apis["google_jobs"].MonthlyLimit, apis["jsearch"].MonthlyLimit, apis["bright_data"].MonthlyLimit));
+        Assert.All(JobApi.Defaults, d => Assert.Equal((d.Value.CallsPerRun, (int?)d.Value.MonthlyLimit), (apis[d.Key].CallsPerRun, apis[d.Key].MonthlyLimit)));
+        Assert.All(JobApi.Boards, code => Assert.Equal((0, (int?)null), (apis[code].CallsPerRun, apis[code].MonthlyLimit)));
 
         var names = await _db.Roles.Select(r => r.Name).ToListAsync();
         Assert.Contains("AI Engineer", names);
@@ -264,7 +267,7 @@ public class JobApiFetchTests(PostgresFixture pg) : IAsyncLifetime
 
         Assert.Equal("partial", result.Status);
         Assert.Equal(2, api.Searches.Count); // one per run
-        Assert.Equal(api.Searches[0], api.Searches[1]);
+        Assert.Equal(api.Searches[0], api.Searches[1] with { MaxCalls = api.Searches[0].MaxCalls });
         var row = await ApiAsync(JobApi.GoogleJobs);
         Assert.Equal(("failed", "check the key", (short)2, 0), (row.LastStatus, row.LastError, row.ConsecutiveFailures, row.NextPosition));
         Assert.Contains("Google Jobs: check the key", (await PostgresFixture.NewContext(_cs).FetchRuns.OrderBy(r => r.Id).LastAsync()).ErrorSummary);
@@ -349,5 +352,129 @@ public class JobApiFetchTests(PostgresFixture pg) : IAsyncLifetime
 
         Assert.Empty(api.Searches);
         Assert.Contains("Enter it again", (await ApiAsync(JobApi.JSearch)).LastError);
+    }
+
+    private Task<int> CallsAsync(string code) =>
+        PostgresFixture.NewContext(_cs).JobApiCalls.Where(c => c.Code == code && c.Month == JobApiBudget.ThisMonth).Select(c => c.Calls).SingleOrDefaultAsync();
+
+    private Task LimitAsync(string code, int? limit) =>
+        _db.JobApis.Where(a => a.Code == code).ExecuteUpdateAsync(set => set.SetProperty(a => a.MonthlyLimit, limit));
+
+    [Fact]
+    public async Task An_api_stops_at_its_monthly_limit_and_goes_on_when_there_is_room_again()
+    {
+        await SetUpAsync(JobApi.Adzuna, 3, appId: true);
+        await SearchForAsync(["data analyst", "ai engineer"], ["in", "us"]);
+        await LimitAsync(JobApi.Adzuna, 4);
+        _db.JobApiCalls.Add(new JobApiCalls { Code = JobApi.Adzuna, Month = JobApiBudget.ThisMonth.AddMonths(-1), Calls = 999 });
+        await _db.SaveChangesAsync();
+        var api = new FakeApi(JobApi.Adzuna, byCountry: true, needsAppId: true);
+
+        await RunAsync(null, api);
+        Assert.Equal(("ok", 3), ((await ApiAsync(JobApi.Adzuna)).LastStatus, await CallsAsync(JobApi.Adzuna)));
+
+        var result = await RunAsync(null, api);
+        var row = await ApiAsync(JobApi.Adzuna);
+        Assert.Equal(("limit", "Monthly limit reached", 1), (row.LastStatus, row.LastError, row.LastCalls));
+        Assert.Equal(("success", 4, 4), (result.Status, api.Searches.Count, await CallsAsync(JobApi.Adzuna)));
+
+        await RunAsync(null, api);
+        row = await ApiAsync(JobApi.Adzuna);
+        Assert.Equal(("limit", "Monthly limit reached", (short)0), (row.LastStatus, row.LastError, row.ConsecutiveFailures));
+        Assert.Equal(4, api.Searches.Count);
+
+        await LimitAsync(JobApi.Adzuna, null);
+        await RunAsync(null, api);
+        Assert.Equal(("ok", 7), ((await ApiAsync(JobApi.Adzuna)).LastStatus, await CallsAsync(JobApi.Adzuna)));
+    }
+
+    [Fact]
+    public async Task Tries_again_count_as_calls_too()
+    {
+        await SetUpAsync(JobApi.JSearch, 5);
+        await LimitAsync(JobApi.JSearch, 4);
+        var api = new FakeApi(JobApi.JSearch) { Answer = _ => new JobSearchResult([]) with { Calls = 2 } };
+
+        await RunAsync(null, api);
+
+        Assert.Equal((2, 4), (api.Searches.Count, await CallsAsync(JobApi.JSearch)));
+    }
+
+    [Fact]
+    public async Task Many_at_the_same_moment_never_pass_the_limit()
+    {
+        await LimitAsync(JobApi.JSearch, 5);
+        var taken = await Task.WhenAll(Enumerable.Range(0, 12).Select(async _ =>
+        {
+            await using var db = PostgresFixture.NewContext(_cs);
+            return await new JobApiBudget(db).TakeAsync(JobApi.JSearch, default);
+        }));
+        Assert.Equal(5, taken.Count(t => t is not null));
+        Assert.Equal(5, await CallsAsync(JobApi.JSearch));
+    }
+
+    private static FoundJob Linked(FoundJob job, params string[] links) => job with { ApplyLinks = links };
+
+    private Task<List<Company>> CompaniesAsync() => PostgresFixture.NewContext(_cs).Companies.OrderBy(c => c.Name).ToListAsync();
+
+    [Fact]
+    public async Task Links_to_apply_give_companies_their_board()
+    {
+        await SetUpAsync(JobApi.GoogleJobs, 1);
+        await AddCompanyAsync("Working Board");
+        var switchedOff = await AddCompanyAsync("Bad Agency", active: false);
+        await _db.Companies.Where(c => c.Id == switchedOff.Id).ExecuteUpdateAsync(set => set.SetProperty(c => c.AtsType, Company.FromApi));
+        var api = new FakeApi(JobApi.GoogleJobs)
+        {
+            Answer = _ => Jobs(
+                Linked(Found("Data Analyst", "Acme Pvt Ltd"), "https://www.linkedin.com/1", "https://acme.wd3.myworkdayjobs.com/en-US/Careers/job/Pune/Data-Analyst_R1"),
+                Linked(Found("Truck Driver", "Gamma"), "https://jobs.lever.co/gamma/1"),
+                Linked(Found("Data Analyst", "Working Board"), "https://jobs.lever.co/working/1"),
+                Linked(Found("Data Analyst", "Bad Agency"), "https://jobs.ashbyhq.com/bad/1"),
+                Found("Data Analyst", "No Link")),
+        };
+
+        await RunAsync(null, api);
+
+        var companies = (await CompaniesAsync()).ToDictionary(c => c.Name);
+        var acme = companies["Acme Pvt Ltd"];
+        Assert.Equal(("workday", "acme", "acme.wd3.myworkdayjobs.com", "Careers"), (acme.AtsType, acme.AtsSlug, acme.AtsHost, acme.AtsSite));
+        Assert.Equal(("lever", "gamma", true), (companies["Gamma"].AtsType, companies["Gamma"].AtsSlug, companies["Gamma"].IsActive));
+        Assert.Equal("greenhouse", companies["Working Board"].AtsType);
+        Assert.False(companies["Bad Agency"].IsActive);
+        Assert.Equal("api", companies["No Link"].AtsType);
+        Assert.Equal(5, companies.Count);
+    }
+
+    [Fact]
+    public async Task A_found_board_is_read_in_the_next_run_and_then_closes_the_jobs_of_the_api()
+    {
+        await SetUpAsync(JobApi.GoogleJobs, 1);
+        var api = new FakeApi(JobApi.GoogleJobs) { Answer = _ => Jobs(Linked(Found("Data Analyst", "Acme"), "https://jobs.lever.co/acme/1")) };
+        await RunAsync(null, api);
+        await _db.Companies.ExecuteUpdateAsync(set => set.SetProperty(c => c.Name, "The Acme Group"));
+        var boards = new Boards();
+        boards.Results["acme"] = JobSourceResult.Success([new FetchedJob("lever-1", "Data Analyst", "Pune", null, "https://jobs.lever.co/acme/1", null, DateTimeOffset.UtcNow, "onsite")]);
+
+        var result = await RunAsync(boards, api);
+
+        Assert.Equal((1, "success"), (result.Companies, result.Status));
+        Assert.Equal("The Acme Group", Assert.Single(await CompaniesAsync()).Name);
+        Assert.Equal([(JobApi.GoogleJobs, false), (JobApi.Lever, true)], (await StoredAsync()).OrderBy(j => j.Source).Select(j => (j.Source, j.IsActive)));
+    }
+
+    [Fact]
+    public async Task Each_kind_of_board_has_its_own_switch()
+    {
+        await AddCompanyAsync("Green");
+        var lever = await AddCompanyAsync("Lev");
+        await _db.Companies.Where(c => c.Id == lever.Id).ExecuteUpdateAsync(set => set.SetProperty(c => c.AtsType, JobApi.Lever));
+        await SetUpAsync(JobApi.JSearch, 1);
+        await _db.JobApis.Where(a => a.Code == JobApi.Lever).ExecuteUpdateAsync(set => set.SetProperty(a => a.IsEnabled, false));
+        var boards = new Boards();
+
+        var result = await RunAsync(boards, new FakeApi(JobApi.JSearch));
+
+        Assert.Equal((1, 1), (boards.Calls, result.Companies));
     }
 }

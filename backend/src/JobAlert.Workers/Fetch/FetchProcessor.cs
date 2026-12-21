@@ -20,6 +20,8 @@ public sealed class FetchProcessor
     /// <summary>Key of the session advisory lock that allows one fetch run at a time across instances.</summary>
     public const long AdvisoryLockKey = 7_301_001;
 
+    private const int CloseUnseenAfterDays = 14;
+
     private readonly AppDbContext _db;
     private readonly IJobSource _source;
     private readonly FetchOptions _options;
@@ -185,13 +187,13 @@ public sealed class FetchProcessor
 
     private async Task<FetchRunResult> FetchAndStoreAsync(string slot, long runId, DateTimeOffset startedAt, CancellationToken ct)
     {
-        // Step 2: companies with a board, unless an admin switched Greenhouse off.
-        var boardsAreRead = await _db.JobApis.AnyAsync(a => a.Code == JobApi.Greenhouse && a.IsEnabled, ct);
-        var companies = !boardsAreRead ? [] : await _db.Companies.AsNoTracking()
-            .Where(c => c.IsActive && c.AtsType == "greenhouse")
+        // Step 2: companies with a board, of the kinds of boards that are switched on.
+        var readBoards = await _db.JobApis.Where(a => a.IsEnabled && JobApi.Boards.Contains(a.Code)).Select(a => a.Code).ToListAsync(ct);
+        var companies = await _db.Companies.AsNoTracking()
+            .Where(c => c.IsActive && readBoards.Contains(c.AtsType))
             .OrderBy(c => c.Id)
             .ToListAsync(ct);
-        if (boardsAreRead && companies.Count == 0) _logger.LogWarning("Fetch: there are no active companies");
+        if (readBoards.Count > 0 && companies.Count == 0) _logger.LogWarning("Fetch: there are no active companies");
 
         // Steps 3 to 6: HTTP in parallel, database work one company at a time.
         int failed = 0, seen = 0;
@@ -213,7 +215,7 @@ public sealed class FetchProcessor
         }
 
         // The job search APIs, after the boards, because a company with a board keeps the jobs of its board.
-        var apis = _apis is null ? new JobApiRun(0, 0, 0, 0, [], []) : await _apis.RunAsync(boardsAreRead, ct);
+        var apis = _apis is null ? new JobApiRun(0, 0, 0, 0, [], []) : await _apis.RunAsync(readBoards, _options.FailureFlagThreshold, ct);
         seen += apis.JobsSeen;
         created += apis.JobsNew;
         failures.InsertRange(0, apis.Errors);
@@ -247,7 +249,7 @@ public sealed class FetchProcessor
                 Details: failures.Take(5).Select(f => new NoticeRow(f)).ToList(), DetailsTitle: "Some of the errors"));
         else if (boardsFailed)
             await AlertAsync(new($"All companies failed in the {slot} fetch run",
-                $"All {companies.Count} Greenhouse boards failed. The alerts still go out, with the jobs of the job APIs.",
+                $"All {companies.Count} job boards failed. The alerts still go out, with the jobs of the job APIs.",
                 Details: failures.Take(5).Select(f => new NoticeRow(f)).ToList(), DetailsTitle: "Some of the errors"));
         else if (startedFailing.Count > 0)
             await AlertAsync(new(
@@ -261,7 +263,7 @@ public sealed class FetchProcessor
                 $"{(startedFailing.Count == 1 ? "Its" : "Their")} jobs are not updated any more.",
                 string.Join(' ', new[]
                 {
-                    startedFailing.Count > apis.StartedFailing.Count ? "Check the board slug in the catalog, or set the company to inactive." : null,
+                    startedFailing.Count > apis.StartedFailing.Count ? "Check the board in the catalog, or set the company to inactive." : null,
                     apis.StartedFailing.Count > 0 ? "Check the key and the account limit of the job API under Settings." : null,
                 }.OfType<string>()),
                 startedFailing.Select(f => new NoticeRow(f)).ToList()));
@@ -360,7 +362,7 @@ public sealed class FetchProcessor
             try
             {
                 var jobs = fetched.Jobs.GroupBy(j => j.ExternalId).Select(g => g.First()).ToList();
-                seen = jobs.Count;
+                seen = jobs.Count + fetched.StillOpen.Count;
 
                 // On a company's first fetch a job without any date has an unknown age, so it is left out
                 // rather than risk sending a whole old board as new jobs.
@@ -369,11 +371,17 @@ public sealed class FetchProcessor
 
                 foreach (var batch in jobs.Chunk(Math.Max(1, _options.UpsertBatchSize)))
                     created += await _store.StoreAsync(
-                        JobApi.Greenhouse, batch.Select(j => (company.Id, j)).ToList(), _options.FirstFetchHours, ct);
+                        company.AtsType, batch.Select(j => (company.Id, j)).ToList(), _options.FirstFetchHours, ct);
+
+                foreach (var ids in fetched.StillOpen.Chunk(1000))
+                    await _db.Jobs
+                        .Where(j => j.CompanyId == company.Id && ids.Contains(j.ExternalId))
+                        .ExecuteUpdateAsync(set => set.SetProperty(j => j.LastSeenAt, DateTimeOffset.UtcNow).SetProperty(j => j.IsActive, true), ct);
 
                 // Step 5: only now that this company's fetch worked, so an outage never deactivates real jobs.
+                var closeBefore = fetched.IsWholeList ? runStartedAt : runStartedAt.AddDays(-CloseUnseenAfterDays);
                 await _db.Jobs
-                    .Where(j => j.CompanyId == company.Id && j.IsActive && j.LastSeenAt < runStartedAt)
+                    .Where(j => j.CompanyId == company.Id && j.IsActive && j.LastSeenAt < closeBefore)
                     .ExecuteUpdateAsync(set => set.SetProperty(j => j.IsActive, false), ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)

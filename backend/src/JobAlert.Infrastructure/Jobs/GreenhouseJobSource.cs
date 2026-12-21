@@ -18,8 +18,10 @@ namespace JobAlert.Infrastructure.Jobs;
 /// exponential backoff (and Retry-After on 429). A 404 (wrong slug) or other 4xx is not retried.
 /// Provider problems come back as a failed <see cref="JobSourceResult"/>; only cancellation throws.
 /// </remarks>
-public sealed class GreenhouseJobSource : IJobSource
+public sealed class GreenhouseJobSource : IJobBoard
 {
+    public string Code => JobApi.Greenhouse;
+
     private static readonly TimeSpan MaxRetryAfter = TimeSpan.FromSeconds(30);
 
     private readonly HttpClient _http;

@@ -23,6 +23,7 @@ public class AppDbContext : DbContext
     public DbSet<UserJob> UserJobs => Set<UserJob>();
     public DbSet<FetchRun> FetchRuns => Set<FetchRun>();
     public DbSet<JobApi> JobApis => Set<JobApi>();
+    public DbSet<JobApiCalls> JobApiCalls => Set<JobApiCalls>();
     public DbSet<JobSearchSettings> JobSearchSettings => Set<JobSearchSettings>();
 
     public DbSet<NotificationSchedule> NotificationSchedules => Set<NotificationSchedule>();

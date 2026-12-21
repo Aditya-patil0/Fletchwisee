@@ -22,8 +22,8 @@ flowchart LR
     W1 --> DB
     W2 --> DB
     W3 --> DB
-    W1 -->|HTTP| GH[Greenhouse<br/>Job Board API]
-    W1 -->|HTTP, with keys| JA[Job search APIs<br/>Adzuna, Google Jobs, JSearch]
+    W1 -->|HTTP| GH[Job boards<br/>Greenhouse, Lever, Ashby,<br/>SmartRecruiters, Workday]
+    W1 -->|HTTP, with keys| JA[Job search APIs<br/>Adzuna, Google Jobs, JSearch, Bright Data]
     W3 -->|API| Mail[Email provider<br/>SES or Resend]
     Mail -->|bounce / complaint webhook| Api
     Google[Google sign-in] --> Api
@@ -59,8 +59,8 @@ Registration order: recovery, fetch, prepare, send. Workers are registered only 
 
 ```mermaid
 flowchart TD
-    GH[Greenhouse] -->|jobs per company| W1[W1 Fetch<br/>3 slot times a day]
-    JA[Adzuna, Google Jobs, JSearch] -->|jobs per search,<br/>kept when a role matches| W1
+    GH[Job boards] -->|jobs per company| W1[W1 Fetch<br/>3 slot times a day]
+    JA[Adzuna, Google Jobs, JSearch, Bright Data] -->|jobs per search,<br/>kept when a role matches| W1
     Set[(job_apis, job_search_settings<br/>changed by admins)] --> W1
     W1 -->|upsert| Jobs[(jobs)]
     W1 -->|role keyword match, once per job| JR[(job_roles)]
@@ -101,7 +101,7 @@ flowchart TD
     S6a --> More{More companies?}
     S6b --> More
     More -->|yes| S3
-    More -->|no| Api[ask the job search APIs that are on and have a key:<br/>the next searches of the list, up to the number per run,<br/>keep jobs that match a role, add new companies]
+    More -->|no| Api[ask the job search APIs that are on and have a key:<br/>the next searches of the list, up to the number per run<br/>and the monthly limit, keep jobs that match a role,<br/>add new companies, and the job boards their links show]
     Api --> S8[8. close the run]
     S8 --> Res{Run status}
     Res -->|success or partial| S9[9. plan the slot:<br/>schedule rows idle or failed to pending]
@@ -378,7 +378,7 @@ sequenceDiagram
 | Send (W3) | `JobAlert.Workers/Send/SendWorker.cs` and `SendProcessor.cs` | done; real Brevo smoke test pending |
 | Tables, constraints, indexes | `JobAlert.Infrastructure/Persistence/Configurations/*.cs` and `Migrations/` | done |
 | Job search APIs, `IJobSearchApi` | `JobAlert.Infrastructure/Jobs/Search/`, `JobAlert.Workers/Fetch/JobApiFetch.cs`, `ApiCompanies.cs`, `JobStore.cs`; `JobAlert.Api/Admin/JobSearchAdmin.cs`; `frontend/src/components/AdminJobApis.tsx` | done; a check with real keys is pending |
-| Greenhouse client, `IJobSource` | `JobAlert.Core/Jobs/IJobSource.cs`, `JobAlert.Infrastructure/Jobs/GreenhouseJobSource.cs` | done |
+| Job boards, `IJobSource`, `IJobBoard` | `JobAlert.Core/Jobs/`, `JobAlert.Infrastructure/Jobs/GreenhouseJobSource.cs`, `JobAlert.Infrastructure/Jobs/Boards/`, `JobAlert.Workers/Fetch/FoundBoards.cs` | done |
 | `IEmailSender` and Brevo SMTP sender | `JobAlert.Core/Email/`, `JobAlert.Infrastructure/Email/SmtpEmailSender.cs` | done |
 | Google sign-in, session, admin role | `JobAlert.Api/Auth/`, `Controllers/AuthController.cs`, `MeController.cs`; `frontend/src/auth/`, `src/api/` | done; a test with a real Google client id is pending |
 | Onboarding, dashboard, saved jobs, account deletion | `JobAlert.Api/Profile/`, `Controllers/DashboardController.cs`; `frontend/src/api/dashboard.ts`, `src/App.tsx` | done |

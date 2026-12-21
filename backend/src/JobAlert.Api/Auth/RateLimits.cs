@@ -16,7 +16,7 @@ public class RateLimitOptions
     /// <summary>Google sign-in and unsubscribe, per client address. They need no session, so this is the brake.</summary>
     public int SignInPerMinute { get; set; } = 20;
 
-    /// <summary>The admin's Greenhouse board check, per admin, because each check calls Greenhouse.</summary>
+    /// <summary>The admin's job board check, per admin, because each check calls the job board.</summary>
     public int SlugChecksPerMinute { get; set; } = 10;
 
     /// <summary>Starting a paid plan, per user, because each start creates a subscription at Razorpay.</summary>

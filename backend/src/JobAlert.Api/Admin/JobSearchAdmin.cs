@@ -21,12 +21,13 @@ public record JobSearchValues(
 /// <param name="IsReadable">False when it was stored with another Encryption:Key, so it has to be entered again.</param>
 public record SavedKey(bool IsSet, bool IsReadable, string? Ending);
 
-/// <param name="AppId">Null when the API has no app id.</param>
-/// <param name="ApiKey">Null for Greenhouse, which needs no key.</param>
+/// <param name="AppId">Null when the API has no app id (or, for Bright Data, zone).</param>
+/// <param name="ApiKey">Null for the job boards, which need no key.</param>
 /// <param name="SearchCount">All searches (words times places). A run makes <paramref name="CallsPerRun"/> of them.</param>
 /// <param name="OpenJobs">Jobs found here that are open now.</param>
 public record JobApiDto(
-    string Code, string Name, bool IsEnabled, SavedKey? AppId, SavedKey? ApiKey, int CallsPerRun, int SearchCount, int OpenJobs,
+    string Code, string Name, bool IsEnabled, SavedKey? AppId, SavedKey? ApiKey, bool NeedsAppId, int CallsPerRun, int? MonthlyLimit,
+    int CallsThisMonth, int DefaultCallsPerRun, int? DefaultMonthlyLimit, int SearchCount, int OpenJobs,
     DateTimeOffset? LastRunAt, string? LastStatus, string? LastError, int LastCalls, int LastJobs, int LastNewJobs, int ConsecutiveFailures);
 
 public record NumberRange(int Min, int Max);
@@ -34,18 +35,18 @@ public record NumberRange(int Min, int Max);
 /// <summary>What each value may be, for the form.</summary>
 public record JobSearchRanges(
     NumberRange SearchTerms, NumberRange Locations, NumberRange MaxAgeDays, NumberRange ResultsPerPage, NumberRange KeepDays,
-    NumberRange CallsPerRun, string[] Countries);
+    NumberRange CallsPerRun, NumberRange MonthlyLimit, string[] Countries);
 
 /// <param name="RunsPerDay">Fetch runs a day, to tell how many searches a day an API makes.</param>
 public record JobSearchAnswer(
     JobSearchValues Settings, JobSearchValues Defaults, JobSearchRanges Ranges, List<JobApiDto> Apis, int RunsPerDay);
 
-/// <summary>Null leaves a value as it is. An empty key removes the saved one.</summary>
-public record JobApiRequest(bool? IsEnabled, int? CallsPerRun, string? AppId, string? ApiKey);
+/// <summary>Null leaves a value as it is. An empty key removes the saved one, and a monthly limit of 0 removes the limit.</summary>
+public record JobApiRequest(bool? IsEnabled, int? CallsPerRun, int? MonthlyLimit, string? AppId, string? ApiKey);
 
 /// <summary>One search with the saved keys. Nothing is stored.</summary>
 /// <param name="Matching">How many of the jobs match a role, so would be kept.</param>
-public record JobApiTest(bool Works, string Search, int Jobs, int Matching, string? Error);
+public record JobApiTest(bool Works, string Search, int Jobs, int Matching, string? Error, int CallsThisMonth);
 
 /// <summary>
 /// The job search APIs and what they are asked for: the Settings page of the admins. Every change is audited, without
@@ -60,9 +61,11 @@ public sealed class JobSearchAdmin(
 
     public static readonly JobSearchRanges Ranges = new(
         SearchTerms: new(1, 50), Locations: new(1, 20), MaxAgeDays: new(1, 30), ResultsPerPage: new(10, 50), KeepDays: new(3, 60),
-        CallsPerRun: new(1, 100), AdzunaApi.Countries);
+        CallsPerRun: new(1, 100), MonthlyLimit: new(1, 1_000_000), AdzunaApi.Countries);
 
-    private static readonly string[] Order = [JobApi.Adzuna, JobApi.GoogleJobs, JobApi.JSearch, JobApi.Greenhouse];
+    private static readonly string[] Order = [JobApi.Adzuna, JobApi.GoogleJobs, JobApi.JSearch, JobApi.BrightData, .. JobApi.Boards];
+
+    private readonly JobApiBudget _budget = new(db);
 
     public async Task<JobSearchAnswer> GetAsync(CancellationToken ct)
     {
@@ -70,9 +73,11 @@ public sealed class JobSearchAdmin(
         var rows = await db.JobApis.AsNoTracking().ToListAsync(ct);
         var open = await db.Jobs.AsNoTracking().Where(j => j.IsActive).GroupBy(j => j.Source)
             .Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.Count, ct);
+        var month = JobApiBudget.ThisMonth;
+        var used = await db.JobApiCalls.AsNoTracking().Where(c => c.Month == month).ToDictionaryAsync(c => c.Code, c => c.Calls, ct);
         return new JobSearchAnswer(
             JobSearchValues.From(settings), JobSearchValues.From(JobSearchSettings.Defaults), Ranges,
-            rows.OrderBy(r => Array.IndexOf(Order, r.Code)).Select(r => ToDto(r, settings, open.GetValueOrDefault(r.Code))).ToList(),
+            rows.OrderBy(r => Array.IndexOf(Order, r.Code)).Select(r => ToDto(r, settings, open.GetValueOrDefault(r.Code), used.GetValueOrDefault(r.Code))).ToList(),
             Workers.Fetch.SlotScheduler.SlotTypes.Length);
     }
 
@@ -115,16 +120,19 @@ public sealed class JobSearchAdmin(
         var apiKey = request.ApiKey?.Trim();
 
         if (api is null && (appId ?? apiKey) is not null) return Bad($"{JobApi.NameOf(code)} needs no key.");
-        if (api is { NeedsAppId: false } && appId is not null) return Bad($"{JobApi.NameOf(code)} has no app id.");
-        if (KeyProblem("app id", appId) is { } idProblem) return Bad(idProblem);
+        if (api is { TakesAppId: false } && appId is not null) return Bad($"{JobApi.NameOf(code)} has no app id.");
+        if (KeyProblem(code == JobApi.BrightData ? "zone" : "app id", appId) is { } idProblem) return Bad(idProblem);
         if (KeyProblem("key", apiKey) is { } keyProblem) return Bad(keyProblem);
         if (api is not null && request.CallsPerRun is { } calls && !InRange(calls, Ranges.CallsPerRun))
             return Bad($"Searches per run must be between {Ranges.CallsPerRun.Min} and {Ranges.CallsPerRun.Max}.");
+        if (api is not null && request.MonthlyLimit is { } limit and not 0 && !InRange(limit, Ranges.MonthlyLimit))
+            return Bad($"The monthly limit must be between {Ranges.MonthlyLimit.Min} and {Ranges.MonthlyLimit.Max}.");
 
-        var before = new Snapshot(JobApi.NameOf(code), row.IsEnabled, row.CallsPerRun, SetOrNot(row.AppIdEncrypted), SetOrNot(row.ApiKeyEncrypted));
+        var before = new Snapshot(JobApi.NameOf(code), row.IsEnabled, row.CallsPerRun, row.MonthlyLimit, SetOrNot(row.AppIdEncrypted), SetOrNot(row.ApiKeyEncrypted));
         var after = before;
         if (request.IsEnabled is { } isEnabled) after = after with { IsEnabled = isEnabled };
         if (api is not null && request.CallsPerRun is { } callsPerRun) after = after with { CallsPerRun = callsPerRun };
+        if (api is not null && request.MonthlyLimit is { } monthlyLimit) after = after with { MonthlyLimit = monthlyLimit == 0 ? null : monthlyLimit };
         if (IsChange(appId, row.AppIdEncrypted, keys.AppId(row))) after = after with { AppId = appId == "" ? "removed" : "changed" };
         if (IsChange(apiKey, row.ApiKeyEncrypted, keys.ApiKey(row))) after = after with { ApiKey = apiKey == "" ? "removed" : "changed" };
 
@@ -132,9 +140,11 @@ public sealed class JobSearchAdmin(
         {
             row.IsEnabled = after.IsEnabled;
             row.CallsPerRun = after.CallsPerRun;
+            row.MonthlyLimit = after.MonthlyLimit;
             if (after.AppId != before.AppId) keys.SetAppId(row, appId);
             if (after.ApiKey != before.ApiKey) keys.SetApiKey(row, apiKey);
-            if (after.AppId != before.AppId || after.ApiKey != before.ApiKey)
+            if (after.AppId != before.AppId || after.ApiKey != before.ApiKey
+                || (row.LastStatus == "limit" && after.MonthlyLimit != before.MonthlyLimit))
             {
                 // What went wrong with the old key says nothing about the new one.
                 row.ConsecutiveFailures = 0;
@@ -165,16 +175,22 @@ public sealed class JobSearchAdmin(
             settings.SearchTerms.FirstOrDefault() ?? "software engineer",
             (api.SearchesByCountry ? settings.Countries : settings.Locations).FirstOrDefault() ?? (api.SearchesByCountry ? "in" : "India"),
             settings.MaxAgeDays, settings.ResultsPerPage);
-        var result = await api.SearchAsync(search, new JobApiKeys(appId, apiKey), ct);
+        var place = api.SearchesByCountry ? search.Place.ToUpperInvariant() : search.Place;
+        var callsLeft = await _budget.TakeAsync(code, ct);
+        var result = callsLeft is null
+            ? JobSearchResult.Fail(JobSourceFailure.RateLimited, $"{JobApiBudget.LimitReached}. Raise the limit, or wait for the next month.")
+            : await api.SearchAsync(search with { MaxCalls = callsLeft.Value }, new JobApiKeys(appId, apiKey), ct);
+        await _budget.AddRetriesAsync(code, result.Calls - 1, ct);
         var matching = result.Jobs.Count == 0 ? []
             : await Infrastructure.Jobs.JobRoleMatcher.TitlesWithRoleAsync(db, result.Jobs.Select(j => j.Job.Title).Distinct().ToArray(), ct);
-        var place = api.SearchesByCountry ? search.Place.ToUpperInvariant() : search.Place;
+        var month = JobApiBudget.ThisMonth;
+        var used = await db.JobApiCalls.Where(c => c.Code == code && c.Month == month).Select(c => c.Calls).SingleOrDefaultAsync(ct);
         return Outcome<JobApiTest>.Ok(new JobApiTest(
             result.IsSuccess, $"{search.Term} in {place}", result.Jobs.Count,
-            result.Jobs.Count(j => matching.Contains(j.Job.Title)), result.Error));
+            result.Jobs.Count(j => matching.Contains(j.Job.Title)), result.Error, used));
     }
 
-    private sealed record Snapshot(string Name, bool IsEnabled, int CallsPerRun, string AppId, string ApiKey);
+    private sealed record Snapshot(string Name, bool IsEnabled, int CallsPerRun, int? MonthlyLimit, string AppId, string ApiKey);
 
     /// <summary>An empty value removes what is stored, also a key that cannot be read any more.</summary>
     private static bool IsChange(string? wanted, string? stored, string? readable) =>
@@ -182,15 +198,17 @@ public sealed class JobSearchAdmin(
 
     private static string SetOrNot(string? stored) => stored is null ? "not set" : "set";
 
-    private JobApiDto ToDto(JobApi row, JobSearchSettings settings, int openJobs)
+    private JobApiDto ToDto(JobApi row, JobSearchSettings settings, int openJobs, int callsThisMonth)
     {
         var api = apis.FirstOrDefault(a => a.Code == row.Code);
         var places = api is null ? 0 : (api.SearchesByCountry ? settings.Countries : settings.Locations).Length;
+        (int CallsPerRun, int MonthlyLimit)? defaults = JobApi.Defaults.TryGetValue(row.Code, out var values) ? values : null;
         return new JobApiDto(
             row.Code, JobApi.NameOf(row.Code), row.IsEnabled,
-            api is { NeedsAppId: true } ? ToSavedKey(row.AppIdEncrypted, keys.AppId(row)) : null,
+            api is { TakesAppId: true } ? ToSavedKey(row.AppIdEncrypted, keys.AppId(row)) : null,
             api is null ? null : ToSavedKey(row.ApiKeyEncrypted, keys.ApiKey(row)),
-            row.CallsPerRun, settings.SearchTerms.Length * places, openJobs,
+            api is { NeedsAppId: true }, row.CallsPerRun, row.MonthlyLimit, callsThisMonth, defaults?.CallsPerRun ?? 0, defaults?.MonthlyLimit,
+            settings.SearchTerms.Length * places, openJobs,
             row.LastRunAt, row.LastStatus, row.LastError, row.LastCalls, row.LastJobs, row.LastNewJobs, row.ConsecutiveFailures);
     }
 

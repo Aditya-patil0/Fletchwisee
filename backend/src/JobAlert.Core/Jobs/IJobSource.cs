@@ -40,8 +40,14 @@ public enum JobSourceFailure
     BadResponse,
 }
 
+public sealed record BoardCheck(bool Found, int JobCount, string? Error);
+
 public sealed record JobSourceResult(IReadOnlyList<FetchedJob> Jobs, JobSourceFailure? Failure, string? Error)
 {
+    public IReadOnlyList<string> StillOpen { get; init; } = [];
+
+    public bool IsWholeList { get; init; } = true;
+
     public bool IsSuccess => Failure is null;
 
     public static JobSourceResult Success(IReadOnlyList<FetchedJob> jobs) => new(jobs, null, null);
@@ -53,4 +59,10 @@ public interface IJobSource
 {
     /// <summary>Reads every open job of one company. Never throws for provider problems; returns the failure instead.</summary>
     Task<JobSourceResult> GetJobsAsync(Company company, CancellationToken cancellationToken);
+
+    async Task<BoardCheck> CheckAsync(Company company, CancellationToken cancellationToken)
+    {
+        var result = await GetJobsAsync(company, cancellationToken);
+        return new BoardCheck(result.IsSuccess, result.Jobs.Count, result.Error);
+    }
 }

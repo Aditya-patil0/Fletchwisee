@@ -117,7 +117,7 @@ public sealed record DailyReport(
     {
         if (run is null) return "No jobs were fetched.";
         var jobs = run.JobsNew == 0 ? "No new jobs" : Count(run.JobsNew, "new job");
-        // No companies: the Greenhouse boards are switched off, and the jobs came from the job APIs.
+        // No companies: the job boards are switched off, and the jobs came from the job APIs.
         var from = run.CompaniesTotal == 0 ? "" : $", from {Number(run.CompaniesTotal)} {(run.CompaniesTotal == 1 ? "company" : "companies")}";
         var line = $"{jobs} in {Number(run.JobsSeen)} checked{from}.";
         return run.CompaniesFailed == 0 ? line : $"{line} {Number(run.CompaniesFailed)} of them failed.";

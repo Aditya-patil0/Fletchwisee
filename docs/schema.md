@@ -1,6 +1,6 @@
 # Database schema
 
-PostgreSQL 16, accessed only through EF Core (Npgsql). 24 tables, created by 21 migrations. This is the v2 schema for the 3-worker flow.
+PostgreSQL 16, accessed only through EF Core (Npgsql). 25 tables, created by 22 migrations. This is the v2 schema for the 3-worker flow.
 
 Flow diagrams are in [flows.md](flows.md).
 
@@ -28,8 +28,8 @@ Source of truth in code: entities in `backend/src/JobAlert.Core/Entities/`, mapp
 | 5 | user_preferences | InitCore, ProfileAndDashboard | Preferences | Filters, skills and experience, 1:1 with users |
 | 6 | user_roles | InitCore, ProfileAndDashboard | Preferences (join) | Roles each user follows |
 | 7 | user_company_types | InitCore | Preferences (join) | Company types each user follows |
-| 8 | companies | JobsAndCompanies | Jobs | Companies the fetch worker pulls from |
-| 9 | jobs | JobsAndCompanies, JobSearchApis | Jobs | Jobs fetched from Greenhouse and the job search APIs |
+| 8 | companies | JobsAndCompanies, JobSources2 | Jobs | Companies the fetch worker pulls from |
+| 9 | jobs | JobsAndCompanies, JobSearchApis | Jobs | Jobs fetched from the job boards and the job search APIs |
 | 10 | job_roles | WorkerOutbox | Jobs | Which roles each job matches (computed once at fetch time) |
 | 11 | fetch_runs | JobsAndCompanies | Jobs (log) | One row per fetch run |
 | 12 | notification_schedule | Notifications | Notifications | Per-user slots. **Queue 1**, the work queue |
@@ -43,8 +43,9 @@ Source of truth in code: entities in `backend/src/JobAlert.Core/Entities/`, mapp
 | 20 | admin_alerts | AdminAlerts | Audit | Alerts already emailed to the admins, one per key |
 | 21 | app_limits | AppLimits | Settings | Admin-set limits on what a user may enter in the profile |
 | 22 | billing_checkouts | BillingCheckouts | Billing | The subscription each user last started to pay for |
-| 23 | job_apis | JobSearchApis | Settings (seed) | The job sources: switch, encrypted keys, searches per run, last run |
+| 23 | job_apis | JobSearchApis, JobSources2 | Settings (seed) | The job sources: switch, encrypted keys, searches per run, monthly limit, last run |
 | 24 | job_search_settings | JobSearchApis | Settings (seed) | What the job search APIs are asked for. One row |
+| 25 | job_api_calls | JobSources2 | Settings (log) | How many calls each job search API got in each month |
 
 ## Migrations
 
@@ -68,6 +69,7 @@ Source of truth in code: entities in `backend/src/JobAlert.Core/Entities/`, mapp
 | `BillingCheckouts` | Creates `billing_checkouts`. `Down` drops it |
 | `SeedIndiaHiringCompanies` | Data only. Inserts 10 more companies with a Greenhouse board and open jobs in India (Pure Storage, Rubrik, Netskope, Druva, 6sense, Tide, Sumo Logic, New Relic, JFrog, ZoomInfo; 9 product-based, 1 startup), because most of the `SeedCompanies` list hires in the US and Europe. Same rules as `SeedCompanies`: `ON CONFLICT DO NOTHING`, and `Down` deletes only never-fetched rows without a `created_by` |
 | `JobSearchApis` | Creates `job_apis` and `job_search_settings` with their first values. Adds `jobs.source` (existing jobs: `greenhouse`), the company type `other`, and `api` to the values of `companies.ats_type`. Adds the roles Data / Business Analyst and AI Engineer (`ON CONFLICT DO NOTHING`, so a role an admin already made stays as it is) and matches the jobs of the last 30 days with them. `Down` deletes the jobs and companies the APIs brought and the two tables, saved keys included; the two roles stay, because users may follow them |
+| `JobSources2` | `companies`: adds `ats_host` and `ats_site` (Workday), allows the board types `lever`, `ashby`, `smartrecruiters` and `workday`, and makes `(ats_type, ats_slug, ats_site)` unique instead of `(ats_type, ats_slug)`. `job_apis`: adds `monthly_limit`, the status `limit`, and rows for the four boards and `bright_data` (55 searches per run); sets the monthly limits; Adzuna goes from 40 to 25 searches per run where it was still 40. Creates `job_api_calls`. `Down` keeps the companies of the new boards as `api` companies with their jobs, deletes the five rows (with the Bright Data key) and the counts, and puts Adzuna's 25 back to 40 |
 | `AllowOnDemandSlot` | `notification_schedule.slot_type` also allows `on_demand`. `Down` deletes the on-demand rows first (their emails keep their slot type), then puts the old rule back |
 | `WidenJobMatching` | Adds `jobs.remote_countries`. Adds the role Software Engineer and more title keywords for five others, without touching what an admin changed, and matches the jobs of the last 30 days again. `Down` drops the column only |
 | `BillingWebhook` | `payments`: `user_id` becomes nullable (a payment nobody was matched to), adds `email` and `provider_subscription_id`. Creates `webhook_events`. `Down` deletes payments without a user |
@@ -173,8 +175,10 @@ Indexes: UNIQUE on `google_sub` and `email`; `(plan_id)`.
 |--------|------|------|---------|-------|
 | id | int | N | identity | PK |
 | name | varchar(200) | N | none | UNIQUE |
-| ats_type | varchar(20) | N | 'greenhouse' | CHECK in ('greenhouse','api'). `api`: added by a job search API, has no board to read |
-| ats_slug | varchar(100) | N | none | Board token, for example `stripe`. For `api`: made from the name it was found with, so it is found again after an admin renames it |
+| ats_type | varchar(20) | N | 'greenhouse' | CHECK in ('greenhouse','lever','ashby','smartrecruiters','workday','api'). `api`: added by a job search API, no board is known |
+| ats_slug | varchar(100) | N | none | The board's name in its address, for example `stripe`; the tenant for Workday. Lever's are case-sensitive. For `api`: made from the name it was found with, so it is found again after an admin renames it |
+| ats_host | varchar(100) | Y | none | Workday only, for example `acme.wd5.myworkdayjobs.com` |
+| ats_site | varchar(100) | Y | none | Workday only, for example `Careers` |
 | company_type_id | smallint | N | none | FK company_types(id) |
 | website | text | Y | none | |
 | is_active | boolean | N | true | Inactive companies are skipped by the fetch worker, and their jobs are not shown or emailed |
@@ -185,7 +189,7 @@ Indexes: UNIQUE on `google_sub` and `email`; `(plan_id)`.
 | created_by | uuid | Y | none | FK users(id) ON DELETE SET NULL |
 | created_at, updated_at | timestamptz | N | now() | |
 
-Constraints and indexes: UNIQUE `(ats_type, ats_slug)`; index `(is_active)`; index `(company_type_id)`.
+Constraints and indexes: UNIQUE `(ats_type, ats_slug, ats_site)` where NULLs count as equal, because one Workday tenant can have several sites; CHECK `ck_companies_workday` (a Workday company has a host and a site); index `(is_active)`; index `(company_type_id)`.
 
 ## 9. jobs
 
@@ -193,7 +197,7 @@ Constraints and indexes: UNIQUE `(ats_type, ats_slug)`; index `(is_active)`; ind
 |--------|------|------|---------|-------|
 | id | bigint | N | identity | PK |
 | company_id | int | N | none | FK companies(id) ON DELETE CASCADE |
-| external_id | varchar(64) | N | none | Greenhouse job id. From a job search API: a hash of the title and city, so the same opening found by two APIs is one row |
+| external_id | varchar(64) | N | none | The board's own job id (Workday: the requisition id at the end of the job's path). From a job search API: a hash of the title and city, so the same opening found by two APIs is one row |
 | source | varchar(20) | N | 'greenhouse' | Where it was last found, a code from `job_apis` |
 | title | varchar(500) | N | none | |
 | location | varchar(300) | Y | none | |
@@ -372,16 +376,17 @@ email_deliveries
 
 ## 23. job_apis
 
-One row per job source: `greenhouse`, `adzuna`, `google_jobs`, `jsearch`. Admins change the first part under Settings; the fetch worker writes the rest.
+One row per job source: the boards `greenhouse`, `lever`, `ashby`, `smartrecruiters` and `workday`, and the APIs `adzuna`, `google_jobs`, `jsearch` and `bright_data`. Admins change the first part under Settings; the fetch worker writes the rest.
 
 | Column | Type | Null | Default | Notes |
 |--------|------|------|---------|-------|
-| code | varchar(20) | N | none | PK. CHECK in the four codes |
-| is_enabled | boolean | N | true | Off for `greenhouse` means that no board is read |
-| app_id_encrypted, api_key_encrypted | text | Y | none | AES-256-GCM with `Encryption:Key`, tied to the code and field. Only Adzuna has an app id. Without a key the API is not used |
-| calls_per_run | int | N | 0 | Searches in one fetch run. CHECK >= 0. Seed: adzuna 40, google_jobs 2, jsearch 1; not used for greenhouse |
+| code | varchar(20) | N | none | PK. CHECK in the nine codes |
+| is_enabled | boolean | N | true | Off for a board means that no company with that board is read |
+| app_id_encrypted, api_key_encrypted | text | Y | none | AES-256-GCM with `Encryption:Key`, tied to the code and field. Adzuna needs an app id too; for Bright Data the app id is the zone, and may be empty. Without a key the API is not used |
+| calls_per_run | int | N | 0 | Searches in one fetch run. CHECK >= 0. Seed: adzuna 25, google_jobs 2, jsearch 1, bright_data 55; not used for the boards |
+| monthly_limit | int | Y | none | Calls allowed in a calendar month (UTC). CHECK > 0. NULL: no limit. Seed: adzuna 2500, google_jobs 250, jsearch 100, bright_data 5000 |
 | next_position | int | N | 0 | Where the next run goes on in the list of searches |
-| last_run_at, last_status, last_error | timestamptz, varchar(10), text | Y | none | The last run. CHECK status in ('ok','failed') |
+| last_run_at, last_status, last_error | timestamptz, varchar(10), text | Y | none | The last run. CHECK status in ('ok','failed','limit'). `limit`: it stopped at the monthly limit |
 | last_calls, last_jobs, last_new_jobs | int | N | 0 | Searches made, jobs in the answers, and new jobs stored in that run |
 | consecutive_failures | smallint | N | 0 | Runs in a row in which every search failed. At 3 the admins get an email |
 | updated_at | timestamptz | N | now() | |
@@ -394,8 +399,12 @@ One row (`id` smallint, CHECK `id = 1`) that admins edit. The migration fills in
 |--------|------|------|
 | search_terms | text[] | software developer, software engineer, java developer, full stack developer, backend developer, frontend developer, data engineer, data analyst, devops engineer, machine learning engineer, ai engineer, business analyst, mobile developer, qa engineer |
 | countries | text[] | in, us, gb, ca, au, sg, de, nl. For Adzuna, which has one job list per country |
-| locations | text[] | India, United States, United Kingdom, Canada, Remote. For Google Jobs and JSearch |
+| locations | text[] | India, United States, United Kingdom, Canada, Remote. For Google Jobs, JSearch and Bright Data |
 | max_age_days | int | 3. Only jobs posted in this many days are asked for |
-| results_per_page | int | 50. Adzuna only; the other two return about 10 |
+| results_per_page | int | 50. Adzuna only; the others return about 10 |
 | keep_days | int | 14. A job that no search found again for this long is closed |
 | updated_at | timestamptz | now() |
+
+## 25. job_api_calls
+
+`code` varchar(20) (FK job_apis, CASCADE), `month` date (the first day of the month, UTC), `calls` int CHECK >= 0. PK `(code, month)`. Every real call is counted, also retries and the Test button of the admins. The count is raised before the call, in one statement that does nothing when `monthly_limit` is reached, so the workers and an admin together never pass it. Rows of past months stay (at most four a month).

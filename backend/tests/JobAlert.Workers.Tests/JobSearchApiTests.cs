@@ -189,4 +189,97 @@ public class JobSearchApiTests
         var result = await new AdzunaApi(Http(new FakeHandler((HttpStatusCode.OK, body)))).SearchAsync(India, Keys, default);
         Assert.Equal(JobSourceFailure.BadResponse, result.Failure);
     }
+
+    private const string BrightDataAnswer = """
+        {"general":{"search_engine":"google","search_type":"jobs"},"jobs":{"items":[
+          {"title":"Data Analyst","company":"Acme","location":"Pune, Maharashtra, India","source":"via Acme","link":"https://www.google.com/search?ibp=htl;jobs&q=1",
+           "date":"2 days ago","employment_type":"Full-time","description":"Reports and dashboards",
+           "postings":[{"link":"https://www.linkedin.com/jobs/view/1","site":"linkedin.com","source":"LinkedIn"},{"link":"https://jobs.lever.co/acme/1","source":"Acme"}]},
+          {"title":"Business Analyst","company":"Beta","location":"Anywhere","link":"https://www.google.com/search?ibp=htl;jobs&q=2","date":"5 hours ago"},
+          {"company":"No title","link":"https://www.google.com/search?q=3"}
+        ]}}
+        """;
+
+    private sealed class BodyHandler(HttpStatusCode status, string answer) : HttpMessageHandler
+    {
+        public List<(HttpRequestMessage Request, string Body)> Requests { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Requests.Add((request, request.Content is null ? "" : await request.Content.ReadAsStringAsync(ct)));
+            return new HttpResponseMessage(status) { Content = new StringContent(answer) };
+        }
+    }
+
+    private static BrightDataApi BrightData(HttpMessageHandler handler) => new(Http(handler), new FakeTimeProvider(Now));
+
+    [Fact]
+    public async Task Bright_data_posts_the_google_jobs_search_and_reads_its_jobs()
+    {
+        var handler = new BodyHandler(HttpStatusCode.OK, BrightDataAnswer);
+
+        var result = await BrightData(handler).SearchAsync(India, new JobApiKeys(null, Key), default);
+
+        Assert.True(result.IsSuccess, result.Error);
+        Assert.Equal(2, result.Jobs.Count);
+        var (first, second) = (result.Jobs[0], result.Jobs[1]);
+        Assert.Equal(("Acme", "Data Analyst", "Pune, Maharashtra, India", "Reports and dashboards"),
+            (first.Company, first.Job.Title, first.Job.Location, first.Job.DescriptionText));
+        Assert.Equal("https://www.linkedin.com/jobs/view/1", first.Job.Url);
+        Assert.Contains("https://jobs.lever.co/acme/1", first.ApplyLinks!);
+        Assert.Equal(Now.AddDays(-2), first.Job.PostedAt);
+        Assert.Equal("https://www.google.com/search?ibp=htl;jobs&q=2", second.Job.Url);
+
+        var (request, body) = handler.Requests.Single();
+        Assert.Equal((HttpMethod.Post, "https://ub.api.brightdata.com/request"), (request.Method, request.RequestUri!.AbsoluteUri));
+        Assert.Equal($"Bearer {Key}", request.Headers.GetValues("Authorization").Single());
+        var sent = System.Text.Json.JsonDocument.Parse(body).RootElement;
+        Assert.Equal(("serp_api1", "raw"), (sent.GetProperty("zone").GetString(), sent.GetProperty("format").GetString()));
+        var url = sent.GetProperty("url").GetString()!;
+        Assert.StartsWith("https://www.google.com/search?q=", url);
+        Assert.Contains("ibp=htl%3Bjobs", url);
+        Assert.Contains("gl=in", url);
+        Assert.Contains("brd_json=1", url);
+
+        await BrightData(handler).SearchAsync(India, new JobApiKeys("my_zone", Key), default);
+        Assert.Contains("my_zone", handler.Requests[1].Body);
+    }
+
+    [Fact]
+    public async Task Bright_data_without_jobs_is_no_failure_and_a_refused_key_says_so()
+    {
+        var none = await BrightData(new BodyHandler(HttpStatusCode.OK, """{"general":{"search_type":"jobs"}}""")).SearchAsync(India, Keys, default);
+        Assert.True(none.IsSuccess, none.Error);
+        Assert.Empty(none.Jobs);
+
+        var refused = await BrightData(new BodyHandler(HttpStatusCode.Unauthorized, "Invalid credentials")).SearchAsync(India, Keys, default);
+        Assert.Equal(JobSourceFailure.KeyRefused, refused.Failure);
+        Assert.Contains("Invalid credentials", refused.Error);
+        Assert.DoesNotContain(Key, refused.Error);
+    }
+
+    [Fact]
+    public async Task Every_try_counts_as_a_call_and_there_are_never_more_than_allowed()
+    {
+        var busy = new FakeHandler((HttpStatusCode.BadGateway, ""), (HttpStatusCode.OK, """{"data":[]}"""));
+        Assert.Equal(2, (await new JSearchApi(Http(busy)).SearchAsync(India, Keys, default)).Calls);
+
+        var down = new FakeHandler((HttpStatusCode.BadGateway, ""));
+        Assert.Equal(2, (await new JSearchApi(Http(down)).SearchAsync(India with { MaxCalls = 2 }, Keys, default)).Calls);
+        Assert.Equal(2, down.Requests.Count);
+    }
+
+    [Fact]
+    public async Task Google_jobs_and_jsearch_keep_the_links_to_apply()
+    {
+        var google = await Google(new FakeHandler((HttpStatusCode.OK, """
+            {"jobs_results":[{"title":"AI Engineer","company_name":"Acme","apply_options":[{"link":"https://linkedin.com/1"},{"link":"https://jobs.lever.co/acme/1"}]}]}
+            """))).SearchAsync(India, Keys, default);
+        Assert.Contains("https://jobs.lever.co/acme/1", google.Jobs.Single().ApplyLinks!);
+
+        var jsearch = await new JSearchApi(Http(new FakeHandler((HttpStatusCode.OK, """
+            {"data":[{"job_id":"1","job_title":"AI Engineer","employer_name":"Acme","job_apply_link":"https://linkedin.com/1","apply_options":[{"publisher":"Acme","apply_link":"https://jobs.ashbyhq.com/acme/1"}]}]}
+            """)))).SearchAsync(India, Keys, default);
+        Assert.Contains("https://jobs.ashbyhq.com/acme/1", jsearch.Jobs.Single().ApplyLinks!);
+    }
 }

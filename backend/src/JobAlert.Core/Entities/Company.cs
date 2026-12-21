@@ -9,6 +9,8 @@ public class Company
     public string Name { get; set; } = string.Empty;
     public string AtsType { get; set; } = "greenhouse";
     public string AtsSlug { get; set; } = string.Empty;
+    public string? AtsHost { get; set; }
+    public string? AtsSite { get; set; }
     public short CompanyTypeId { get; set; }
     public string? Website { get; set; }
     public bool IsActive { get; set; } = true;
