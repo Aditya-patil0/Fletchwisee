@@ -1,0 +1,19 @@
+# Temporary AWS test: use together with the main file.
+#   docker compose -f docker-compose.yml -f docker-compose.aws.yml up -d --build
+# Caddy takes ports 80 and 443 and the certificate; the frontend is reached only through it.
+services:
+  frontend:
+    ports: !override []
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on:
+      - frontend
+volumes:
+  caddy_data:
