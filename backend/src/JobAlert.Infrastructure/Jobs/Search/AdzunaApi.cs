@@ -7,7 +7,7 @@ namespace JobAlert.Infrastructure.Jobs.Search;
 
 /// <summary>
 /// Adzuna's job search: one list per country, newest first. It gives only the start of a description. Its terms ask
-/// to name "The Adzuna API" as the source, with a link, wherever its jobs are shown; the emails and the dashboard do.
+/// to name "The Adzuna API" as the source, with a link, wherever its jobs are shown; the dashboard does, the emails do not.
 /// </summary>
 public sealed class AdzunaApi(JobSearchHttp http) : IJobSearchApi
 {

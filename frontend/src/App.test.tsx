@@ -449,7 +449,7 @@ describe('App', () => {
     await waitFor(() => expect(lastBody()).toEqual({ enabled: false }))
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Profile' })[0])
-    fireEvent.click(screen.getByRole('button', { name: /^Personal details/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Edit personal details' }))
     fireEvent.change(screen.getByLabelText('Full name'), { target: { value: 'Asha Iyer' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect(await screen.findByRole('heading', { name: 'Asha Iyer' })).toBeInTheDocument()

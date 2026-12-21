@@ -59,6 +59,20 @@ fetch('/api/admin/fetch-runs', { method: 'POST', headers: { 'Content-Type': 'app
 
 It also prepares the alert emails of that slot.
 
+## Seeing the saved keys
+
+The keys are in the table `job_apis`, encrypted with `Encryption__Key`. To read or copy them, for example for the team that deploys the app:
+
+1. **Admin > Settings > "View and edit keys"** (top right). A code goes to the email you are signed in with.
+2. Enter the 6 digits and press "Show keys". The fields of the cards now hold the keys.
+3. "Copy all keys" copies them. To change one, edit it in its card and press Save.
+
+- **The code** works once, for 10 minutes and 5 tries. At most one a minute and 5 an hour.
+- **The keys hide again** after 5 minutes, or with "Hide keys". Every view is in the activity log, without the keys.
+- **It needs working email** (`Email__Smtp__Username`, `Email__Smtp__Password`). Without it no code arrives and the keys cannot be shown, but new keys can still be saved.
+- **Share keys** through a password manager or an encrypted message, never in a chat, a ticket or a commit.
+- **A new server** has its own database, so the keys are entered there once, under Admin > Settings.
+
 ## Changing a key
 
 | Key | Expires |

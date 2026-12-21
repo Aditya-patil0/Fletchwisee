@@ -157,7 +157,7 @@ public sealed class SendProcessor
                 orderby udj.Position
                 join j in _db.Jobs on udj.JobId equals j.Id
                 join c in _db.Companies on j.CompanyId equals c.Id
-                select new EmailJobItem(c.Name, j.Title, j.Location, j.WorkMode, j.PostedAt, j.Url, j.Source))
+                select new EmailJobItem(c.Name, j.Title, j.Location, j.WorkMode, j.PostedAt, j.Url))
                 .AsNoTracking().ToListAsync(ct);
             // An email without jobs is on purpose when nothing matched (see Prepare:SendWhenNoJobs). One that should
             // have jobs but lost them is a mistake.

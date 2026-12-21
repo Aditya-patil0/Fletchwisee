@@ -545,6 +545,20 @@ export async function saveJobApi(
   return (await send(`/api/admin/job-apis/${code}`, { method: 'PUT', body: changes })).json();
 }
 
+export interface ReadableKey {
+  code: JobApiCode;
+  appId: string | null;
+  apiKey: string | null;
+}
+
+export async function sendKeyCode(): Promise<{ email: string }> {
+  return (await send('/api/admin/job-apis/keys/code', { method: 'POST', timeout: 60_000 })).json();
+}
+
+export async function readKeys(code: string): Promise<ReadableKey[]> {
+  return (await send('/api/admin/job-apis/keys', { method: 'POST', body: { code } })).json();
+}
+
 export interface JobApiTest {
   works: boolean;
   /** What was searched, for example "software developer in IN". */

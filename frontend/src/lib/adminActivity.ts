@@ -25,6 +25,7 @@ const ACTIONS: Record<string, (name: string, change?: ActivityChange) => string>
     if (before === after) return `Changed the job API ${name}`;
     return `Switched the job API ${name} ${after ? 'on' : 'off'}`;
   },
+  'job-api.view-keys': () => 'Viewed the keys of the job APIs',
   'fetch.run': (name) => `Ran the ${name} again`,
   'email.resend': (name, change) =>
     `Sent ${name} the ${typeof change?.after?.slot === 'string' ? `${change.after.slot} ` : ''}email again`,

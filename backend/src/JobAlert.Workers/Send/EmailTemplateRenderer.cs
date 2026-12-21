@@ -3,7 +3,6 @@ using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
 using JobAlert.Core.Email;
-using JobAlert.Core.Entities;
 
 namespace JobAlert.Workers.Send;
 
@@ -14,9 +13,6 @@ namespace JobAlert.Workers.Send;
 public sealed partial class EmailTemplateRenderer : IEmailTemplateRenderer
 {
     private static readonly string[] Plans = ["free", "pro", "premium"];
-
-    /// <summary>The terms of Adzuna: name the API as the source, with a link, wherever its jobs are shown.</summary>
-    private const string AdzunaUrl = "https://www.adzuna.com";
 
     private readonly Dictionary<string, string> _templates;
     private readonly string _jobRow;
@@ -57,9 +53,6 @@ public sealed partial class EmailTemplateRenderer : IEmailTemplateRenderer
         if (more == 0)
             template = MoreBlock().Replace(template, string.Empty);
 
-        if (!HasAdzuna(model))
-            template = AdzunaBlock().Replace(template, string.Empty);
-
         var values = new Dictionary<string, string>
         {
             ["Subject"] = Enc(SubjectOf(shown, LabelOf(model.SlotType))),
@@ -76,7 +69,6 @@ public sealed partial class EmailTemplateRenderer : IEmailTemplateRenderer
             ["UnsubscribeUrl"] = Enc(SafeUrl(model.UnsubscribeUrl)),
             ["PlansUrl"] = Enc(SafeUrl(model.PlansUrl ?? string.Empty)),
             ["JobsUrl"] = Enc(SafeUrl(model.JobsUrl ?? string.Empty)),
-            ["AdzunaUrl"] = AdzunaUrl,
         };
 
         var html = Fill(template, values);
@@ -113,8 +105,6 @@ public sealed partial class EmailTemplateRenderer : IEmailTemplateRenderer
         text.AppendLine("This is an automated email from Fletchwisee. Please do not reply to this message.");
         return new RenderedEmail(subject, html, text.ToString());
     }
-
-    private static bool HasAdzuna(EmailTemplateModel model) => model.Jobs.Any(j => j.Source == JobApi.Adzuna);
 
     /// <summary>How a slot reads in an email: "morning", or "on-demand" for an email the user asked for.</summary>
     private static string LabelOf(string slot) => slot == "on_demand" ? "on-demand" : slot;
@@ -167,7 +157,6 @@ public sealed partial class EmailTemplateRenderer : IEmailTemplateRenderer
             sb.AppendLine(m.PlanCode.Equals("free", StringComparison.OrdinalIgnoreCase)
                 ? $"+{more} more matching jobs. Upgrade to see them all: {SafeUrl(m.PlansUrl ?? string.Empty)}"
                 : $"+{more} more matching jobs. See them all in your dashboard: {SafeUrl(m.JobsUrl ?? string.Empty)}").AppendLine();
-        if (HasAdzuna(m)) sb.AppendLine($"Some of these jobs come from The Adzuna API: {AdzunaUrl}").AppendLine();
         sb.AppendLine($"Unsubscribe: {SafeUrl(m.UnsubscribeUrl)}");
         sb.AppendLine("This is an automated email from Fletchwisee. Please do not reply to this message.");
         return sb.ToString();
@@ -195,9 +184,6 @@ public sealed partial class EmailTemplateRenderer : IEmailTemplateRenderer
 
     [GeneratedRegex(@"<!--UPGRADE_START-->.*?<!--UPGRADE_END-->", RegexOptions.Singleline)]
     private static partial Regex UpgradeBlock();
-
-    [GeneratedRegex(@"<!--ADZUNA_START-->.*?<!--ADZUNA_END-->", RegexOptions.Singleline)]
-    private static partial Regex AdzunaBlock();
 
     [GeneratedRegex(@"<!--MORE_START-->.*?<!--MORE_END-->", RegexOptions.Singleline)]
     private static partial Regex MoreBlock();
