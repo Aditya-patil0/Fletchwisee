@@ -32,6 +32,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<IEmailTemplateRenderer, EmailTemplateRenderer>();
         services.AddScoped<AdminAlerts>();
+        services.AddScoped<JobApiFetch>();
         services.AddScoped<FetchProcessor>();
         services.AddSingleton<ManualFetch>();
         services.AddScoped<StuckWorkRepair>();

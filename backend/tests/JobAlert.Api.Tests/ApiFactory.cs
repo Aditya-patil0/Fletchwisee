@@ -5,6 +5,7 @@ using JobAlert.Core.Billing;
 using JobAlert.Core.Email;
 using JobAlert.Core.Entities;
 using JobAlert.Core.Jobs;
+using JobAlert.Infrastructure.Jobs.Search;
 using JobAlert.Infrastructure.Persistence;
 using JobAlert.Workers.Tests;
 using Microsoft.AspNetCore.Builder;
@@ -40,6 +41,9 @@ public class ApiFactory(string connectionString, string environment = "Developme
     /// <summary>The job boards that exist, by slug, with the number of jobs each has. Others answer "not found".</summary>
     public Dictionary<string, int> Boards { get; } = new() { ["stripe"] = 3 };
 
+    /// <summary>What every job search API answers. The real clients run, without the network.</summary>
+    public (HttpStatusCode Status, string Body) SearchAnswer { get; set; } = (HttpStatusCode.OK, "{}");
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment(environment);
@@ -62,7 +66,14 @@ public class ApiFactory(string connectionString, string environment = "Developme
             .AddSingleton<IEmailSender>(Emails)
             .AddSingleton<IPaymentProvider>(Payments)
             .AddSingleton<IJobSource>(new FakeBoards(Boards))
-            .AddSingleton<IStartupFilter, PeerAddress>());
+            .AddSingleton<IStartupFilter, PeerAddress>()
+            .AddHttpClient<JobSearchHttp>().ConfigurePrimaryHttpMessageHandler(() => new FakeSearch(this)));
+    }
+
+    private sealed class FakeSearch(ApiFactory api) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(api.SearchAnswer.Status) { Content = new StringContent(api.SearchAnswer.Body) });
     }
 
     /// <summary>The test server has no network, so this sets the address a request comes from.</summary>

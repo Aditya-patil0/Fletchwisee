@@ -35,10 +35,12 @@ interface DashboardViewProps {
   account: CurrentUser | null;
   /** Names of the roles the user can choose from. */
   roles: string[];
-  /** Matching, saved and applied jobs, newest first. */
+  /** Matching, saved, applied and other open jobs. */
   jobs: DashboardJob[];
   /** True if more jobs match than `jobs` holds. */
   hasMoreJobs: boolean;
+  hasMoreOtherJobs?: boolean;
+  onLoadMore?: (matches: boolean) => Promise<void>;
   recentAlerts: RecentAlert[];
   /** True while an on-demand email was asked for and is not sent yet. */
   onDemandPending?: boolean;
@@ -99,6 +101,8 @@ export function DashboardView({
   roles,
   jobs,
   hasMoreJobs,
+  hasMoreOtherJobs = false,
+  onLoadMore,
   recentAlerts,
   onDemandPending = false,
   billing,
@@ -132,10 +136,15 @@ export function DashboardView({
   const [savedView, setSavedView] = useState<'saved' | 'applied'>('saved');
   const [openJobId, setOpenJobId] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
   const openJob = jobs.find((job) => job.id === openJobId);
 
   const matchedJobs = useMemo(() => jobs.filter((job) => job.isMatch), [jobs]);
+  const otherJobs = useMemo(() => jobs.filter((job) => job.isOther), [jobs]);
+  const openJobs = useMemo(() => [...matchedJobs, ...otherJobs], [matchedJobs, otherJobs]);
   const filteredJobs = useMemo(() => filterJobs(matchedJobs, filters), [matchedJobs, filters]);
+  const filteredOthers = useMemo(() => filterJobs(otherJobs, filters), [otherJobs, filters]);
+  const homeJobs = [...filteredJobs, ...filteredOthers].slice(0, HOME_JOB_COUNT);
   const savedJobs = jobs.filter((job) => job.isSaved);
   const appliedJobs = jobs.filter((job) => job.isApplied);
   const trackedJobs = savedView === 'saved' ? savedJobs : appliedJobs;
@@ -179,8 +188,27 @@ export function DashboardView({
     </div>
   );
 
-  const filterBar = !hasNoJobs && (
-    <JobFilterBar theme={theme} jobs={matchedJobs} filters={filters} onChange={changeFilters} />
+  const filterBar = openJobs.length > 0 && (
+    <JobFilterBar theme={theme} jobs={openJobs} filters={filters} onChange={changeFilters} />
+  );
+
+  const linkClass = `cursor-pointer text-[12.5px] font-semibold hover:underline ${
+    isLight ? 'text-[#4F46E5]' : 'text-[#A594FF]'
+  }`;
+
+  const loadMoreButton = (matches: boolean) => (
+    <button
+      type="button"
+      disabled={isLoadingMore}
+      onClick={async () => {
+        setIsLoadingMore(true);
+        await onLoadMore?.(matches);
+        setIsLoadingMore(false);
+      }}
+      className={`h-9 cursor-pointer self-center rounded-lg border px-4 text-[12.5px] font-semibold disabled:cursor-default disabled:opacity-60 ${panel}`}
+    >
+      {isLoadingMore ? 'Loading…' : matches ? 'Show more matching jobs' : 'Show more jobs'}
+    </button>
   );
 
   const noMatches = (
@@ -312,9 +340,19 @@ export function DashboardView({
               {filterBar}
 
               <div className="grid grid-cols-1 gap-3.5 xl:grid-cols-[1fr_256px]">
-                {filteredJobs.length > 0
-                  ? renderJobs(filteredJobs.slice(0, HOME_JOB_COUNT))
-                  : noMatches}
+                <div className="flex min-w-0 flex-col gap-3.5">
+                  {filteredJobs.length === 0 && noMatches}
+                  {homeJobs.length > 0 && renderJobs(homeJobs)}
+                  {homeJobs.length < filteredJobs.length + filteredOthers.length && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('jobs')}
+                      className={`self-center ${linkClass}`}
+                    >
+                      See all jobs
+                    </button>
+                  )}
+                </div>
 
                 <div className="grid grid-cols-1 content-start gap-3.5 sm:grid-cols-2 xl:grid-cols-1">
                   <section
@@ -408,9 +446,7 @@ export function DashboardView({
                   <button
                     type="button"
                     onClick={() => setFilters(NO_FILTERS)}
-                    className={`cursor-pointer text-[12.5px] font-semibold hover:underline ${
-                      isLight ? 'text-[#4F46E5]' : 'text-[#A594FF]'
-                    }`}
+                    className={linkClass}
                   >
                     Clear filters
                   </button>
@@ -418,6 +454,24 @@ export function DashboardView({
               </div>
               {filterBar}
               {filteredJobs.length > 0 ? renderJobs(filteredJobs) : noMatches}
+              {hasMoreJobs && onLoadMore && loadMoreButton(true)}
+
+              {otherJobs.length > 0 && (
+                <section aria-labelledby="other-jobs-heading" className="mt-3 flex flex-col gap-3.5">
+                  <div>
+                    <h2 id="other-jobs-heading" className="text-[17px] font-extrabold tracking-[-0.02em]">
+                      Beyond your search
+                    </h2>
+                    <p className={`text-[12.5px] ${mutedText}`}>
+                      Showing {filteredOthers.length} of {otherJobs.length}
+                      {hasMoreOtherJobs ? '+' : ''} other open jobs, your roles first. They do not fit
+                      all your preferences and are not emailed.
+                    </p>
+                  </div>
+                  {filteredOthers.length > 0 && renderJobs(filteredOthers)}
+                  {hasMoreOtherJobs && onLoadMore && loadMoreButton(false)}
+                </section>
+              )}
             </div>
           )}
 

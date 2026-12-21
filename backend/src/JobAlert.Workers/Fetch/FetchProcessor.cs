@@ -12,7 +12,7 @@ using Microsoft.Extensions.Options;
 namespace JobAlert.Workers.Fetch;
 
 /// <summary>
-/// One W1 run: fetch every active company's jobs for a slot, store them, record the run and plan the slot
+/// One W1 run: fetch every active company's jobs for a slot, ask the job search APIs, record the run and plan the slot
 /// for the prepare worker. Scoped, because it uses the DbContext. <see cref="FetchWorker"/> only owns the timer.
 /// </summary>
 public sealed class FetchProcessor
@@ -20,22 +20,29 @@ public sealed class FetchProcessor
     /// <summary>Key of the session advisory lock that allows one fetch run at a time across instances.</summary>
     public const long AdvisoryLockKey = 7_301_001;
 
+    private const int CloseUnseenAfterDays = 14;
+
     private readonly AppDbContext _db;
     private readonly IJobSource _source;
     private readonly FetchOptions _options;
     private readonly ILogger<FetchProcessor> _logger;
     private readonly AdminAlerts? _alerts;
+    private readonly JobApiFetch? _apis;
+    private readonly JobStore _store;
 
     /// <param name="alerts">Emails the admins when a run fails or a company starts failing. Null sends none.</param>
+    /// <param name="apis">Asks the job search APIs, after the boards. Null reads the boards only.</param>
     public FetchProcessor(
         AppDbContext db, IJobSource source, IOptions<FetchOptions> options, ILogger<FetchProcessor> logger,
-        AdminAlerts? alerts = null)
+        AdminAlerts? alerts = null, JobApiFetch? apis = null)
     {
         _db = db;
         _source = source;
         _options = options.Value;
         _logger = logger;
         _alerts = alerts;
+        _apis = apis;
+        _store = new JobStore(db);
     }
 
     /// <summary>The timer entry point: runs the earliest slot that is due, if any.</summary>
@@ -180,12 +187,13 @@ public sealed class FetchProcessor
 
     private async Task<FetchRunResult> FetchAndStoreAsync(string slot, long runId, DateTimeOffset startedAt, CancellationToken ct)
     {
-        // Step 2: companies.
+        // Step 2: companies with a board, of the kinds of boards that are switched on.
+        var readBoards = await _db.JobApis.Where(a => a.IsEnabled && JobApi.Boards.Contains(a.Code)).Select(a => a.Code).ToListAsync(ct);
         var companies = await _db.Companies.AsNoTracking()
-            .Where(c => c.IsActive && c.AtsType == "greenhouse")
+            .Where(c => c.IsActive && readBoards.Contains(c.AtsType))
             .OrderBy(c => c.Id)
             .ToListAsync(ct);
-        if (companies.Count == 0) _logger.LogWarning("Fetch: there are no active companies");
+        if (readBoards.Count > 0 && companies.Count == 0) _logger.LogWarning("Fetch: there are no active companies");
 
         // Steps 3 to 6: HTTP in parallel, database work one company at a time.
         int failed = 0, seen = 0;
@@ -206,8 +214,17 @@ public sealed class FetchProcessor
             }
         }
 
-        // Step 8: close the run.
-        var status = companies.Count > 0 && failed == companies.Count ? "failed" : failed > 0 ? "partial" : "success";
+        // The job search APIs, after the boards, because a company with a board keeps the jobs of its board.
+        var apis = _apis is null ? new JobApiRun(0, 0, 0, 0, [], []) : await _apis.RunAsync(readBoards, _options.FailureFlagThreshold, ct);
+        seen += apis.JobsSeen;
+        created += apis.JobsNew;
+        failures.InsertRange(0, apis.Errors);
+        startedFailing.AddRange(apis.StartedFailing);
+
+        // Step 8: close the run. It failed only when nothing at all could be read.
+        var boardsFailed = companies.Count > 0 && failed == companies.Count;
+        var asked = companies.Count + apis.Used;
+        var status = asked > 0 && failed + apis.Failed == asked ? "failed" : failures.Count > 0 ? "partial" : "success";
         var summary = failures.Count == 0 ? null : Truncate(string.Join("; ", failures.Take(5)), 2000);
         await _db.FetchRuns.Where(r => r.Id == runId).ExecuteUpdateAsync(set => set
             .SetProperty(r => r.Status, status)
@@ -221,20 +238,34 @@ public sealed class FetchProcessor
         // Step 9: plan the slot, only when something was fetched.
         var planned = 0;
         if (status == "failed")
-            _logger.LogError("Fetch {Slot}: all {Count} companies failed; the slot is not planned. Admin attention needed", slot, companies.Count);
+            _logger.LogError("Fetch {Slot}: all {Count} companies and {Apis} job APIs failed; the slot is not planned. Admin attention needed", slot, companies.Count, apis.Used);
         else
             planned = await PlanSlotAsync(slot, ct);
 
         // Tell the admins once, when a problem starts. A run where everything failed says enough on its own.
         if (status == "failed")
+            await AlertAsync(new($"All {(companies.Count > 0 ? "companies" : "job APIs")} failed in the {slot} fetch run",
+                $"{(companies.Count == 0 ? "The job APIs" : $"All {companies.Count} companies{(apis.Used > 0 ? " and the job APIs" : "")}")} failed, so no {slot} alerts go out today unless a later run works.",
+                Details: failures.Take(5).Select(f => new NoticeRow(f)).ToList(), DetailsTitle: "Some of the errors"));
+        else if (boardsFailed)
             await AlertAsync(new($"All companies failed in the {slot} fetch run",
-                $"All {companies.Count} companies failed, so no {slot} alerts go out today unless a later run works.",
+                $"All {companies.Count} job boards failed. The alerts still go out, with the jobs of the job APIs.",
                 Details: failures.Take(5).Select(f => new NoticeRow(f)).ToList(), DetailsTitle: "Some of the errors"));
         else if (startedFailing.Count > 0)
             await AlertAsync(new(
-                startedFailing.Count == 1 ? "A company keeps failing" : $"{startedFailing.Count} companies keep failing",
+                (startedFailing.Count, apis.StartedFailing.Count) switch
+                {
+                    (1, 0) => "A company keeps failing",
+                    (1, _) => "A job API keeps failing",
+                    (var all, 0) => $"{all} companies keep failing",
+                    var (all, _) => $"{all} job sources keep failing",
+                },
                 $"{(startedFailing.Count == 1 ? "Its" : "Their")} jobs are not updated any more.",
-                "Check the board slug in the catalog, or set the company to inactive.",
+                string.Join(' ', new[]
+                {
+                    startedFailing.Count > apis.StartedFailing.Count ? "Check the board in the catalog, or set the company to inactive." : null,
+                    apis.StartedFailing.Count > 0 ? "Check the key and the account limit of the job API under Settings." : null,
+                }.OfType<string>()),
                 startedFailing.Select(f => new NoticeRow(f)).ToList()));
 
         return new FetchRunResult(slot, status, companies.Count, failed, seen, created, planned);
@@ -331,7 +362,7 @@ public sealed class FetchProcessor
             try
             {
                 var jobs = fetched.Jobs.GroupBy(j => j.ExternalId).Select(g => g.First()).ToList();
-                seen = jobs.Count;
+                seen = jobs.Count + fetched.StillOpen.Count;
 
                 // On a company's first fetch a job without any date has an unknown age, so it is left out
                 // rather than risk sending a whole old board as new jobs.
@@ -339,11 +370,18 @@ public sealed class FetchProcessor
                     jobs = jobs.Where(j => j.PostedAt is not null).ToList();
 
                 foreach (var batch in jobs.Chunk(Math.Max(1, _options.UpsertBatchSize)))
-                    created += await StoreBatchAsync(company.Id, batch, ct);
+                    created += await _store.StoreAsync(
+                        company.AtsType, batch.Select(j => (company.Id, j)).ToList(), _options.FirstFetchHours, ct);
+
+                foreach (var ids in fetched.StillOpen.Chunk(1000))
+                    await _db.Jobs
+                        .Where(j => j.CompanyId == company.Id && ids.Contains(j.ExternalId))
+                        .ExecuteUpdateAsync(set => set.SetProperty(j => j.LastSeenAt, DateTimeOffset.UtcNow).SetProperty(j => j.IsActive, true), ct);
 
                 // Step 5: only now that this company's fetch worked, so an outage never deactivates real jobs.
+                var closeBefore = fetched.IsWholeList ? runStartedAt : runStartedAt.AddDays(-CloseUnseenAfterDays);
                 await _db.Jobs
-                    .Where(j => j.CompanyId == company.Id && j.IsActive && j.LastSeenAt < runStartedAt)
+                    .Where(j => j.CompanyId == company.Id && j.IsActive && j.LastSeenAt < closeBefore)
                     .ExecuteUpdateAsync(set => set.SetProperty(j => j.IsActive, false), ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -383,80 +421,6 @@ public sealed class FetchProcessor
 
         return new CompanyOutcome(seen, created, error, startedFailing);
     }
-
-    /// <summary>
-    /// Steps 4 and 7 for one batch, in one transaction, so a job is never stored without its role matches: an existing
-    /// job is not matched again, so a run that stopped in between would hide it for ever. New jobs are matched, and
-    /// known ones whose title changed. Returns how many jobs are new.
-    /// </summary>
-    private async Task<int> StoreBatchAsync(int companyId, FetchedJob[] batch, CancellationToken ct)
-    {
-        await using var tx = await _db.Database.BeginTransactionAsync(ct);
-
-        var externalIds = batch.Select(j => j.ExternalId).ToList();
-        var titles = batch.ToDictionary(j => j.ExternalId, j => j.Title);
-        var stored = await _db.Jobs.AsNoTracking()
-            .Where(j => j.CompanyId == companyId && externalIds.Contains(j.ExternalId))
-            .Select(j => new { j.Id, j.ExternalId, j.Title }).ToListAsync(ct);
-        var retitled = stored.Where(j => titles[j.ExternalId] != j.Title).Select(j => j.Id).ToList();
-
-        var inserted = await UpsertAsync(companyId, batch, ct);
-        if (retitled.Count > 0)
-            await _db.JobRoleMatches.Where(m => retitled.Contains(m.JobId)).ExecuteDeleteAsync(ct);
-        // By id, not by first_seen_at, because a job posted long ago is stored with its old first_seen_at.
-        if (inserted.Count + retitled.Count > 0)
-            await JobRoleMatcher.MatchJobsAsync(_db, [.. inserted, .. retitled], ct);
-
-        await tx.CommitAsync(ct);
-        return inserted.Count;
-    }
-
-    /// <summary>
-    /// Step 4: inserts new jobs and refreshes known ones. Returns the ids of the rows that were inserted.
-    /// </summary>
-    /// <remarks>
-    /// "New" for the prepare worker means first_seen_at is recent. A job that was posted more than
-    /// <see cref="FetchOptions.FirstFetchHours"/> ago is stored as already old: its first_seen_at is its posted
-    /// time. Otherwise adding a company, or a company's second fetch after the first one kept only the last day,
-    /// would make its whole old board look new and be emailed.
-    /// </remarks>
-    private async Task<List<long>> UpsertAsync(int companyId, FetchedJob[] batch, CancellationToken ct)
-    {
-        var externalIds = batch.Select(j => j.ExternalId).ToArray();
-        var titles = batch.Select(j => j.Title).ToArray();
-        var locations = batch.Select(j => j.Location).ToArray();
-        var modes = batch.Select(j => j.WorkMode).ToArray();
-        // As text, because unnest would flatten an array of arrays.
-        var countries = batch.Select(j => string.Join(',', RemoteRegions.For(j.WorkMode, j.Location, j.Title))).ToArray();
-        var departments = batch.Select(j => j.Department).ToArray();
-        var urls = batch.Select(j => j.Url).ToArray();
-        var descriptions = batch.Select(j => j.DescriptionText).ToArray();
-        // Npgsql accepts only UTC offsets for timestamptz.
-        var posted = batch.Select(j => j.PostedAt?.ToUniversalTime()).ToArray();
-
-        var oldAfterHours = (double)_options.FirstFetchHours;
-
-        // xmax = 0 is true for a row that was inserted and false for one that was updated by ON CONFLICT.
-        var rows = await _db.Database.SqlQuery<UpsertedJob>($"""
-            INSERT INTO jobs (company_id, external_id, title, location, work_mode, remote_countries, department, url,
-                              description_text, posted_at, first_seen_at, last_seen_at, is_active)
-            SELECT {companyId}, x.external_id, x.title, x.location, x.work_mode, string_to_array(x.remote_countries, ','), x.department, x.url,
-                   x.description_text, x.posted_at,
-                   CASE WHEN x.posted_at < now() - ({oldAfterHours} * interval '1 hour') THEN x.posted_at ELSE now() END,
-                   now(), true
-            FROM unnest({externalIds}, {titles}, {locations}, {modes}, {countries}, {departments}, {urls}, {descriptions}, {posted})
-                 AS x(external_id, title, location, work_mode, remote_countries, department, url, description_text, posted_at)
-            ON CONFLICT (company_id, external_id) DO UPDATE
-              SET last_seen_at = now(), is_active = true, title = EXCLUDED.title, location = EXCLUDED.location,
-                  work_mode = EXCLUDED.work_mode, remote_countries = EXCLUDED.remote_countries, department = EXCLUDED.department, url = EXCLUDED.url,
-                  description_text = EXCLUDED.description_text
-            RETURNING id AS "Id", (xmax = 0) AS "Inserted"
-            """).ToListAsync(ct);
-
-        return rows.Where(r => r.Inserted).Select(r => r.Id).ToList();
-    }
-
-    private sealed record UpsertedJob(long Id, bool Inserted);
 
     /// <summary>
     /// Step 9: idle or failed schedule rows of this slot become pending, due at the user's chosen local time,

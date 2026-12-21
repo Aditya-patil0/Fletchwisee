@@ -176,6 +176,32 @@ describe('App', () => {
     clock.mockRestore()
   })
 
+  it('loads more of the other jobs, and keeps them when the jobs are loaded again', async () => {
+    window.history.replaceState(null, '', '/dashboard/jobs')
+    const other = (id: number) => apiJob({ id, title: 'Designer', company: `Other ${id}`, matches: false })
+    answers['/api/dashboard'] = () =>
+      Response.json({
+        ...FINISHED,
+        jobs: [...FINISHED.jobs, { ...other(10), saved: true }],
+        otherJobs: [{ ...other(10), saved: true }, other(11)],
+        hasMoreOtherJobs: true,
+      })
+    answers['/api/jobs?matches=false&skip=2'] = () =>
+      Response.json({ jobs: [other(11), other(12)], hasMore: false })
+    render(<App />)
+    const others = await screen.findByRole('region', { name: 'Beyond your search' })
+    expect(within(others).getAllByRole('article')).toHaveLength(2)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show more jobs' }))
+    expect(await screen.findByRole('article', { name: /Other 12/ })).toBeInTheDocument()
+    expect(within(others).getAllByRole('article')).toHaveLength(3)
+    expect(screen.queryByRole('button', { name: 'Show more jobs' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load new jobs' }))
+    expect(await screen.findByText('No new jobs since you opened the page.')).toBeInTheDocument()
+    expect(within(others).getAllByRole('article')).toHaveLength(3)
+  })
+
   it('says so when new jobs cannot be loaded, and keeps the ones it has', async () => {
     answers['/api/dashboard'] = () => Response.json(FINISHED)
     render(<App />)

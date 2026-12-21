@@ -25,6 +25,10 @@ public class DashboardController(
     [HttpGet("api/dashboard")]
     public Task<Dashboard> Get(CancellationToken ct) => reader.GetAsync(User.GetUserId(), ct);
 
+    [HttpGet("api/jobs")]
+    public Task<JobPage> GetJobs(bool matches, [Range(0, 1_000_000)] int skip, CancellationToken ct) =>
+        reader.GetJobsAsync(User.GetUserId(), matches, skip, ct);
+
     /// <summary>
     /// Saves one or more parts of the answers. Returns the new dashboard, because other preferences match
     /// other jobs.

@@ -7,6 +7,8 @@ public class Job
     public long Id { get; set; }
     public int CompanyId { get; set; }
     public string ExternalId { get; set; } = string.Empty;
+    /// <summary>Where it was found: a code from job_apis.</summary>
+    public string Source { get; set; } = JobApi.Greenhouse;
     public string Title { get; set; } = string.Empty;
     public string? Location { get; set; }
     public string WorkMode { get; set; } = "unknown";

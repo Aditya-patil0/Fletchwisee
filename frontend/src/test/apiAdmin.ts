@@ -7,8 +7,13 @@ import type {
   FetchRun,
   Health,
   Insights,
+  JobApi,
+  JobApiTest,
+  JobSearchAnswer,
+  JobSearchValues,
   Payment,
   Role,
+  SavedKey,
 } from '../api/admin';
 
 /** Answers of the admin API for tests. See `JobAlert.Api/Admin/`. */
@@ -18,6 +23,7 @@ export const COMPANY_TYPES = [
   { id: 2, code: 'product', name: 'Product-based' },
   { id: 3, code: 'startup', name: 'Startup' },
   { id: 4, code: 'gcc', name: 'GCC' },
+  { id: 5, code: 'other', name: 'Other' },
 ];
 
 const HOUR = 3_600_000;
@@ -29,7 +35,11 @@ export function apiCompany(changes: Partial<Company> = {}): Company {
     name: 'Acme Cloud',
     companyTypeId: 2,
     companyType: 'Product-based',
+    isFromApi: false,
+    atsType: 'greenhouse',
     slug: 'acmecloud',
+    host: null,
+    site: null,
     website: null,
     isActive: true,
     openJobs: 12,
@@ -40,6 +50,99 @@ export function apiCompany(changes: Partial<Company> = {}): Company {
     isFailing: false,
     createdAt: ago(100),
     ...changes,
+  };
+}
+
+export function apiJobApi(changes: Partial<JobApi> = {}): JobApi {
+  return {
+    code: 'adzuna',
+    name: 'Adzuna',
+    isEnabled: true,
+    appId: { isSet: false, isReadable: true, ending: null },
+    apiKey: { isSet: false, isReadable: true, ending: null },
+    needsAppId: false,
+    callsPerRun: 25,
+    monthlyLimit: 2500,
+    callsThisMonth: 0,
+    defaultCallsPerRun: 25,
+    defaultMonthlyLimit: 2500,
+    searchCount: 16,
+    openJobs: 0,
+    lastRunAt: null,
+    lastStatus: null,
+    lastError: null,
+    lastCalls: 0,
+    lastJobs: 0,
+    lastNewJobs: 0,
+    consecutiveFailures: 0,
+    ...changes,
+  };
+}
+
+const apiBoard = (code: JobApi['code'], name: string, openJobs: number) =>
+  apiJobApi({
+    code,
+    name,
+    appId: null,
+    apiKey: null,
+    callsPerRun: 0,
+    monthlyLimit: null,
+    defaultCallsPerRun: 0,
+    defaultMonthlyLimit: null,
+    searchCount: 0,
+    openJobs,
+  });
+
+export function apiJobSearch(): JobSearchAnswer {
+  const values: JobSearchValues = {
+    searchTerms: ['software developer', 'data analyst'],
+    countries: ['in', 'us'],
+    locations: ['India', 'Remote'],
+    maxAgeDays: 3,
+    resultsPerPage: 50,
+    keepDays: 14,
+  };
+  return {
+    settings: values,
+    defaults: values,
+    ranges: {
+      searchTerms: { min: 1, max: 50 },
+      locations: { min: 1, max: 20 },
+      maxAgeDays: { min: 1, max: 30 },
+      resultsPerPage: { min: 10, max: 50 },
+      keepDays: { min: 3, max: 60 },
+      callsPerRun: { min: 1, max: 100 },
+      monthlyLimit: { min: 1, max: 1_000_000 },
+      countries: ['de', 'gb', 'in', 'us'],
+    },
+    runsPerDay: 3,
+    apis: [
+      apiJobApi({ needsAppId: true, callsThisMonth: 1240 }),
+      apiJobApi({
+        code: 'google_jobs',
+        name: 'Google Jobs',
+        appId: null,
+        apiKey: { isSet: true, isReadable: true, ending: 'ab12' },
+        callsPerRun: 2,
+        monthlyLimit: 250,
+        defaultCallsPerRun: 2,
+        defaultMonthlyLimit: 250,
+        searchCount: 4,
+        openJobs: 31,
+        lastRunAt: ago(2),
+        lastStatus: 'failed',
+        lastError: 'Google Jobs (SerpApi) answered 401 (check the key)',
+        lastCalls: 1,
+        consecutiveFailures: 2,
+      }),
+      apiJobApi({ code: 'jsearch', name: 'JSearch', appId: null, callsPerRun: 1, monthlyLimit: 100, defaultCallsPerRun: 1, defaultMonthlyLimit: 100, searchCount: 4 }),
+      apiBoard('greenhouse', 'Greenhouse', 900),
+      apiJobApi({ code: 'bright_data', name: 'Bright Data', callsPerRun: 55, monthlyLimit: 5000, defaultCallsPerRun: 55, defaultMonthlyLimit: 5000, searchCount: 4 }),
+      apiBoard('lever', 'Lever', 12),
+      apiBoard('ashby', 'Ashby', 0),
+      apiBoard('smartrecruiters', 'SmartRecruiters', 0),
+      apiBoard('workday', 'Workday', 1),
+    ],
   };
 }
 
@@ -315,6 +418,7 @@ export function fakeAdminApi({
       providerPaymentId: 'pay_2',
     }),
   ],
+  jobSearch = apiJobSearch(),
 }: {
   companies?: Company[];
   roles?: Role[];
@@ -322,6 +426,7 @@ export function fakeAdminApi({
   users?: AdminUser[];
   activity?: ActivityChange[];
   payments?: Payment[];
+  jobSearch?: JobSearchAnswer;
 } = {}) {
   const state = {
     companies: [...companies],
@@ -336,6 +441,10 @@ export function fakeAdminApi({
     fetchRefusal: null as string | null,
     /** When set, the API refuses to save the limits with this reason. */
     limitsRefusal: null as string | null,
+    jobSearch,
+    /** When set, the API refuses to save what to search for with this reason. */
+    jobSearchRefusal: null as string | null,
+    jobApiTest: { works: true, search: 'software developer in IN', jobs: 50, matching: 41, error: null, callsThisMonth: 1241 } as JobApiTest,
   };
 
   const handle = (method: string, url: URL, body: Record<string, unknown>): Response => {
@@ -356,6 +465,7 @@ export function fakeAdminApi({
         .filter((c) => `${c.name} ${c.slug}`.toLowerCase().includes(search))
         .filter((c) => !q.has('typeId') || c.companyTypeId === Number(q.get('typeId')))
         .filter((c) => !q.has('active') || String(c.isActive) === q.get('active'))
+        .filter((c) => !q.has('fromApi') || String(c.isFromApi) === q.get('fromApi'))
         .filter((c) => !q.has('failing') || String(c.isFailing) === q.get('failing'))
         .sort((a, b) => a.name.localeCompare(b.name));
       const size = Number(q.get('pageSize'));
@@ -383,6 +493,7 @@ export function fakeAdminApi({
         }),
         ...(body as Partial<Company>),
         companyType: type.name,
+        isFromApi: body.atsType === 'api',
       });
       state.companies = old
         ? state.companies.map((c) => (c.id === id ? saved : c))
@@ -462,6 +573,36 @@ export function fakeAdminApi({
       if (state.limitsRefusal) return problem(400, state.limitsRefusal);
       state.limits = body as typeof state.limits;
       return answer();
+    }
+    if (path === '/api/admin/job-search') {
+      if (method === 'PUT') {
+        if (state.jobSearchRefusal) return problem(400, state.jobSearchRefusal);
+        state.jobSearch = { ...state.jobSearch, settings: body as unknown as JobSearchValues };
+      }
+      return Response.json(state.jobSearch);
+    }
+    if (path.startsWith('/api/admin/job-apis/')) {
+      const code = path.split('/')[4];
+      if (path.endsWith('/test')) return Response.json(state.jobApiTest);
+      const key = (old: SavedKey | null, value: unknown): SavedKey | null =>
+        typeof value !== 'string'
+          ? old
+          : { isSet: value !== '', isReadable: true, ending: value.length >= 16 ? value.slice(-4) : null };
+      const apis = state.jobSearch.apis.map((api) =>
+        api.code !== code
+          ? api
+          : {
+              ...api,
+              isEnabled: (body.isEnabled as boolean | undefined) ?? api.isEnabled,
+              callsPerRun: (body.callsPerRun as number | undefined) ?? api.callsPerRun,
+              monthlyLimit:
+                body.monthlyLimit === undefined ? api.monthlyLimit : (body.monthlyLimit as number) || null,
+              appId: key(api.appId, body.appId),
+              apiKey: key(api.apiKey, body.apiKey),
+            }
+      );
+      state.jobSearch = { ...state.jobSearch, apis };
+      return Response.json(state.jobSearch);
     }
     if (path === '/api/admin/payments') {
       const q = url.searchParams;

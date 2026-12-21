@@ -9,11 +9,21 @@ public class WorkModeClassifierTests
     [InlineData("Bengaluru", "Engineer (Remote)", "remote")]
     [InlineData("Hybrid - Pune", "Engineer", "hybrid")]
     [InlineData("Remote or hybrid, London", "Engineer", "hybrid")]
-    [InlineData("San Francisco, CA", "Engineer", "onsite")]
+    [InlineData("San Francisco, CA", "Engineer", "unknown")]
+    [InlineData("Pune (On-site)", "Engineer", "onsite")]
+    [InlineData("Pune", "Engineer, in office", "onsite")]
     [InlineData(null, "Engineer", "unknown")]
     [InlineData("  ", "Engineer", "unknown")]
     public void Classifies_from_location_and_title(string? location, string title, string expected) =>
         Assert.Equal(expected, WorkModeClassifier.Classify(location, title));
+
+    [Theory]
+    [InlineData("hybrid", "hybrid,unknown")]
+    [InlineData("remote,onsite", "remote,onsite,unknown")]
+    [InlineData("remote", "remote")]
+    [InlineData("", "")]
+    public void A_job_that_does_not_say_its_work_mode_is_for_hybrid_and_onsite(string chosen, string expected) =>
+        Assert.Equal(expected, string.Join(',', WorkModeClassifier.ModesFor(chosen.Split(',', StringSplitOptions.RemoveEmptyEntries))));
 }
 
 public class HtmlTextTests

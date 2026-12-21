@@ -64,16 +64,23 @@ public sealed class HealthAdmin(AppDbContext db, ActivityAdmin activityLog, ICon
             .Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct);
         var usersByPlan = plans.ToDictionary(p => p.Value, p => byPlan.FirstOrDefault(x => x.Key == p.Key)?.Count ?? 0);
 
-        var companyCounts = await db.Companies.AsNoTracking().GroupBy(_ => 1).Select(g => new CompanyCounts(
+        var jobApis = await db.JobApis.AsNoTracking().OrderBy(a => a.Code).ToListAsync(ct);
+        var readBoards = jobApis.Where(a => JobApi.Boards.Contains(a.Code) && a.IsEnabled).Select(a => a.Code).ToList();
+        var searchApis = jobApis.Where(a => !JobApi.Boards.Contains(a.Code) && a.IsEnabled).ToList();
+
+        // Only companies with a board: the ones the job search APIs brought are not fetched themselves.
+        var companyCounts = await db.Companies.AsNoTracking().Where(c => c.AtsType != Company.FromApi).GroupBy(_ => 1).Select(g => new CompanyCounts(
                 g.Count(),
                 g.Count(c => c.IsActive),
                 g.Count(c => !c.IsActive),
                 g.Count(c => c.IsActive && c.ConsecutiveFailures >= failureThreshold)))
             .SingleOrDefaultAsync(ct) ?? new CompanyCounts(0, 0, 0, 0);
         var failing = await db.Companies.AsNoTracking()
-            .Where(c => c.IsActive && c.ConsecutiveFailures >= failureThreshold)
+            .Where(c => readBoards.Contains(c.AtsType) && c.IsActive && c.ConsecutiveFailures >= failureThreshold)
             .OrderByDescending(c => c.ConsecutiveFailures).ThenBy(c => c.Name).Take(FailingListLimit)
             .Select(c => new { c.Id, c.Name, c.ConsecutiveFailures, c.LastError }).ToListAsync(ct);
+
+        var hasBoardToRead = await db.Companies.AnyAsync(c => c.IsActive && readBoards.Contains(c.AtsType), ct);
 
         var runs = await db.FetchRuns.AsNoTracking().OrderByDescending(r => r.StartedAt).ThenByDescending(r => r.Id)
             .Take(RecentRunCount)
@@ -114,8 +121,15 @@ public sealed class HealthAdmin(AppDbContext db, ActivityAdmin activityLog, ICon
             attention.Add(new("workers-disabled", "warning", "The workers are switched off (Workers:Enabled), so nothing is fetched or sent.", null, null));
         if (workersEnabled && !emailConfigured)
             attention.Add(new("email-not-configured", "error", "Email:FromAddress or Email:MessageIdDomain is empty, so the send worker sends nothing.", null, null));
-        if (companyCounts.Active == 0)
-            attention.Add(new("no-active-companies", "warning", "There is no active company, so the fetch worker has nothing to read.", null, null));
+        // Adzuna needs two: the app id and the key.
+        static bool HasKeys(JobApi a) => a.ApiKeyEncrypted is not null && (a.Code != JobApi.Adzuna || a.AppIdEncrypted is not null);
+        if (!hasBoardToRead && !searchApis.Any(HasKeys))
+            attention.Add(new("no-active-companies", "warning", "There is no active company and no job API with a key, so the fetch worker has nothing to read.", null, null));
+        foreach (var api in searchApis.Where(a => a.LastStatus == "failed"))
+            attention.Add(new("job-api-failing", "error",
+                $"{JobApi.NameOf(api.Code)} failed in the last {(api.ConsecutiveFailures == 1 ? "run" : $"{api.ConsecutiveFailures} runs")}{(api.LastError is null ? "" : ": " + api.LastError)}", "job_api", api.Code));
+        if (searchApis.Where(a => !HasKeys(a)).Select(a => JobApi.NameOf(a.Code)).ToList() is { Count: > 0 } withoutKey)
+            attention.Add(new("job-api-no-key", "info", $"{string.Join(", ", withoutKey)}: no key yet, so not used. Enter it under Settings.", "job_api", null));
         foreach (var c in failing)
             attention.Add(new("company-failing", "error",
                 $"{c.Name} failed {c.ConsecutiveFailures} fetches in a row{(c.LastError is null ? "" : ": " + c.LastError)}", "company", c.Id.ToString()));

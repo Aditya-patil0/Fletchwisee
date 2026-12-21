@@ -7,7 +7,9 @@ import {
   getCompanyTypes,
   resetCompanyFailures,
   saveCompany,
+  type BoardType,
   type Company,
+  type CompanyBoard,
   type CompanyDraft,
   type CompanyQuery,
   type CompanyType,
@@ -19,7 +21,7 @@ import { formatTimeAgo } from '../lib/timeAgo';
 import { FilterChips, Pagination, SearchBox, SidePanel, Switch, TextField } from './AdminControls';
 import { Dialog } from './Dialog';
 
-/** 'All', 'Failing', 'Inactive', or the name of a company type. */
+/** 'All', 'From job APIs', 'Failing', 'Inactive', or the name of a company type. */
 export type CompanyFilter = string;
 
 interface AdminCompaniesProps {
@@ -32,8 +34,54 @@ const PAGE_SIZE = 10;
 // Waits this long after the last key press before searching.
 const SEARCH_DELAY_MS = 300;
 
-/** The slug rule of the API: a Greenhouse board token. */
-const SLUG_PATTERN = /^[a-z0-9][a-z0-9_-]{0,98}$/;
+const FROM_APIS = 'From job APIs';
+
+const LOWER_SLUG = /^[a-z0-9][a-z0-9_-]{0,98}$/;
+const ANY_SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]{0,98}$/;
+const WORKDAY_HOST = /^[a-z0-9-]{1,63}\.wd\d{1,4}\.myworkdayjobs\.com$/;
+
+const BOARDS: Record<
+  BoardType,
+  { name: string; slugLabel: string; hint: string; pattern: RegExp; slugError: string }
+> = {
+  greenhouse: {
+    name: 'Greenhouse',
+    slugLabel: 'Greenhouse board slug',
+    hint: 'The last part of boards.greenhouse.io/…',
+    pattern: LOWER_SLUG,
+    slugError: 'Enter the board slug: lower case letters, numbers, - and _ only.',
+  },
+  lever: {
+    name: 'Lever',
+    slugLabel: 'Lever board slug',
+    hint: 'The part after jobs.lever.co/, with the same capital letters.',
+    pattern: ANY_SLUG,
+    slugError: 'Enter the board slug: letters, numbers, ., - and _ only.',
+  },
+  ashby: {
+    name: 'Ashby',
+    slugLabel: 'Ashby board slug',
+    hint: 'The part after jobs.ashbyhq.com/',
+    pattern: /^[A-Za-z0-9][A-Za-z0-9 ._&+-]{0,98}$/,
+    slugError: 'Enter the board slug as it is in the address, without slashes.',
+  },
+  smartrecruiters: {
+    name: 'SmartRecruiters',
+    slugLabel: 'SmartRecruiters board slug',
+    hint: 'The part after jobs.smartrecruiters.com/',
+    pattern: ANY_SLUG,
+    slugError: 'Enter the board slug: letters, numbers, ., - and _ only.',
+  },
+  workday: {
+    name: 'Workday',
+    slugLabel: 'Workday tenant',
+    hint: 'Usually the first part of the host, for example “acme”.',
+    pattern: LOWER_SLUG,
+    slugError: 'Enter the tenant: letters, numbers, - and _ only.',
+  },
+};
+
+const BOARD_TYPES = Object.keys(BOARDS) as BoardType[];
 
 /** The query for the API. The filters are chips, so only one applies at a time. */
 function toQuery(
@@ -45,6 +93,7 @@ function toQuery(
   const query: CompanyQuery = { search: search.trim(), page, pageSize: PAGE_SIZE };
   if (filter === 'Failing') query.failing = true;
   else if (filter === 'Inactive') query.active = false;
+  else if (filter === FROM_APIS) query.fromApi = true;
   else query.typeId = types.find((type) => type.name === filter)?.id;
   return query;
 }
@@ -113,7 +162,7 @@ export function AdminCompanies({ theme, initialFilter, onNotify }: AdminCompanie
     }
   };
 
-  const filters = ['All', ...(types ?? []).map((type) => type.name), 'Failing', 'Inactive'];
+  const filters = ['All', ...(types ?? []).map((type) => type.name), FROM_APIS, 'Failing', 'Inactive'];
   const rows = result?.items ?? [];
 
   return (
@@ -157,7 +206,7 @@ export function AdminCompanies({ theme, initialFilter, onNotify }: AdminCompanie
                 <tr className={`border-b text-[11px] uppercase ${mutedText} ${divider}`}>
                   <th className="px-4 py-3">Company</th>
                   <th className="px-3 py-3">Type</th>
-                  <th className="px-3 py-3">Greenhouse board</th>
+                  <th className="px-3 py-3">Job board</th>
                   <th className="px-3 py-3">Open jobs</th>
                   <th className="px-3 py-3">Last fetch</th>
                   <th className="px-3 py-3">Active</th>
@@ -178,15 +227,27 @@ export function AdminCompanies({ theme, initialFilter, onNotify }: AdminCompanie
                   >
                     <td className="px-4 py-3 font-semibold">{company.name}</td>
                     <td className="px-3 py-3">{company.companyType}</td>
-                    <td className="px-3 py-3">{company.slug}</td>
+                    <td className="px-3 py-3">
+                      {company.atsType === 'api' ? (
+                        <span className={mutedText}>From a job API</span>
+                      ) : (
+                        <>
+                          {company.slug}
+                          {company.site && ` / ${company.site}`}{' '}
+                          <span className={`text-[11.5px] ${mutedText}`}>
+                            {BOARDS[company.atsType].name}
+                          </span>
+                        </>
+                      )}
+                    </td>
                     <td className="px-3 py-3 tabular-nums">{company.openJobs}</td>
                     <td className="px-3 py-3">
-                      <FetchStatus company={company} />
+                      {company.isFromApi ? '—' : <FetchStatus company={company} />}
                     </td>
                     <td className="px-3 py-3">
                       <Switch
                         theme={theme}
-                        label={`Fetch jobs from ${company.name}`}
+                        label={`${company.isFromApi ? 'Show' : 'Fetch'} jobs from ${company.name}`}
                         checked={company.isActive}
                         onChange={(isActive) => void handleToggle(company, isActive)}
                       />
@@ -264,7 +325,10 @@ export function AdminCompanies({ theme, initialFilter, onNotify }: AdminCompanie
 function toDraft(company: Company): CompanyDraft {
   return {
     name: company.name,
+    atsType: company.atsType,
     slug: company.slug,
+    host: company.host,
+    site: company.site,
     companyTypeId: company.companyTypeId,
     website: company.website,
     isActive: company.isActive,
@@ -296,14 +360,22 @@ interface CompanyFormProps {
   onDeleted: (name: string) => void;
 }
 
-type FormErrors = Partial<Record<'name' | 'slug' | 'website' | 'form', string>>;
+type FormErrors = Partial<Record<'name' | 'slug' | 'host' | 'site' | 'website' | 'form', string>>;
+
+function boardErrors({ atsType, slug, host, site }: CompanyBoard): FormErrors {
+  const errors: FormErrors = {};
+  if (atsType === 'api') return errors;
+  if (!BOARDS[atsType].pattern.test(slug)) errors.slug = BOARDS[atsType].slugError;
+  if (atsType !== 'workday') return errors;
+  if (!WORKDAY_HOST.test(host ?? '')) errors.host = 'Enter the host, like acme.wd5.myworkdayjobs.com';
+  if (!ANY_SLUG.test(site ?? '')) errors.site = 'Enter the site: letters, numbers, ., - and _ only.';
+  return errors;
+}
 
 /** The checks that need no database. The API checks again, and also that the name and slug are free. */
 function validate(draft: CompanyDraft): FormErrors {
-  const errors: FormErrors = {};
+  const errors = boardErrors(draft);
   if (!draft.name) errors.name = 'Enter the company name.';
-  if (!SLUG_PATTERN.test(draft.slug))
-    errors.slug = 'Enter the board slug: lower case letters, numbers, - and _ only.';
   if (draft.website && !/^https?:\/\/\S+\.\S+$/i.test(draft.website))
     errors.website = 'Enter a full address, starting with https://';
   return errors;
@@ -316,7 +388,10 @@ function CompanyForm({ theme, types, company, onClose, onSaved, onDeleted }: Com
       ? toDraft(company)
       : {
           name: '',
+          atsType: 'greenhouse',
           slug: '',
+          host: null,
+          site: null,
           companyTypeId: (types.find((type) => type.code === 'product') ?? types[0])?.id ?? 0,
           website: null,
           isActive: true,
@@ -326,11 +401,18 @@ function CompanyForm({ theme, types, company, onClose, onSaved, onDeleted }: Com
   const [busy, setBusy] = useState<'save' | 'check' | 'reset' | 'delete' | null>(null);
   const [slugResult, setSlugResult] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const isFromApi = draft.atsType === 'api';
+  const board = draft.atsType === 'api' ? null : BOARDS[draft.atsType];
 
   const update = (changes: Partial<CompanyDraft>) => {
     setDraft({ ...draft, ...changes });
     setErrors({});
-    if ('slug' in changes) setSlugResult(null);
+    if (['atsType', 'slug', 'host', 'site'].some((key) => key in changes)) setSlugResult(null);
+  };
+
+  const chooseBoard = (atsType: CompanyBoard['atsType']) => {
+    if (atsType === 'api') update({ atsType, slug: company?.slug ?? '' });
+    else update({ atsType, slug: isFromApi ? '' : draft.slug });
   };
 
   /** Runs one request, and shows its error in the form. */
@@ -344,12 +426,18 @@ function CompanyForm({ theme, types, company, onClose, onSaved, onDeleted }: Com
     setBusy(null);
   };
 
-  const cleaned = (): CompanyDraft => ({
-    ...draft,
-    name: draft.name.trim(),
-    slug: draft.slug.trim().toLowerCase(),
-    website: draft.website?.trim() || null,
-  });
+  const cleaned = (): CompanyDraft => {
+    const isWorkday = draft.atsType === 'workday';
+    const slug = draft.slug.trim();
+    return {
+      ...draft,
+      name: draft.name.trim(),
+      slug: isWorkday || draft.atsType === 'greenhouse' ? slug.toLowerCase() : slug,
+      host: isWorkday ? (draft.host ?? '').trim().toLowerCase() : null,
+      site: isWorkday ? (draft.site ?? '').trim() : null,
+      website: draft.website?.trim() || null,
+    };
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -364,14 +452,16 @@ function CompanyForm({ theme, types, company, onClose, onSaved, onDeleted }: Com
   };
 
   const handleCheck = () => {
-    const slug = cleaned().slug;
-    if (!SLUG_PATTERN.test(slug)) return setErrors(validate(cleaned()));
+    const values = cleaned();
+    const found = boardErrors(values);
+    setErrors(found);
+    if (Object.keys(found).length > 0) return;
     void run('check', async () => {
-      const check = await checkSlug(slug);
+      const check = await checkSlug(values);
       setSlugResult(
         check.found
-          ? `Found on Greenhouse, with ${check.jobCount} open ${check.jobCount === 1 ? 'job' : 'jobs'}.`
-          : `Not found on Greenhouse${check.error ? `: ${check.error}` : '.'}`
+          ? `Found on ${board?.name}, with ${check.jobCount} open ${check.jobCount === 1 ? 'job' : 'jobs'}.`
+          : `Not found on ${board?.name}${check.error ? `: ${check.error}` : '.'}`
       );
     });
   };
@@ -400,31 +490,76 @@ function CompanyForm({ theme, types, company, onClose, onSaved, onDeleted }: Com
             ))}
           </select>
         </label>
-        <div>
-          <TextField
-            theme={theme}
-            label="Greenhouse board slug"
-            value={draft.slug}
-            onChange={(slug) => update({ slug })}
-            hint="The last part of boards.greenhouse.io/…"
-            error={errors.slug}
-          />
-          <div className="mt-1.5 flex items-center gap-2">
-            <button
-              type="button"
-              onClick={handleCheck}
-              disabled={busy !== null}
-              className={`h-7 shrink-0 cursor-pointer rounded-[7px] border px-3 text-[12px] font-semibold disabled:opacity-60 ${button}`}
-            >
-              {busy === 'check' ? 'Checking…' : 'Check board'}
-            </button>
-            {slugResult && (
-              <p role="status" className={`text-[11.5px] ${mutedText}`}>
-                {slugResult}
-              </p>
-            )}
+        <label className="block text-[12px] font-semibold">
+          Job board
+          <select
+            value={draft.atsType}
+            onChange={(e) => chooseBoard(e.target.value as CompanyBoard['atsType'])}
+            className={`mt-1 h-[38px] w-full rounded-[9px] border px-3 text-[13px] font-normal focus:outline-none focus:ring-2 focus:ring-[#5B45F5] ${input}`}
+          >
+            {company?.isFromApi && <option value="api">None, from a job API</option>}
+            {BOARD_TYPES.map((type) => (
+              <option key={type} value={type}>
+                {BOARDS[type].name}
+              </option>
+            ))}
+          </select>
+        </label>
+        {!board ? (
+          <p className={`text-[12px] ${mutedText}`}>
+            A job search API brought this company. Its type is “Other” until you choose one: jobs of
+            type “Other” go to every user with a matching role. To read its own board instead, choose
+            the job board it uses.
+          </p>
+        ) : (
+          <div>
+            <div className="space-y-3.5">
+              {draft.atsType === 'workday' && (
+                <TextField
+                  theme={theme}
+                  label="Workday host"
+                  value={draft.host ?? ''}
+                  onChange={(host) => update({ host })}
+                  hint="For example acme.wd5.myworkdayjobs.com"
+                  error={errors.host}
+                />
+              )}
+              <TextField
+                theme={theme}
+                label={board.slugLabel}
+                value={draft.slug}
+                onChange={(slug) => update({ slug })}
+                hint={board.hint}
+                error={errors.slug}
+              />
+              {draft.atsType === 'workday' && (
+                <TextField
+                  theme={theme}
+                  label="Workday site"
+                  value={draft.site ?? ''}
+                  onChange={(site) => update({ site })}
+                  hint="The part of the address after the host and the language, for example “Careers”."
+                  error={errors.site}
+                />
+              )}
+            </div>
+            <div className="mt-1.5 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleCheck}
+                disabled={busy !== null}
+                className={`h-7 shrink-0 cursor-pointer rounded-[7px] border px-3 text-[12px] font-semibold disabled:opacity-60 ${button}`}
+              >
+                {busy === 'check' ? 'Checking…' : 'Check board'}
+              </button>
+              {slugResult && (
+                <p role="status" className={`text-[11.5px] ${mutedText}`}>
+                  {slugResult}
+                </p>
+              )}
+            </div>
           </div>
-        </div>
+        )}
         <TextField
           theme={theme}
           label="Website (optional)"
@@ -436,7 +571,9 @@ function CompanyForm({ theme, types, company, onClose, onSaved, onDeleted }: Com
         <div className="flex items-center justify-between gap-3">
           <div>
             <p className="text-[12.5px] font-semibold">Active</p>
-            <p className={`text-[11.5px] ${mutedText}`}>Fetch jobs automatically</p>
+            <p className={`text-[11.5px] ${mutedText}`}>
+              {isFromApi ? 'Off hides its jobs and brings no new ones' : 'Fetch jobs automatically'}
+            </p>
           </div>
           <Switch
             theme={theme}

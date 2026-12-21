@@ -47,10 +47,29 @@ export interface Dashboard {
   jobs: DashboardJob[];
   /** True if more jobs match than `jobs` holds. */
   hasMoreJobs: boolean;
+  hasMoreOtherJobs: boolean;
   recentAlerts: RecentAlert[];
   billing: Billing;
   /** True while an on-demand email was asked for and has not been sent yet. */
   onDemandPending: boolean;
+}
+
+interface ApiJob {
+  id: number;
+  title: string;
+  company: string;
+  /** "other" for a company a job search API brought, which users cannot choose. */
+  companyType: CompanyTypeId | 'other';
+  location: string | null;
+  workMode: string;
+  url: string;
+  summary: string | null;
+  postedAt: string;
+  /** Where it was found, for example "greenhouse" or "adzuna". */
+  source?: string;
+  matches: boolean;
+  saved: boolean;
+  applied: boolean;
 }
 
 /** The answer of the API. See `Dashboard.cs`. */
@@ -84,21 +103,10 @@ interface ApiDashboard {
   /** The alert times that are switched on, earliest first. */
   alertSlots?: AlertSlot[];
   roles: string[];
-  jobs: {
-    id: number;
-    title: string;
-    company: string;
-    companyType: CompanyTypeId;
-    location: string | null;
-    workMode: string;
-    url: string;
-    summary: string | null;
-    postedAt: string;
-    matches: boolean;
-    saved: boolean;
-    applied: boolean;
-  }[];
+  jobs: ApiJob[];
   hasMoreJobs: boolean;
+  otherJobs?: ApiJob[];
+  hasMoreOtherJobs?: boolean;
   recentAlerts: RecentAlert[];
   billing?: Billing;
   onDemandPending?: boolean;
@@ -120,7 +128,7 @@ function getMonogram(company: string): string {
   return (words.length > 1 ? words[0][0] + words[1][0] : company.slice(0, 2)).toUpperCase();
 }
 
-function toJob(job: ApiDashboard['jobs'][number]): DashboardJob {
+function toJob(job: ApiJob): DashboardJob {
   return {
     id: String(job.id),
     monogram: getMonogram(job.company),
@@ -130,19 +138,31 @@ function toJob(job: ApiDashboard['jobs'][number]): DashboardJob {
     city: job.location?.split(',')[0].trim() || 'Location not given',
     workMode: WORK_MODES[job.workMode],
     postedAgo: formatTimeAgo(job.postedAt),
-    category: COMPANY_TYPES.find((type) => type.id === job.companyType)?.label ?? job.companyType,
+    category: COMPANY_TYPES.find((type) => type.id === job.companyType)?.label ?? 'Other',
     summary: job.summary ?? '',
     // The address comes from a job board, so do not open anything but a web page.
     applyUrl: /^https?:\/\//i.test(job.url) ? job.url : undefined,
+    fromAdzuna: job.source === 'adzuna',
     isMatch: job.matches,
     isSaved: job.saved,
     isApplied: job.applied,
   };
 }
 
+const toOtherJob = (job: ApiJob): DashboardJob => ({ ...toJob(job), isOther: true });
+
+export function addJobs(known: DashboardJob[], added: DashboardJob[]): DashboardJob[] {
+  const knownIds = new Set(known.map((job) => job.id));
+  const otherIds = new Set(added.filter((job) => job.isOther).map((job) => job.id));
+  return [
+    ...known.map((job) => (otherIds.has(job.id) ? { ...job, isOther: true } : job)),
+    ...added.filter((job) => !knownIds.has(job.id)),
+  ];
+}
+
 /** Turns the answer of the API into what the screens use. */
 export async function readDashboard(response: Response): Promise<Dashboard> {
-  const { user, profile, preferences, skills, alertsEnabled, unsubscribed, alertSlots, jobs, ...rest } =
+  const { user, profile, preferences, skills, alertsEnabled, unsubscribed, alertSlots, jobs, otherJobs, ...rest } =
     (await response.json()) as ApiDashboard;
   setPlanLimits(rest.billing?.plans);
   setProfileLimits(rest.limits);
@@ -178,8 +198,9 @@ export async function readDashboard(response: Response): Promise<Dashboard> {
       alertsEnabled,
       unsubscribed,
     },
-    jobs: jobs.map(toJob),
+    jobs: addJobs(jobs.map(toJob), (otherJobs ?? []).map(toOtherJob)),
     ...rest,
+    hasMoreOtherJobs: rest.hasMoreOtherJobs ?? false,
     billing: rest.billing ?? NO_BILLING,
     onDemandPending: rest.onDemandPending ?? false,
   };
@@ -192,6 +213,15 @@ export async function getDashboard(): Promise<Dashboard | null> {
   } catch {
     return null;
   }
+}
+
+export async function getMoreJobs(
+  matches: boolean,
+  skip: number
+): Promise<{ jobs: DashboardJob[]; hasMore: boolean }> {
+  const response = await send(`/api/jobs?matches=${matches}&skip=${skip}`, { method: 'GET' });
+  const { jobs, hasMore } = (await response.json()) as { jobs: ApiJob[]; hasMore: boolean };
+  return { jobs: jobs.map(matches ? toJob : toOtherJob), hasMore };
 }
 
 /** Saves the given parts and returns the new dashboard: other preferences match other jobs. */

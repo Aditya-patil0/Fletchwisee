@@ -7,7 +7,9 @@ ASP.NET Core (.NET 8) `BackgroundService`s in `backend/src/JobAlert.Workers/`, u
 ## Architecture
 
 ```
-Greenhouse --> [W1 FETCH] --> jobs, job_roles, fetch_runs, companies
+Job boards of the companies, then Adzuna, JSearch, Bright Data, Google Jobs
+                  |
+             [W1 FETCH] --> jobs, job_roles, fetch_runs, companies
                   |
                   +--> notification_schedule (pending + user's time)        QUEUE 1
                             | claim (every 1 min)
@@ -39,7 +41,8 @@ Registration order (in `ServiceCollectionExtensions.AddJobAlertWorkers`): recove
 |---------|------|
 | `Workers` | `Enabled` |
 | `Fetch` | `SlotTimes` (06:00, 12:00, 17:00; empty means these), `TimeZone` Asia/Kolkata, `CheckIntervalSec` 60, `Concurrency` 5, `DelayMs` 150, `TimeoutSec` 20, `Retries` 3, `BackoffBaseMs` 500, `MaxLatenessHours` 2, `RetryFailedRunAfterMinutes` 15, `MaxRunsPerSlot` 3, `OrphanRunAfterMinutes` 60, `FirstFetchHours` 24, `FailureFlagThreshold` 5, `UpsertBatchSize` 200 |
-| `Greenhouse` | `BaseUrl` (https://boards-api.greenhouse.io/v1/boards), `UserAgent`, `DescriptionMaxChars` 20000. The client reads `TimeoutSec`, `Retries` and `BackoffBaseMs` from `Fetch` |
+| `Greenhouse` | `BaseUrl` (https://boards-api.greenhouse.io/v1/boards), `UserAgent`, `DescriptionMaxChars` 20000. All job boards read `TimeoutSec`, `Retries` and `BackoffBaseMs` from `Fetch`, and share `UserAgent` and `DescriptionMaxChars` |
+| `JobApis` | `TimeoutSec` 60, `Retries` 2, `BackoffBaseMs` 3000, `DelayMs` 2600 (pause between two searches of one API), `StopAfterFailures` 3, `AlertAfterRuns` 3. Technical values only: the keys, the switches and what is searched are in the database, and admins change them in the app |
 | `Prepare` | `IntervalSec` 60, `BatchSize` 50, `CutoffHours` 48, `MaxJobsPerEmail` 40, `MaxAttempts` 3, `BackoffMinutes` [1, 5, 15], `SendWhenNoJobs` true |
 | `Send` | `IntervalSec` 150, `BatchSize` 20, `RatePerSec` 10, `MaxAttempts` 5, `BackoffMinutes` [1, 5, 15, 30, 60] (last value repeats), `DailyLimit` 300, `MaxAgeHours` 3 |
 | `Email` | `Provider` (Brevo), `FromAddress`, `FromName`, `MessageIdDomain`, `Smtp`: `Host` smtp-relay.brevo.com, `Port` 587, `SecureSocketOptions` StartTls, `Username`, `Password` (SMTP key), `TimeoutSec` 30. Secrets come from `Email__Smtp__Username` and `Email__Smtp__Password` |
@@ -74,13 +77,13 @@ Run A to F in one transaction, in that order. Log one summary line with all coun
 | Step | Action |
 |------|--------|
 | 1 | Insert `fetch_runs` (`running`, slot) |
-| 2 | Load companies `WHERE is_active = true` |
-| 3 | Per company, up to 5 in parallel, 100 to 200 ms between request starts, 20 s timeout, up to 3 retries with exponential backoff on 429 and 5xx: `IJobSource.GetJobsAsync(company)` (Greenhouse implementation) |
+| 2 | Load companies with a board `WHERE is_active = true`. Only the kinds of boards that are switched on (`job_apis`) |
+| 3 | Per company, up to 5 in parallel, 100 to 200 ms between request starts, 20 s timeout, up to 3 retries with exponential backoff on 429 and 5xx: `IJobSource.GetJobsAsync(company)`, see [Job boards](#job-boards) |
 | 4 | Upsert jobs: `INSERT ... ON CONFLICT (company_id, external_id) DO UPDATE SET last_seen_at = now(), is_active = true` (raw SQL, in batches) |
 | 5 | Mark vanished jobs: `UPDATE jobs SET is_active=false WHERE company_id=@c AND last_seen_at < @runStartedAt`, only if that company's fetch succeeded |
 | 6 | Update the company: success sets `last_fetch_status='ok'`, `consecutive_failures=0`; failure sets `last_error` and increments `consecutive_failures`. At 5, flag for admin review |
 | 7 | In the same transaction as step 4: insert `job_roles` for the new jobs (matched by id, so back-dated old jobs are matched too) with the keyword match below. A known job whose title changed loses its old matches and is matched again |
-| 8 | Close the run: `finished_at`, status `success`, `partial` (some companies failed) or `failed` (all failed), plus totals |
+| 8 | Ask the [job search APIs](#job-search-apis), then close the run: `finished_at`, status `success`, `partial` (a company or an API had a problem) or `failed` (every company and every API failed), plus totals |
 | 9 | Plan the slot (only if the run is `success` or `partial`) |
 
 Step 7, store role matches, once per job and title. It is not left to the end of the run, because a run that stops in between would leave jobs that are never matched:
@@ -120,18 +123,63 @@ WHERE u.id = ns.user_id
 - **Parallel fetch, sequential write.** Up to `Concurrency` companies are fetched at once with `DelayMs` between starts; the DbContext is used by one company at a time as results arrive.
 - **Upsert.** One `INSERT ... SELECT FROM unnest(...) ON CONFLICT DO UPDATE ... RETURNING (xmax = 0)` per batch of `UpsertBatchSize`; the flag tells new rows from refreshed ones. `first_seen_at` and `posted_at` are kept on update. The statement returns the ids of the rows it inserted, and those ids feed step 7, with the ids of the jobs whose title changed.
 - **Old jobs are not "new".** `first_seen_at` is `now()` for a job posted within `FirstFetchHours` (or with a future date), and the job's own `posted_at` when it is older. W2 and the "new since last email" logic read `first_seen_at`, so a company's back catalogue, whether it arrives on the first fetch or the second, is stored but never emailed. A job with no posted date is skipped on a company's first fetch (its age is unknown) and stored as new on later ones. A failed first fetch leaves `last_fetched_at` empty.
-- **Greenhouse.** `GET {BaseUrl}/{slug}/jobs?content=true`, one call per company (a big board is several MB). `posted_at` is `first_published`, else `updated_at`. The description is decoded and stripped to plain text, cut to `DescriptionMaxChars`. `work_mode` is guessed from the location and title (hybrid, remote, onsite, or unknown with no location). For a remote job `RemoteRegions` reads where it is open to: "Remote - US" is US, "Remote, APAC" is the countries of that region, "Remote" is anywhere. A place it does not know is stored as `ZZ` and shown only to users who chose that city. Jobs without an id, title or http(s) link are skipped. 429, 5xx, timeouts and connection errors are retried `Retries` times with backoff (and `Retry-After`); 404 and other 4xx are not. NUL characters (which Postgres cannot store) are removed from text fields, and the HTML-to-text regexes have a 1 s timeout so odd markup cannot hang a run.
+- **Greenhouse.** `GET {BaseUrl}/{slug}/jobs?content=true`, one call per company (a big board is several MB). `posted_at` is `first_published`, else `updated_at`. The description is decoded and stripped to plain text, cut to `DescriptionMaxChars`. `work_mode` is guessed from the location and title (hybrid, remote, onsite, or unknown when they do not say it). For a remote job `RemoteRegions` reads where it is open to: "Remote - US" is US, "Remote, APAC" is the countries of that region, "Remote" is anywhere. A place it does not know is stored as `ZZ` and shown only to users who chose that city. Jobs without an id, title or http(s) link are skipped. 429, 5xx, timeouts and connection errors are retried `Retries` times with backoff (and `Retry-After`); 404 and other 4xx are not. NUL characters (which Postgres cannot store) are removed from text fields, and the HTML-to-text regexes have a 1 s timeout so odd markup cannot hang a run.
 - **Admin alert.** `Alerts/AdminAlerts` emails every active admin, through the same `IEmailSender`, when a problem starts: once in the run where a company reaches `FailureFlagThreshold` failures in a row (not again while it keeps failing), when every company failed, and when a run stops with an error. One email per run, with the details, what to do and a link to `/admin` (layout: [Email templates](#email-templates-w3-step-3)). Without `Email:FromAddress`, or without an active admin, the alert is only logged; it never stops the run. Alerts are not counted in `Send:DailyLimit`. The health page shows the same problems for as long as they last.
 - **Configuration binding.** `FetchOptions.SlotTimes` has no default items on purpose, because .NET configuration binding adds config items to an existing array and would double the list.
 - **Role keyword edits.** The matching SQL is `JobAlert.Infrastructure/Jobs/JobRoleMatcher`: `MatchJobsAsync` for the jobs of a run, `RebuildRoleAsync` for one role and the jobs first seen since a date. The admin roles API calls the second one when an admin changes a role's keywords or active switch, so the matches of the last 48 hours follow the edit at once (see [backend-architecture.md](backend-architecture.md#endpoints)).
 - **Companies.** Admins now add companies through `POST /api/admin/companies`; the next fetch run picks up an active one. No SQL needed.
+
+### Job boards
+
+`Infrastructure/Jobs/Boards`. `JobBoards` is the `IJobSource`; it hands each company to the `IJobBoard` of its `ats_type`. None needs a key, and each has its own switch under Settings.
+
+| Board | One company is | How it is read |
+|---|---|---|
+| Greenhouse | slug | one call, with descriptions |
+| Lever | slug, case-sensitive | one call: `GET api.lever.co/v0/postings/{slug}?mode=json` |
+| Ashby | slug | one call: `GET api.ashbyhq.com/posting-api/job-board/{slug}?includeCompensation=true`. Jobs that are not listed are left out |
+| SmartRecruiters | company id | `GET api.smartrecruiters.com/v1/companies/{id}/postings`, 100 a page, then one call per job for the details |
+| Workday | host, tenant, site | `POST https://{host}/wday/cxs/{tenant}/{site}/jobs`, 20 a page, one page at a time with a short pause, then one call per job for the details. At most 2,000 jobs, which is also where Workday's own count stops |
+
+- **Details.** SmartRecruiters and Workday give the description only per job, and a big company lists thousands. So the details are read only for jobs that are new (or have a new title) and whose title matches a role: at most 60 per company and run, 6 at once. The rest follow in the next runs. Jobs of these two boards that match no role are not stored.
+- **Closing jobs.** The same rule as Greenhouse: a job that is not in the list any more is closed. A stored job that is still listed but was not read again is in `JobSourceResult.StillOpen` and stays open. If one page of the list fails, the whole company counts as failed, so nothing is closed by mistake.
+- **Told to slow down (429).** Workday refuses an address that asks too fast. No more calls are made for that company in this run, and the jobs read so far are stored. The list is then not whole (`JobSourceResult.IsWholeList`), so only jobs not seen for 14 days are closed. If the first page or every detail is refused, the company counts as failed.
+- **SmartRecruiters does not say** that a company does not exist; it answers with an empty list. The board check of the admins therefore says "not found" for a company without jobs.
+- **Workday hosts** must be `*.wd<number>.myworkdayjobs.com`; no other host is ever called.
+
+**Found by itself.** After the searches, `Fetch/FoundBoards` looks at every link to apply of the jobs the APIs found, also those that match no role: `boards.greenhouse.io`, `job-boards.greenhouse.io`, `jobs.lever.co`, `jobs.ashbyhq.com`, `jobs.smartrecruiters.com` and `*.myworkdayjobs.com`. The company is added with that board, or gets it if it had none, and the next run reads the board. A company keeps the board it has, unless that failed `FailureFlagThreshold` times in a row. A company that an admin switched off stays off. Jobs with a link to a board that is read, or whose company is off, are not stored from the API, whatever name the API gives the company. When a board is read for the first time, the jobs the APIs had stored for that company are closed, and the board's own rows replace them; a job that was already emailed can then be emailed once more.
+
+### Job search APIs
+
+Keys, limits and costs of each source: [job-sources.md](job-sources.md).
+
+`Fetch/JobApiFetch`, called by `FetchProcessor` after the boards, in the same run and under the same lock. There is no extra worker, and W2 and W3 do not know where a job came from.
+
+| API | Code | One search is | Gives |
+|---|---|---|---|
+| Adzuna | `AdzunaApi` | a search word in a country | up to 50 jobs, with the start of the description |
+| JSearch (RapidAPI, `/search-v2`) | `JSearchApi` | "data analyst jobs in India" | about 10 jobs, full description |
+| Google Jobs (SerpApi) | `GoogleJobsApi` | "data analyst jobs in India" | about 10 jobs, full description, link to apply |
+| Bright Data | `BrightDataApi` | the same Google Jobs search, through Bright Data's SERP API (`POST https://ub.api.brightdata.com/request` with a zone, by default `serp_api1`) | about 10 jobs, description, links to apply |
+
+- **Settings.** Keys, switches, searches per run and what is searched are rows of `job_apis` and `job_search_settings`, read at the start of every run, so a change by an admin counts from the next fetch. An API that is off or has no key is skipped.
+- **Taking turns.** The list of searches is every search word with every place (14 words in 8 countries is 112 for Adzuna). A run makes `calls_per_run` of them and stores where it stopped (`next_position`), so the next run goes on there. With the first values Adzuna gets through its list in 5 runs, Bright Data in 2, Google Jobs in 35 and JSearch in 70.
+- **Monthly limit.** Before each search `JobApiBudget` counts the call in `job_api_calls` (month in UTC). When `monthly_limit` is reached, the API is skipped for the rest of the run, with the status `limit` and "Monthly limit reached". That is no failure: the run is not `partial` and nobody is emailed. Retries count as calls, and an API never tries again past its limit. The Test button counts too.
+- **One filter: our roles.** A job is kept when its title matches the keywords of an active role, the same phrase search that fills `job_roles` (`JobRoleMatcher.TitlesWithRoleAsync`). There is no filter for level, skills, salary or excluded words here.
+- **The same job twice.** The APIs have different ids for one job, so ours is made from the title and the city, and companies are compared without "Pvt", "Ltd", "Inc" and the like. A job found by two APIs is one row; the longer description stays, and Google Jobs is asked last so that its link to apply wins.
+- **Companies.** An unknown company is added with `ats_type` `api` and the type Other, whose jobs every user can get; an admin can give it a type or switch it off in the Catalog. A company with a job board that is read gets no jobs from the APIs, because the board is complete and tells when a job is gone. A company that is switched off stays off.
+- **New or old.** A job posted within `max_age_days` counts as new when it is first found, so it is emailed; an older one is stored with its posted date.
+- **Closing jobs.** A search does not say that a job is filled. An API job is closed when no search found it for `keep_days`. Jobs of a board are closed the same way while that kind of board is switched off.
+- **Problems.** 429, 5xx, timeouts and connection errors are retried `Retries` times. A refused key (401, 403) or a used-up limit (429 after the retries) stops that API for this run, and so do `StopAfterFailures` failed searches in a row; the other sources go on. The search is made again next time, unless the API did not understand it. An API whose every search failed in `AlertAfterRuns` runs in a row is emailed to the admins, once.
+- **Keys** are part of the address or a header, so the HTTP client logs nothing, follows no redirects, and keys are taken out of every error text.
+- **Adzuna's terms** ask to name "The Adzuna API" with a link wherever its jobs are shown. The emails do so in the footer when one of their jobs is from Adzuna, and the job details in the app do too.
 
 ### How W1 runs, in short
 
 1. **Start.** With `Workers:Enabled=true` the app starts W0 (migrations, repairs; it also fails `fetch_runs` stuck in `running`), then W1.
 2. **Trigger.** W1 wakes at startup and then every `Fetch:CheckIntervalSec` (60 s). Each wake-up only asks `SlotScheduler` "is a slot due?". There is no separate slot worker: the timer, the due check and the run all belong to W1. Most wake-ups find nothing due and do nothing.
 3. **Due.** A slot (morning 06:00, afternoon 12:00, evening 17:00 in `Fetch:TimeZone`) is due from its time until `MaxLatenessHours` later, unless it already succeeded today, is running, or has failed `MaxRunsPerSlot` times.
-4. **Run.** Take the advisory lock, then: create the `fetch_runs` row, load active companies, fetch each from Greenhouse (5 at a time), upsert jobs, deactivate vanished jobs, update each company, store `job_roles` for new jobs, close the run (`success`, `partial` or `failed`), and plan the slot (`notification_schedule` to `pending`). Release the lock.
+4. **Run.** Take the advisory lock, then: create the `fetch_runs` row, load active companies, read the job board of each (5 at a time), upsert jobs, deactivate vanished jobs, update each company, store `job_roles` for new jobs, ask the job search APIs, close the run (`success`, `partial` or `failed`), and plan the slot (`notification_schedule` to `pending`). Release the lock.
 5. **Hand-off.** W1 only writes tables. W2 reads the `pending` rows; W3 sends what W2 prepares.
 
 ### Changing, adding and testing slots
@@ -147,7 +195,8 @@ WHERE u.id = ns.user_id
 | Failure | Handling |
 |---------|----------|
 | One company fails | Record it and continue. Never stops the run |
-| All companies fail | Run `failed`, slot is not planned, the admins get an email |
+| All companies fail | The admins get an email. The run is `failed` and the slot is not planned, unless a job search API worked: then it is `partial` and the alerts go out |
+| A job search API fails | Run `partial`. The other sources are not affected; see [Job search APIs](#job-search-apis) |
 | Crash mid-run | W0 statement F marks the run failed, and the next minute's check retries the slot |
 
 ## W2: Prepare worker
@@ -179,10 +228,10 @@ This replaces `FOR UPDATE SKIP LOCKED`, which EF Core cannot express. The differ
 
 **Which jobs match.** All of these must hold:
 
-- The job has one of the user's roles (`job_roles`), and its company one of the user's company types.
+- The job has one of the user's roles (`job_roles`), and its company one of the user's company types, or the type Other (nobody has said yet what it is).
 - It is active, its company is not switched off, and it was first seen in the last 48 hours.
 - The user did not get it yet. The primary key of `user_job_deliveries` guarantees that no job is sent twice. A job that was stored late, that fits only since the user changed their preferences, or that was over the plan limit is still sent, as long as it is recent.
-- Work mode: one the user chose, if they chose any.
+- Work mode: one the user chose, if they chose any. A job that does not say it (`unknown`) counts for Hybrid and Onsite, not for Remote only.
 - Location: contains one of the user's cities, if they chose any. Only the part before the comma counts, because the user's "Pune, Maharashtra" is "Pune, India" on a job board. `PlaceNames` (Infrastructure/Jobs) adds the other names of a city (Bengaluru and Bangalore) and, for a whole state such as "Karnataka", its larger cities. A remote job does not need the city, but it must be open to the user's country (`jobs.remote_countries`): the country of their phone number, or India if they gave none. This holds also when they chose no city.
 - The title contains none of the excluded words, as whole words (`ExcludedWords`): "intern" does not leave out "International".
 - An email has at most `MaxJobsPerEmail` (40) jobs, also on a paid plan, because Gmail cuts an email off at 102 KB and the unsubscribe link is at the end. The jobs that do not fit stay new for the next email.
@@ -272,7 +321,9 @@ Every minute `ReceiptWorker` runs `PaymentReceipts` in its own scope, catching a
 
 Each run also clears `before_json` and `after_json` of activity entries about users who do not exist any more, so no name or email of a deleted account stays.
 
-Never deleted: users, payments, subscriptions, plans, companies, roles, open jobs, and saved or applied jobs. Deleting the "already emailed" rows is safe because the prepare worker only looks at jobs first seen in the last `Prepare:CutoffHours` (48). Insights and Health read at most 30 days. The cut-off uses the app clock; a few seconds do not matter here. Several instances may run it at once: a second run finds nothing to delete. A run that deletes anything logs one line with the counts.
+After the jobs, companies that a job search API brought and that have no job left are deleted too, if they are switched on and still have the type Other, so what an admin decided about a company stays.
+
+Never deleted: users, payments, subscriptions, plans, companies with a board, roles, open jobs, and saved or applied jobs. Deleting the "already emailed" rows is safe because the prepare worker only looks at jobs first seen in the last `Prepare:CutoffHours` (48). Insights and Health read at most 30 days. The cut-off uses the app clock; a few seconds do not matter here. Several instances may run it at once: a second run finds nothing to delete. A run that deletes anything logs one line with the counts.
 
 ## W7: Health monitor
 
@@ -350,6 +401,8 @@ Do not use the EF in-memory provider: it ignores `SKIP LOCKED`, partial indexes 
 | W1 | Upsert does not duplicate; vanished jobs set inactive; one failing company does not stop the run; `job_roles` created; slot plan converts timezones; `GREATEST(now())` when late; inactive users not planned; catch-up after a restart; advisory lock blocks a second instance |
 | W2 | Matching (role, company type, filters, excluded words); never repeats a job; sends jobs that were stored late or fit after a preference change; one job list per run; unknown timezone; free limit of 3 with correct `total_matches`; no jobs means no email; unique-key violation handled; a bad row does not stop the others; retry and giving up; two slots of one user; timezones; shutdown gives rows back; states, old city names and whole excluded words (`PlaceNamesTests`); the most jobs in one email; two workers never claim the same row (`PrepareProcessorTests`, needs Docker) |
 | W3 | Free vs pro template; automated-mail line present; retry and backoff; 5th failure releases the jobs; permanent error fails at once; pre-send unsubscribe and inactive checks; the unsubscribe link and header; idle without `App:PublicUrl`; stale email dropped; daily cap and who goes first; a run sends every batch; an accepted email stays accepted (`SmtpEmailSenderTests`, with a small mail server in the test); the longest email fits Gmail; two processors never claim the same row; provider faked via `IEmailSender` (`SendProcessorTests`, needs Docker) |
+| Job boards | Each board against an example of its answers, pages, which details are read, how many and how many at once, failures, the board in a link (`JobBoardTests`); jobs that are only listed stay open (`FetchProcessorTests`); boards found in links, switches per board (`JobApiFetchTests`) |
+| Job search APIs | The four clients against recorded forms of answers, retries, a refused key, no key in an error text (`JobSearchApiTests`); taking turns, the role filter, new companies, companies with a board or switched off, one job from two APIs, stopping, closing old jobs, run status, first values, the monthly limit (`JobApiFetchTests`, needs Docker). Not tested against the real services, which need an account |
 | End to end | Done (`EndToEndTests`, needs Docker): a fake Greenhouse with two companies and a fake email sender. Fetch, prepare and send for four users: a pro and a free user get their emails (all six jobs, and three of six with "+3 more"), an unsubscribed user is never planned, a user without a matching job gets nothing. Then the next run of the same slot sends nothing again |
 
 ## Build order

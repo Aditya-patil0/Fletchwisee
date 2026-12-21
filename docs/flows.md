@@ -22,7 +22,8 @@ flowchart LR
     W1 --> DB
     W2 --> DB
     W3 --> DB
-    W1 -->|HTTP| GH[Greenhouse<br/>Job Board API]
+    W1 -->|HTTP| GH[Job boards<br/>Greenhouse, Lever, Ashby,<br/>SmartRecruiters, Workday]
+    W1 -->|HTTP, with keys| JA[Job search APIs<br/>Adzuna, Google Jobs, JSearch, Bright Data]
     W3 -->|API| Mail[Email provider<br/>SES or Resend]
     Mail -->|bounce / complaint webhook| Api
     Google[Google sign-in] --> Api
@@ -58,7 +59,9 @@ Registration order: recovery, fetch, prepare, send. Workers are registered only 
 
 ```mermaid
 flowchart TD
-    GH[Greenhouse] -->|jobs per company| W1[W1 Fetch<br/>3 slot times a day]
+    GH[Job boards] -->|jobs per company| W1[W1 Fetch<br/>3 slot times a day]
+    JA[Adzuna, Google Jobs, JSearch, Bright Data] -->|jobs per search,<br/>kept when a role matches| W1
+    Set[(job_apis, job_search_settings<br/>changed by admins)] --> W1
     W1 -->|upsert| Jobs[(jobs)]
     W1 -->|role keyword match, once per job| JR[(job_roles)]
     W1 -->|log| FR[(fetch_runs)]
@@ -98,10 +101,11 @@ flowchart TD
     S6a --> More{More companies?}
     S6b --> More
     More -->|yes| S3
-    More -->|no| S8[8. close the run]
+    More -->|no| Api[ask the job search APIs that are on and have a key:<br/>the next searches of the list, up to the number per run<br/>and the monthly limit, keep jobs that match a role,<br/>add new companies, and the job boards their links show]
+    Api --> S8[8. close the run]
     S8 --> Res{Run status}
     Res -->|success or partial| S9[9. plan the slot:<br/>schedule rows idle or failed to pending]
-    Res -->|failed: all companies failed| Alert[do not plan, email the admins]
+    Res -->|failed: every company and API failed| Alert[do not plan, email the admins]
     S9 --> Unlock[release the advisory lock]
     Alert --> Unlock
     Unlock --> T
@@ -112,6 +116,8 @@ Notes:
 - The vanished-jobs update (step 5) runs only for companies whose fetch succeeded, so an outage never deactivates real jobs.
 - `next_run_at = GREATEST(now(), (today + local_time) AT TIME ZONE users.timezone)`: a fetch that finishes after the user's chosen time sends straight away instead of skipping the slot.
 - Catch-up: the timer checks "is a slot due and not yet run today", so a restart at 06:20 still runs the 06:00 fetch.
+
+- The job search APIs come after the boards, in the same run. How they take turns, what is stored and what happens on errors is in [workers.md](workers.md#job-search-apis).
 
 Slots, running W1 by hand and the local Podman recipe are in [workers.md](workers.md#how-w1-runs-in-short).
 
@@ -201,8 +207,8 @@ stateDiagram-v2
 stateDiagram-v2
     direction LR
     [*] --> running: W1 starts a slot
-    running --> success: all companies ok
-    running --> partial: some companies failed
+    running --> success: all sources ok
+    running --> partial: a company or API failed
     running --> failed: all failed
     running --> failed: recovery F, running more than 1 h
 ```
@@ -371,7 +377,8 @@ sequenceDiagram
 | Prepare (W2) | `JobAlert.Workers/Prepare/PrepareWorker.cs` and `PrepareProcessor.cs` | done |
 | Send (W3) | `JobAlert.Workers/Send/SendWorker.cs` and `SendProcessor.cs` | done; real Brevo smoke test pending |
 | Tables, constraints, indexes | `JobAlert.Infrastructure/Persistence/Configurations/*.cs` and `Migrations/` | done |
-| Greenhouse client, `IJobSource` | `JobAlert.Core/Jobs/IJobSource.cs`, `JobAlert.Infrastructure/Jobs/GreenhouseJobSource.cs` | done |
+| Job search APIs, `IJobSearchApi` | `JobAlert.Infrastructure/Jobs/Search/`, `JobAlert.Workers/Fetch/JobApiFetch.cs`, `ApiCompanies.cs`, `JobStore.cs`; `JobAlert.Api/Admin/JobSearchAdmin.cs`; `frontend/src/components/AdminJobApis.tsx` | done; the Test button passed with real keys for all four, a full fetch with them is pending |
+| Job boards, `IJobSource`, `IJobBoard` | `JobAlert.Core/Jobs/`, `JobAlert.Infrastructure/Jobs/GreenhouseJobSource.cs`, `JobAlert.Infrastructure/Jobs/Boards/`, `JobAlert.Workers/Fetch/FoundBoards.cs` | done |
 | `IEmailSender` and Brevo SMTP sender | `JobAlert.Core/Email/`, `JobAlert.Infrastructure/Email/SmtpEmailSender.cs` | done |
 | Google sign-in, session, admin role | `JobAlert.Api/Auth/`, `Controllers/AuthController.cs`, `MeController.cs`; `frontend/src/auth/`, `src/api/` | done; a test with a real Google client id is pending |
 | Onboarding, dashboard, saved jobs, account deletion | `JobAlert.Api/Profile/`, `Controllers/DashboardController.cs`; `frontend/src/api/dashboard.ts`, `src/App.tsx` | done |

@@ -19,8 +19,11 @@ export interface DashboardJob {
   summary: string;
   /** Page of the job at the company. Sample jobs have none. */
   applyUrl?: string;
-  /** False for a saved or applied job that does not match the preferences any more. */
+  /** Found through Adzuna, whose terms ask to name it with a link. */
+  fromAdzuna?: boolean;
+  /** False for a job that does not match the preferences (any more). */
   isMatch: boolean;
+  isOther?: boolean;
   isSaved: boolean;
   isApplied: boolean;
 }
@@ -35,6 +38,7 @@ export const CATEGORY_ORDER = [
   'Startups',
   'Startup',
   'Service-based',
+  'Other',
 ];
 
 type SampleJob = Omit<DashboardJob, 'isMatch' | 'isSaved' | 'isApplied'>;

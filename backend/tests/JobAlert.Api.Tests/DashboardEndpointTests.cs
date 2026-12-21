@@ -73,8 +73,8 @@ public class DashboardEndpointTests(PostgresFixture pg)
         return job.Id;
     }
 
-    private static string[] Titles(JsonElement dashboard) =>
-        dashboard.GetProperty("jobs").EnumerateArray().Select(j => j.GetProperty("title").GetString()!).ToArray();
+    private static string[] Titles(JsonElement dashboard, string list = "jobs") =>
+        dashboard.GetProperty(list).EnumerateArray().Select(j => j.GetProperty("title").GetString()!).ToArray();
 
     [Fact]
     public async Task Needs_a_session()
@@ -92,7 +92,7 @@ public class DashboardEndpointTests(PostgresFixture pg)
         Assert.Equal("asha@example.com", dashboard.GetProperty("user").GetProperty("email").GetString());
         foreach (var part in new[] { "profile", "preferences", "skills" })
             Assert.Equal(JsonValueKind.Null, dashboard.GetProperty(part).ValueKind);
-        Assert.Equal(9, dashboard.GetProperty("roles").GetArrayLength());
+        Assert.Equal(11, dashboard.GetProperty("roles").GetArrayLength());
         Assert.Empty(Titles(dashboard));
     }
 
@@ -358,6 +358,62 @@ public class DashboardEndpointTests(PostgresFixture pg)
     }
 
     [Fact]
+    public async Task Lists_the_other_open_jobs_with_the_users_roles_first()
+    {
+        await using var api = await NewApiAsync();
+        await using var db = api.NewContext();
+        await AddJobAsync(db, "Match", daysOld: 9);
+        await AddJobAsync(db, "Work mode not said", workMode: "unknown", daysOld: 10);
+        await AddJobAsync(db, "Other role", role: 5, daysOld: 1);
+        await AddJobAsync(db, "Other city", location: "Mumbai, India", daysOld: 4);
+        await AddJobAsync(db, "Onsite", workMode: "onsite", daysOld: 3);
+        await AddJobAsync(db, "Other company type", companyType: 1, daysOld: 5);
+        await AddJobAsync(db, "Closed", role: 5, active: false);
+        await AddJobAsync(db, "Too old", role: 5, daysOld: 31);
+        var client = await OnboardedClientAsync(api);
+
+        var dashboard = await GetAsync(client);
+
+        Assert.Equal(["Match", "Work mode not said"], Titles(dashboard));
+        Assert.Equal(["Onsite", "Other city", "Other company type", "Other role"], Titles(dashboard, "otherJobs"));
+        Assert.All(dashboard.GetProperty("otherJobs").EnumerateArray(), j => Assert.False(j.GetProperty("matches").GetBoolean()));
+        Assert.False(dashboard.GetProperty("hasMoreOtherJobs").GetBoolean());
+
+        await db.Companies.Where(c => c.CompanyTypeId == 1).ExecuteUpdateAsync(s => s.SetProperty(c => c.IsActive, false));
+        Assert.DoesNotContain("Other company type", Titles(await GetAsync(client), "otherJobs"));
+    }
+
+    [Fact]
+    public async Task Every_job_can_be_loaded_page_by_page()
+    {
+        await using var api = await NewApiAsync();
+        await using var db = api.NewContext();
+        for (var i = 0; i < 103; i++)
+        {
+            await AddJobAsync(db, $"Match {i}", daysOld: 1 + i / 100.0);
+            await AddJobAsync(db, $"Other {i}", role: 5, daysOld: 1 + i / 100.0);
+        }
+        var client = await OnboardedClientAsync(api);
+        Task<JsonElement> Page(bool matches, int skip) =>
+            client.GetFromJsonAsync<JsonElement>($"/api/jobs?matches={(matches ? "true" : "false")}&skip={skip}");
+
+        var dashboard = await GetAsync(client);
+        Assert.True(dashboard.GetProperty("hasMoreOtherJobs").GetBoolean());
+        foreach (var (matches, list, name) in new[] { (true, "jobs", "Match"), (false, "otherJobs", "Other") })
+        {
+            var rest = await Page(matches, 100);
+            Assert.False(rest.GetProperty("hasMore").GetBoolean());
+            Assert.Equal(Enumerable.Range(0, 103).Select(i => $"{name} {i}"), Titles(dashboard, list).Concat(Titles(rest)));
+            Assert.All(rest.GetProperty("jobs").EnumerateArray(), j => Assert.Equal(matches, j.GetProperty("matches").GetBoolean()));
+        }
+
+        Assert.Empty(Titles(await Page(false, 500)));
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/jobs?matches=false&skip=-1")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await api.CreateClient().GetAsync("/api/jobs")).StatusCode);
+        Assert.Empty(Titles(await (await api.SignedInClientAsync("owner")).GetFromJsonAsync<JsonElement>("/api/jobs")));
+    }
+
+    [Fact]
     public async Task Hides_the_jobs_of_a_company_that_is_switched_off()
     {
         await using var api = await NewApiAsync();
@@ -365,7 +421,9 @@ public class DashboardEndpointTests(PostgresFixture pg)
         await AddJobAsync(db, "Matching");
         await db.Companies.ExecuteUpdateAsync(s => s.SetProperty(c => c.IsActive, false));
 
-        Assert.Empty(Titles(await GetAsync(await OnboardedClientAsync(api))));
+        var dashboard = await GetAsync(await OnboardedClientAsync(api));
+        Assert.Empty(Titles(dashboard));
+        Assert.Empty(Titles(dashboard, "otherJobs"));
     }
 
     [Fact]
@@ -549,7 +607,7 @@ public class DashboardEndpointTests(PostgresFixture pg)
 
         Assert.Equal(100, dashboard.GetProperty("jobs").GetArrayLength());
         Assert.True(dashboard.GetProperty("hasMoreJobs").GetBoolean());
-        Assert.Equal(6, counter.Count); // one checks the session, five load the dashboard
+        Assert.Equal(7, counter.Count); // one checks the session, six load the dashboard
     }
 
     private sealed class QueryCounter : DbCommandInterceptor

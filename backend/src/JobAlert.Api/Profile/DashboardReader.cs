@@ -10,7 +10,7 @@ using Microsoft.Extensions.Options;
 namespace JobAlert.Api.Profile;
 
 /// <summary>
-/// Loads the whole dashboard with at most five queries, however much data the user has. All of them use an
+/// Loads the whole dashboard with at most six queries, however much data the user has. All of them use an
 /// index and read only the columns that are shown.
 /// </summary>
 public class DashboardReader(AppDbContext db, PhoneProtector phones, IOptions<RazorpayOptions> razorpay)
@@ -89,7 +89,7 @@ public class DashboardReader(AppDbContext db, PhoneProtector phones, IOptions<Ra
                 row.Roles[0].Name, row.Roles.ElementAtOrDefault(1)?.Name, preferences.WorkModes, preferences.PreferredLocations),
             preferences?.Experience is null ? null : new SkillDetails(
                 preferences.Skills, preferences.Experience, row.CompanyTypes.Select(t => t.Code).ToArray(), preferences.DreamCompanies, preferences.Qualification ?? ""),
-            row.AlertsEnabled, row.Unsubscribed, row.AlertSlots, roleNames, [], false, [],
+            row.AlertsEnabled, row.Unsubscribed, row.AlertSlots, roleNames, [], false, [], false, [],
             new BillingDetails(
                 razorpay.Value.AvailablePlans,
                 row.Subscription is null ? null : new SubscriptionDetails(
@@ -99,17 +99,17 @@ public class DashboardReader(AppDbContext db, PhoneProtector phones, IOptions<Ra
             row.OnDemandPending);
         if (!row.User.OnboardingCompleted || preferences is null) return dashboard;
 
-        // One more than is shown, to know whether there are more without counting them all.
-        var matching = Matching(preferences, row.Roles.Select(r => r.Id).ToArray(), row.CompanyTypes.Select(t => t.Id).ToArray(),
+        var filter = new JobFilter(preferences, row.Roles.Select(r => r.Id).ToArray(), row.CompanyTypes.Select(t => t.Id).ToArray(),
             row.PhoneCountry ?? RemoteRegions.DefaultCountry);
-        var jobs = await SelectJobs(matching, userId, matches: true).Take(MaxJobs + 1).ToListAsync(ct);
-        var hasMore = jobs.Count > MaxJobs;
-        if (hasMore) jobs.RemoveAt(MaxJobs);
+        var (jobs, hasMore) = await PageAsync(filter, userId, matches: true, 0, ct);
+        var (others, hasMoreOthers) = await PageAsync(filter, userId, matches: false, 0, ct);
 
         // Saved and applied jobs stay visible when they no longer match, so they are loaded separately.
         var marked = await SelectJobs(
-                db.Jobs.Where(j => db.UserJobs.Any(m => m.UserId == userId && m.JobId == j.Id)), userId, matches: false)
-            .Take(MaxMarkedJobs).ToListAsync(ct);
+                db.Jobs.Where(j => db.UserJobs.Any(m => m.UserId == userId && m.JobId == j.Id))
+                    .OrderByDescending(j => j.FirstSeenAt).ThenByDescending(j => j.Id).Take(MaxMarkedJobs),
+                userId, matches: false)
+            .ToListAsync(ct);
         jobs.AddRange(marked.ExceptBy(jobs.Select(j => j.Id), j => j.Id).ToList());
 
         var alerts = await db.EmailDeliveries.AsNoTracking()
@@ -119,8 +119,65 @@ public class DashboardReader(AppDbContext db, PhoneProtector phones, IOptions<Ra
             .Select(e => new RecentAlert(e.Id, e.SlotType, e.SentAt!.Value, e.JobCount))
             .ToListAsync(ct);
 
-        return dashboard with { Jobs = jobs, HasMoreJobs = hasMore, RecentAlerts = alerts };
+        return dashboard with
+        {
+            Jobs = jobs, HasMoreJobs = hasMore, OtherJobs = others, HasMoreOtherJobs = hasMoreOthers, RecentAlerts = alerts,
+        };
     }
+
+    public async Task<JobPage> GetJobsAsync(Guid userId, bool matches, int skip, CancellationToken ct)
+    {
+        var row = await (
+            from u in db.Users.AsNoTracking()
+            join p in db.UserPreferences on u.Id equals p.UserId
+            where u.Id == userId && u.OnboardingCompleted
+            select new
+            {
+                Preferences = p,
+                u.PhoneCountry,
+                RoleIds = db.UserRoles.Where(r => r.UserId == u.Id).Select(r => r.RoleId).ToList(),
+                CompanyTypeIds = db.UserCompanyTypes.Where(t => t.UserId == u.Id).Select(t => t.CompanyTypeId).ToList(),
+            }).SingleOrDefaultAsync(ct);
+        if (row is null) return new JobPage([], false);
+
+        var filter = new JobFilter(row.Preferences, [.. row.RoleIds], [.. row.CompanyTypeIds], row.PhoneCountry ?? RemoteRegions.DefaultCountry);
+        var (jobs, hasMore) = await PageAsync(filter, userId, matches, skip, ct);
+        return new JobPage(jobs, hasMore);
+    }
+
+    private sealed record JobFilter(UserPreferences Preferences, int[] RoleIds, short[] CompanyTypeIds, string Country);
+
+    private async Task<(List<DashboardJob> Jobs, bool HasMore)> PageAsync(
+        JobFilter filter, Guid userId, bool matches, int skip, CancellationToken ct)
+    {
+        var matching = Matching(filter.Preferences, filter.RoleIds, filter.CompanyTypeIds, filter.Country);
+        var ordered = matches
+            ? matching.OrderByDescending(j => j.FirstSeenAt).ThenByDescending(j => j.Id)
+            : Others(filter.Preferences, matching)
+                .OrderByDescending(j => db.JobRoleMatches.Any(m => m.JobId == j.Id && filter.RoleIds.Contains(m.RoleId)))
+                .ThenByDescending(j => j.FirstSeenAt).ThenByDescending(j => j.Id);
+
+        // One more than is shown, to know whether there are more without counting them all.
+        var jobs = await SelectJobs(ordered.Skip(skip).Take(MaxJobs + 1), userId, matches).ToListAsync(ct);
+        var hasMore = jobs.Count > MaxJobs;
+        if (hasMore) jobs.RemoveAt(MaxJobs);
+        return (jobs, hasMore);
+    }
+
+    private IQueryable<Job> Others(UserPreferences preferences, IQueryable<Job> matching)
+    {
+        var since = DateTimeOffset.UtcNow - MaxJobAge;
+        var jobs = db.Jobs.Where(j =>
+            j.IsActive && j.FirstSeenAt > since
+            && db.Companies.Any(c => c.Id == j.CompanyId && c.IsActive)
+            && !matching.Any(m => m.Id == j.Id));
+        return WithoutExcluded(jobs, preferences);
+    }
+
+    private static IQueryable<Job> WithoutExcluded(IQueryable<Job> jobs, UserPreferences preferences) =>
+        ExcludedWords.Pattern(preferences.ExcludedKeywords) is { } excluded
+            ? jobs.Where(j => !Regex.IsMatch(j.Title, excluded, RegexOptions.IgnoreCase))
+            : jobs;
 
     /// <summary>
     /// The active jobs for these preferences, by the same rules as the email alerts. An empty filter means no
@@ -132,10 +189,14 @@ public class DashboardReader(AppDbContext db, PhoneProtector phones, IOptions<Ra
         var jobs = db.Jobs.Where(j =>
             j.IsActive && j.FirstSeenAt > since
             && db.JobRoleMatches.Any(m => m.JobId == j.Id && roleIds.Contains(m.RoleId))
-            && db.Companies.Any(c => c.Id == j.CompanyId && c.IsActive && companyTypeIds.Contains(c.CompanyTypeId)));
+            && db.Companies.Any(c => c.Id == j.CompanyId && c.IsActive
+                && (companyTypeIds.Contains(c.CompanyTypeId) || c.CompanyTypeId == CompanyType.OtherId)));
 
-        if (preferences.WorkModes is { Length: > 0 } workModes)
+        if (preferences.WorkModes is { Length: > 0 } chosen)
+        {
+            var workModes = WorkModeClassifier.ModesFor(chosen);
             jobs = jobs.Where(j => workModes.Contains(j.WorkMode));
+        }
 
         var cities = Patterns(PlaceNames.For(preferences.PreferredLocations));
         var anyCity = cities.Length == 0;
@@ -143,9 +204,7 @@ public class DashboardReader(AppDbContext db, PhoneProtector phones, IOptions<Ra
             (j.WorkMode == "remote" ? j.RemoteCountries.Length == 0 || j.RemoteCountries.Contains(country) : anyCity)
             || cities.Any(c => EF.Functions.ILike(j.Location!, c)));
 
-        if (ExcludedWords.Pattern(preferences.ExcludedKeywords) is { } excluded)
-            jobs = jobs.Where(j => !Regex.IsMatch(j.Title, excluded, RegexOptions.IgnoreCase));
-        return jobs;
+        return WithoutExcluded(jobs, preferences);
     }
 
     /// <summary>ILIKE patterns that find the text anywhere, with its own % and _ taken literally.</summary>
@@ -153,18 +212,17 @@ public class DashboardReader(AppDbContext db, PhoneProtector phones, IOptions<Ra
         values.Select(v => $"%{v.Replace(@"\", @"\\").Replace("%", @"\%").Replace("_", @"\_")}%")
             .ToArray();
 
-    /// <summary>Newest first, with what this user marked.</summary>
+    /// <summary>The jobs in their order, with what this user marked.</summary>
     private IQueryable<DashboardJob> SelectJobs(IQueryable<Job> jobs, Guid userId, bool matches) =>
         from job in jobs.AsNoTracking()
         join company in db.Companies on job.CompanyId equals company.Id
         join type in db.CompanyTypes on company.CompanyTypeId equals type.Id
         join m in db.UserJobs.Where(m => m.UserId == userId) on job.Id equals m.JobId into marks
         from mark in marks.DefaultIfEmpty()
-        orderby job.FirstSeenAt descending, job.Id descending
         select new DashboardJob(
             job.Id, job.Title, company.Name, type.Code, job.Location, job.WorkMode, job.Url,
             job.DescriptionText == null ? null
                 : job.DescriptionText!.Length > SummaryLength ? job.DescriptionText!.Substring(0, SummaryLength) + "…" : job.DescriptionText,
             job.PostedAt ?? job.FirstSeenAt,
-            matches, mark != null && mark.IsSaved, mark != null && mark.AppliedAt != null);
+            job.Source, matches, mark != null && mark.IsSaved, mark != null && mark.AppliedAt != null);
 }

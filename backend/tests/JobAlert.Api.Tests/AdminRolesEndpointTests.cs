@@ -56,7 +56,7 @@ public class AdminRolesEndpointTests(PostgresFixture pg)
         Assert.Equal(HttpStatusCode.Forbidden, (await user.PostAsync(Url + "/1/backfill", null)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await user.DeleteAsync(Url + "/1")).StatusCode);
         await using var db = api.NewContext();
-        Assert.Equal(9, await db.Roles.CountAsync()); // only the seeded ones
+        Assert.Equal(11, await db.Roles.CountAsync()); // only the seeded ones
     }
 
     [Fact]
@@ -75,7 +75,7 @@ public class AdminRolesEndpointTests(PostgresFixture pg)
 
         var list = (await Json(await admin.GetAsync(Url))).EnumerateArray().ToList();
 
-        Assert.Equal(9, list.Count);
+        Assert.Equal(11, list.Count);
         Assert.Equal("Software Engineer", list[0].GetProperty("name").GetString()); // by sort order
         Assert.Equal("Backend Engineer", list[1].GetProperty("name").GetString());
         Assert.Equal(1, list[1].GetProperty("followers").GetInt32());
@@ -191,7 +191,7 @@ public class AdminRolesEndpointTests(PostgresFixture pg)
         Assert.Equal(HttpStatusCode.NotFound, (await admin.PutAsJsonAsync(Url + "/999", Body())).StatusCode);
 
         await using var db = api.NewContext();
-        Assert.Equal(9, await db.Roles.CountAsync());
+        Assert.Equal(11, await db.Roles.CountAsync());
         Assert.Equal(["frontend"], (await db.Roles.SingleAsync(r => r.Id == 2)).TitleKeywords);
     }
 
@@ -233,7 +233,7 @@ public class AdminRolesEndpointTests(PostgresFixture pg)
         Assert.Equal(HttpStatusCode.OK, deleted.StatusCode);
         Assert.Empty(await MatchesAsync(api, id));
         await using var db2 = api.NewContext();
-        Assert.Equal(9, await db2.Roles.CountAsync());
+        Assert.Equal(11, await db2.Roles.CountAsync());
         Assert.Contains("role.delete", await db2.AuditLogs.Select(a => a.Action).ToListAsync());
         Assert.Equal(HttpStatusCode.NotFound, (await admin.DeleteAsync($"{Url}/{id}")).StatusCode);
     }
@@ -260,7 +260,7 @@ public class AdminRolesEndpointTests(PostgresFixture pg)
         counter.Count = 0;
         var many = await Json(await client.GetAsync(Url));
 
-        Assert.Equal(49, many.GetArrayLength());
+        Assert.Equal(51, many.GetArrayLength());
         Assert.Equal(few, counter.Count);
         Assert.Equal(4, few); // session, roles, followers, matches
     }

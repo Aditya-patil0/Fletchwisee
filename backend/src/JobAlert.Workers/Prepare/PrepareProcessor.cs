@@ -284,13 +284,13 @@ public sealed class PrepareProcessor
     private static List<RecentJob> Match(
         DueSlot slot, List<RecentJob> recentJobs, HashSet<int> roleIds, HashSet<short> companyTypeIds, HashSet<long> delivered)
     {
-        var workModes = slot.WorkModes ?? [];
+        var workModes = WorkModeClassifier.ModesFor(slot.WorkModes ?? []);
         var cities = PlaceNames.For(slot.Locations ?? []);
         var excluded = ExcludedWords.Pattern(slot.ExcludedWords ?? []);
 
         return recentJobs
             .Where(job => !delivered.Contains(job.Id)
-                && companyTypeIds.Contains(job.CompanyTypeId)
+                && (companyTypeIds.Contains(job.CompanyTypeId) || job.CompanyTypeId == CompanyType.OtherId)
                 && job.RoleIds.Any(roleIds.Contains)
                 && (workModes.Length == 0 || workModes.Contains(job.WorkMode))
                 && ((job.WorkMode == "remote" ? IsOpenTo(slot.Country, job) : cities.Count == 0) || ContainsAny(job.Location, cities))

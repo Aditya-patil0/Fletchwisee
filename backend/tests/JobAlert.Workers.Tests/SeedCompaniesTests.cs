@@ -17,7 +17,7 @@ public class SeedCompaniesTests(PostgresFixture pg)
         var db = PostgresFixture.NewContext(await pg.CreateDatabaseAsync());
         var migrator = db.GetService<IMigrator>();
         await migrator.MigrateAsync(Before);
-        Assert.Empty(db.Companies);
+        Assert.Equal(0, await db.Companies.CountAsync());
         return (db, migrator);
     }
 
@@ -46,8 +46,7 @@ public class SeedCompaniesTests(PostgresFixture pg)
     public async Task Leaves_a_company_that_is_already_there_as_it_is()
     {
         var (db, migrator) = await SetUpAsync();
-        db.Companies.Add(new Company { Name = "Stripe, Inc.", AtsSlug = "stripe", CompanyTypeId = 1, IsActive = false });
-        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlAsync($"INSERT INTO companies (name, ats_slug, company_type_id, is_active) VALUES ('Stripe, Inc.', 'stripe', 1, false)");
 
         await migrator.MigrateAsync();
 

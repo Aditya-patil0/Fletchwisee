@@ -187,6 +187,16 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<string>("AtsHost")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("ats_host");
+
+                    b.Property<string>("AtsSite")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("ats_site");
+
                     b.Property<string>("AtsSlug")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -272,15 +282,19 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_companies_name");
 
-                    b.HasIndex("AtsType", "AtsSlug")
+                    b.HasIndex("AtsType", "AtsSlug", "AtsSite")
                         .IsUnique()
-                        .HasDatabaseName("ix_companies_ats_type_ats_slug");
+                        .HasDatabaseName("ix_companies_ats_type_ats_slug_ats_site");
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("AtsType", "AtsSlug", "AtsSite"), false);
 
                     b.ToTable("companies", null, t =>
                         {
-                            t.HasCheckConstraint("ck_companies_ats_type", "ats_type IN ('greenhouse')");
+                            t.HasCheckConstraint("ck_companies_ats_type", "ats_type IN ('greenhouse','lever','ashby','smartrecruiters','workday','api')");
 
                             t.HasCheckConstraint("ck_companies_last_fetch_status", "last_fetch_status IS NULL OR last_fetch_status IN ('ok','failed')");
+
+                            t.HasCheckConstraint("ck_companies_workday", "ats_type <> 'workday' OR (ats_host IS NOT NULL AND ats_site IS NOT NULL)");
                         });
                 });
 
@@ -335,6 +349,12 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
                             Id = (short)4,
                             Code = "gcc",
                             Name = "GCC"
+                        },
+                        new
+                        {
+                            Id = (short)5,
+                            Code = "other",
+                            Name = "Other"
                         });
                 });
 
@@ -593,6 +613,14 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
                         .HasColumnName("remote_countries")
                         .HasDefaultValueSql("'{}'");
 
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("greenhouse")
+                        .HasColumnName("source");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasMaxLength(500)
@@ -641,6 +669,125 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
                     b.ToTable("jobs", null, t =>
                         {
                             t.HasCheckConstraint("ck_jobs_work_mode", "work_mode IN ('remote','hybrid','onsite','unknown')");
+                        });
+                });
+
+            modelBuilder.Entity("JobAlert.Core.Entities.JobApi", b =>
+                {
+                    b.Property<string>("Code")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("code");
+
+                    b.Property<string>("ApiKeyEncrypted")
+                        .HasColumnType("text")
+                        .HasColumnName("api_key_encrypted");
+
+                    b.Property<string>("AppIdEncrypted")
+                        .HasColumnType("text")
+                        .HasColumnName("app_id_encrypted");
+
+                    b.Property<int>("CallsPerRun")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("calls_per_run");
+
+                    b.Property<short>("ConsecutiveFailures")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint")
+                        .HasDefaultValue((short)0)
+                        .HasColumnName("consecutive_failures");
+
+                    b.Property<bool>("IsEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_enabled");
+
+                    b.Property<int>("LastCalls")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("last_calls");
+
+                    b.Property<string>("LastError")
+                        .HasColumnType("text")
+                        .HasColumnName("last_error");
+
+                    b.Property<int>("LastJobs")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("last_jobs");
+
+                    b.Property<int>("LastNewJobs")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("last_new_jobs");
+
+                    b.Property<DateTimeOffset?>("LastRunAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_run_at");
+
+                    b.Property<string>("LastStatus")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("last_status");
+
+                    b.Property<int?>("MonthlyLimit")
+                        .HasColumnType("integer")
+                        .HasColumnName("monthly_limit");
+
+                    b.Property<int>("NextPosition")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("next_position");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.HasKey("Code")
+                        .HasName("pk_job_apis");
+
+                    b.ToTable("job_apis", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_job_apis_calls_per_run", "calls_per_run >= 0");
+
+                            t.HasCheckConstraint("ck_job_apis_code", "code IN ('greenhouse','lever','ashby','smartrecruiters','workday','adzuna','google_jobs','jsearch','bright_data')");
+
+                            t.HasCheckConstraint("ck_job_apis_last_status", "last_status IS NULL OR last_status IN ('ok','failed','limit')");
+
+                            t.HasCheckConstraint("ck_job_apis_monthly_limit", "monthly_limit IS NULL OR monthly_limit > 0");
+                        });
+                });
+
+            modelBuilder.Entity("JobAlert.Core.Entities.JobApiCalls", b =>
+                {
+                    b.Property<string>("Code")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("code");
+
+                    b.Property<DateOnly>("Month")
+                        .HasColumnType("date")
+                        .HasColumnName("month");
+
+                    b.Property<int>("Calls")
+                        .HasColumnType("integer")
+                        .HasColumnName("calls");
+
+                    b.HasKey("Code", "Month")
+                        .HasName("pk_job_api_calls");
+
+                    b.ToTable("job_api_calls", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_job_api_calls_calls", "calls >= 0");
                         });
                 });
 
@@ -817,6 +964,54 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_job_roles_role_id_job_id");
 
                     b.ToTable("job_roles", (string)null);
+                });
+
+            modelBuilder.Entity("JobAlert.Core.Entities.JobSearchSettings", b =>
+                {
+                    b.Property<short>("Id")
+                        .HasColumnType("smallint")
+                        .HasColumnName("id");
+
+                    b.Property<string[]>("Countries")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("countries");
+
+                    b.Property<int>("KeepDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("keep_days");
+
+                    b.Property<string[]>("Locations")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("locations");
+
+                    b.Property<int>("MaxAgeDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("max_age_days");
+
+                    b.Property<int>("ResultsPerPage")
+                        .HasColumnType("integer")
+                        .HasColumnName("results_per_page");
+
+                    b.Property<string[]>("SearchTerms")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("search_terms");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.HasKey("Id")
+                        .HasName("pk_job_search_settings");
+
+                    b.ToTable("job_search_settings", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_job_search_settings_one_row", "id = 1");
+                        });
                 });
 
             modelBuilder.Entity("JobAlert.Core.Entities.NotificationSchedule", b =>
@@ -1608,6 +1803,16 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_jobs_companies_company_id");
+                });
+
+            modelBuilder.Entity("JobAlert.Core.Entities.JobApiCalls", b =>
+                {
+                    b.HasOne("JobAlert.Core.Entities.JobApi", null)
+                        .WithMany()
+                        .HasForeignKey("Code")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_job_api_calls_job_apis_code");
                 });
 
             modelBuilder.Entity("JobAlert.Core.Entities.JobRoleMatch", b =>

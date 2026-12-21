@@ -144,7 +144,8 @@ public sealed class HealthMonitor(
             .Select(a => new { a.Key, a.Subject, a.SentAt })
             .ToListAsync(ct);
         var failedSchedules = await db.NotificationSchedules.CountAsync(s => s.Status == "failed", ct);
-        var failingCompanies = await db.Companies.CountAsync(c => c.IsActive && c.LastFetchStatus == "failed", ct);
+        var failingCompanies = await db.Companies.CountAsync(
+            c => c.IsActive && c.LastFetchStatus == "failed" && db.JobApis.Any(a => a.Code == c.AtsType && a.IsEnabled), ct);
         var newUsers = await db.Users.CountAsync(u => u.CreatedAt >= dayStart, ct);
         var payments = await db.Payments.CountAsync(p => p.CreatedAt >= dayStart && p.Status == "captured", ct);
         var apiErrorCount = apiErrors.Since(dayStart).Count;

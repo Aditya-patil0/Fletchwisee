@@ -13,8 +13,10 @@ import { motion, MotionConfig } from 'motion/react';
 import { signOut, type CurrentUser } from './api/auth';
 import { errorMessage } from './api/client';
 import {
+  addJobs,
   deleteAccount,
   getDashboard,
+  getMoreJobs,
   markJob,
   NO_BILLING,
   saveDetails,
@@ -129,7 +131,7 @@ const DEFAULT_SKILLS_COMPANIES: SkillsCompaniesData = {
 /** The parts of the dashboard that are not answers of the user. */
 type DashboardLists = Pick<
   Dashboard,
-  'roles' | 'jobs' | 'hasMoreJobs' | 'recentAlerts' | 'billing' | 'onDemandPending'
+  'roles' | 'jobs' | 'hasMoreJobs' | 'hasMoreOtherJobs' | 'recentAlerts' | 'billing' | 'onDemandPending'
 >;
 
 /** How long the user must be away before coming back loads the jobs again. */
@@ -146,6 +148,7 @@ const NO_LISTS: DashboardLists = {
   roles: [],
   jobs: [],
   hasMoreJobs: false,
+  hasMoreOtherJobs: false,
   recentAlerts: [],
   billing: NO_BILLING,
   onDemandPending: false,
@@ -218,6 +221,7 @@ export default function App() {
   const storedMarksRef = useRef(new Map<string, JobMarks>());
   // When the jobs were loaded last, to load them again when the user comes back after a while.
   const loadedAtRef = useRef(0);
+  const savedCountRef = useRef(0);
 
   // What to show comes from the address and from who is signed in. A signed-out user gets the
   // sign-in screen at any address, and goes on to that address afterwards.
@@ -355,6 +359,7 @@ export default function App() {
         if (session !== sessionRef.current) return false;
         stored = saved;
         setAccount(user);
+        savedCountRef.current += 1;
         setLists(newLists); // other preferences match other jobs
       } else {
         return false; // signed out: there is nowhere to save
@@ -509,12 +514,38 @@ export default function App() {
     storedMarksRef.current.clear();
     loadedAtRef.current = Date.now();
     setAccount(user);
-    setLists(newLists);
+    setLists((prev) => ({
+      ...newLists,
+      jobs: addJobs(
+        newLists.jobs,
+        prev.jobs.filter(
+          (job) =>
+            (job.isMatch && newLists.hasMoreJobs) || (job.isOther && newLists.hasMoreOtherJobs)
+        )
+      ),
+    }));
     setAlertsEnabled(saved.alertsEnabled ?? true); // an unsubscribe from an email turns them off
     setUnsubscribed(saved.unsubscribed ?? false);
     setAlertSlots(saved.alerts?.slots ?? FREE_PLAN_ALERTS.slots); // a smaller plan switches times off
     setSelectedPlan(saved.selectedPlan ?? null); // a plan paid for meanwhile shows at once
     return newLists.jobs.filter((job) => !known.has(job.id)).length;
+  };
+
+  const handleLoadMore = async (matches: boolean) => {
+    const session = sessionRef.current;
+    const savedCount = savedCountRef.current;
+    try {
+      const loaded = lists.jobs.filter((job) => (matches ? job.isMatch : job.isOther)).length;
+      const { jobs, hasMore } = await getMoreJobs(matches, loaded);
+      if (session !== sessionRef.current || savedCount !== savedCountRef.current) return;
+      setLists((prev) => ({
+        ...prev,
+        jobs: addJobs(prev.jobs, jobs),
+        [matches ? 'hasMoreJobs' : 'hasMoreOtherJobs']: hasMore,
+      }));
+    } catch (error) {
+      showNotification(errorMessage(error));
+    }
   };
 
   const handleRefresh = async () => {
@@ -612,6 +643,8 @@ export default function App() {
           roles={lists.roles}
           jobs={lists.jobs}
           hasMoreJobs={lists.hasMoreJobs}
+          hasMoreOtherJobs={lists.hasMoreOtherJobs}
+          onLoadMore={handleLoadMore}
           recentAlerts={lists.recentAlerts}
           onDemandPending={lists.onDemandPending}
           billing={lists.billing}

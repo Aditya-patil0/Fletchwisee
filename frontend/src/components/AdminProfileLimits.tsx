@@ -6,7 +6,7 @@ import type { ProfileLimits } from '../data/limits';
 import { getAdminStyles, type Theme } from '../lib/theme';
 import { TextField } from './AdminControls';
 
-interface AdminLimitsTabProps {
+interface AdminProfileLimitsProps {
   theme: Theme;
   onNotify: (message: string) => void;
 }
@@ -39,7 +39,7 @@ function parse(value: string): number | null {
  * How much a user may enter in the profile. The API checks these when the answers are saved, and the profile forms
  * read them from the dashboard, so a change shows on the user's next load.
  */
-export function AdminLimitsTab({ theme, onNotify }: AdminLimitsTabProps) {
+export function AdminProfileLimits({ theme, onNotify }: AdminProfileLimitsProps) {
   const { panel, mutedText, button } = getAdminStyles(theme);
   const [answer, setAnswer] = useState<LimitsAnswer | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -114,16 +114,18 @@ export function AdminLimitsTab({ theme, onNotify }: AdminLimitsTabProps) {
   };
 
   return (
-    <>
+    <section aria-labelledby="profile-limits-title" className="mt-4">
       <div>
-        <h1 className="text-[20px] font-extrabold tracking-[-0.025em] sm:text-[23px]">Limits</h1>
+        <h2 id="profile-limits-title" className="text-[16px] font-extrabold tracking-[-0.02em]">
+          Profile limits
+        </h2>
         <p className={`mt-1 text-[12.5px] ${mutedText}`}>
           How much a user may enter in the profile. A change applies at once to new saves; answers users
           already saved are not touched, and they only meet the new limit when they edit that part again.
         </p>
       </div>
 
-      <form onSubmit={submit} noValidate className={`mt-5 max-w-[640px] rounded-[14px] border p-5 ${panel}`}>
+      <form onSubmit={submit} noValidate className={`mt-4 max-w-[640px] rounded-[14px] border p-5 ${panel}`}>
         <div className="grid gap-4 sm:grid-cols-2">
           {FIELDS.map(({ key, label, hint }) => (
             <TextField
@@ -162,6 +164,6 @@ export function AdminLimitsTab({ theme, onNotify }: AdminLimitsTabProps) {
           </button>
         </div>
       </form>
-    </>
+    </section>
   );
 }

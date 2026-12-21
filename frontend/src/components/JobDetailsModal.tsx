@@ -88,6 +88,20 @@ export function JobDetailsModal({
         </a>
       )}
 
+      {job.fromAdzuna && (
+        <p className="mt-2 text-[12px] text-[#5C6375]">
+          Found through{' '}
+          <a
+            href="https://www.adzuna.com"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-semibold underline"
+          >
+            The Adzuna API
+          </a>
+        </p>
+      )}
+
       <div className="mt-5 flex items-center justify-between gap-3">
         <button
           type="button"

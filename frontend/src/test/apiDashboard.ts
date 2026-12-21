@@ -21,6 +21,8 @@ export function apiDashboard(changes: Record<string, unknown> = {}) {
     roles: ['Backend Engineer', 'Full Stack Engineer', 'Data Engineer'],
     jobs: [],
     hasMoreJobs: false,
+    otherJobs: [],
+    hasMoreOtherJobs: false,
     recentAlerts: [],
     billing: { availablePlans: [], subscription: null },
     ...changes,

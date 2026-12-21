@@ -32,7 +32,7 @@ The React app in `frontend/`: what is built, how it is organised, and what is st
 | Dashboard: profile | `DashboardProfileTab`, `EditDetailsDialog` | Built, connected to the API |
 | Admin: health, catalog, users, plans and billing, activity log | `AdminDashboardView`, `AdminHealthTab`, `AdminCatalogTab`, `AdminCompanies`, `AdminRoles`, `AdminUsersTab`, `AdminBillingTab`, `AdminActivityTab` | Built, connected to the API. Admins only. Billing is "Coming soon" |
 | Admin: insights | `AdminInsightsTab`, `AdminCharts` | Built, connected to the API. Admins only |
-| Admin: limits | `AdminLimitsTab` | Built, connected to the API. Admins only |
+| Admin: settings | `AdminSettingsTab`, `AdminJobApis`, `AdminProfileLimits` | Built, connected to the API. Admins only |
 
 ### Page addresses
 
@@ -44,7 +44,7 @@ The React app in `frontend/`: what is built, how it is organised, and what is st
 | `/dashboard/jobs`, `saved`, `resume`, `alerts`, `plan`, `profile` | The other dashboard tabs. `resume` opens Home while it is switched off |
 | `/admin`, `/admin/catalog`, `users`, `billing`, `activity` | Admin tabs, for admins only. `/admin/catalog?filter=failing` opens the failing companies, `/admin/users?filter=failed-email` the users with a failed email |
 | `/admin/insights` | Admin Insights |
-| `/admin/limits` | Admin Limits: how much a user may enter in the profile |
+| `/admin/settings` | Admin Settings: the job search APIs, and how much a user may enter in the profile. The old `/admin/limits` opens it too |
 
 - **Where it lives.** `lib/navigation.ts`, without a router library. Use `navigate(path)` to open a page and `usePath()` to read the address. nginx and Vite return `index.html` for every address.
 - **Reload.** While the session is checked, a page of the app (`isAppPath`) shows only a loading sign, not the sign-in screen.
@@ -114,7 +114,9 @@ frontend/
       AdminRoles.tsx         role list and keyword form
       AdminUsersTab.tsx      user list, details, plan, admin access, disabling
       AdminInsightsTab.tsx   revenue, emails, new jobs, fetch runs, top roles and companies
-      AdminLimitsTab.tsx     the profile limits: skills, cities, dream companies
+      AdminSettingsTab.tsx   the settings page: the two parts below
+      AdminJobApis.tsx       job search APIs: switches, keys, searches per fetch, what is searched
+      AdminProfileLimits.tsx  the profile limits: skills, cities, dream companies
       AdminCharts.tsx        column chart and bar list
       AdminBillingTab.tsx    plans, their limits and users
       AdminActivityTab.tsx   all admin changes, with what changed
@@ -142,6 +144,7 @@ frontend/
 | Opening or reloading the app | 1: `GET /api/dashboard`. Without a session it answers 401, and the sign-in screen shows |
 | Signing in | 1: the answer is the whole dashboard |
 | Switching tabs, searching, filtering, opening a job | 0 |
+| "Show more jobs" or "Show more matching jobs" | 1: `GET /api/jobs`, the next 100 |
 | Completing an onboarding step, or saving a form in the profile tab | 1: `PUT /api/me/details` with only that part. The answer is the new dashboard |
 | Saving a job, marking it as applied, pausing alerts | 1 each, with an empty answer |
 | "Load new jobs" button, or coming back to the tab after more than 2 minutes | 1: `GET /api/dashboard` again. The jobs, recent alerts, alert switch, plan and billing are replaced, so a plan paid for meanwhile shows; open forms are left alone |
@@ -260,8 +263,8 @@ Shows the chosen role, work mode, locations and plan, and the time of the first 
 
 | Tab | Shows |
 |---|---|
-| Home | Greeting, filters, the first 6 matching jobs, profile completeness, and counts of matched, applied and saved jobs |
-| Jobs | All matching jobs, with the same filters |
+| Home | Greeting, filters, the first 6 jobs (matching ones first, then others), profile completeness, and counts of matched, applied and saved jobs |
+| Jobs | All matching jobs, with the same filters. Below them "Beyond your search": every other open job of the last 30 days, the user's roles first |
 | Saved | Two lists: saved jobs and applied jobs |
 | Resume, when switched on | The resume's name and size, with upload, replace and remove. The skills from onboarding. Tailoring is "Coming soon" |
 | Alerts | A switch to pause alerts (an unsubscribed user is told that this is why it is off), the channel (email only), the alert times and the last 5 emails that were sent. Free shows its one time (morning) fixed. A plan with more times a day (`alertsPerDay` from `usePlans()`) chooses them: each time is a checkbox, saved at once through `PUT /api/me/details` (`alertSlots`, earliest first), "N of M chosen" shows the count, the last time cannot be switched off (pause alerts instead) and no more than the plan allows can be switched on. The times shown come from the dashboard's `alertSlots`. Below them, "Send me new jobs now" asks for an on-demand email (`POST /api/me/alerts/now`) on a plan with `onDemand` (Premium), and shows the API's message or refusal; it is switched off on other plans, while alerts are paused and while a request is queued. While one is queued (the dashboard's `onDemandPending`, also set at once after a successful request), Recent alerts shows a note that the email is on its way, because the email is listed only once it is sent, which can take a few minutes. An on-demand email is listed as "On-demand email" |
@@ -270,11 +273,12 @@ Shows the chosen role, work mode, locations and plan, and the time of the first 
 
 - **New jobs.** The fetch worker adds jobs three times a day. They show up when the user clicks the refresh button next to the search box (it says how many are new), or comes back to the browser tab after more than 2 minutes. There is no polling while the tab stays open. A refresh waits for saved and applied marks that are still being sent, and is dropped if a mark changes while it loads, so it never undoes a click.
 - **Jobs.** The newest 100 that match the preferences. If there are more, the count shows "100+". The API decides which jobs match; see [backend-architecture.md](backend-architecture.md#dashboard-and-profile).
+- **Labels.** Each job card says "Matches you" or "Beyond your search". The number of matched jobs counts only the first kind, and only those are emailed.
 - **Saved and applied jobs** stay in their lists when they no longer match, for example after a change of role.
 - **Parts a job may not have.** Match score, salary, skills and experience are not in the API data yet, so cards and filters leave them out. A filter offers only values that at least one job has.
 - **No made-up jobs.** The app shows only jobs from the API. The 12 sample jobs in `data/dashboardJobs.ts` are test data.
 - **Applying.** "View and apply" opens the company's page in a new tab. "Mark applied" only records it; nothing is sent to the company.
-- **Search and filters.** They look through the loaded jobs, so nothing older than the newest 100. They combine, and stay in place between Home and Jobs. Searching from any other tab opens Jobs.
+- **Search and filters.** They look through the loaded jobs, so only what is loaded so far; "Show more jobs" loads the next 100. They combine, and stay in place between Home and Jobs. Searching from any other tab opens Jobs.
 - **Profile completeness.** Worked out from the onboarding answers in `lib/profileCompleteness.ts`: 45 to start with, up to 100. The resume adds the most, 15. While it is switched off, the other answers are scaled up so that 100 can still be reached.
 - **Resume.** Same file checks as onboarding, from `lib/resume.ts`. As there, the file itself is not kept.
 - **Pausing alerts.** The switch changes `users.alerts_enabled`, which the fetch and prepare workers check (see [flows.md](flows.md#changing-a-slot-time-or-pausing-alerts)). A user who unsubscribed from an email sees the switch off; switching it on resubscribes them.
@@ -297,19 +301,25 @@ Open `/admin`, or the "Admin" button in the dashboard's sidebar. "User view" ret
 | Tab | Shows | Data |
 |---|---|---|
 | Health | Users, plan split, emails in the chosen period and the daily limit, the last fetch run, what needs attention, the last 10 fetch runs, the alerts emailed to admins in the period (at most 10), the last 5 admin changes. A failed run's details have "Run the … fetch again" | `GET /api/admin/health?days=1, 7 or 30`, `POST /api/admin/fetch-runs` |
-| Catalog: companies | Search, filters (type, failing, inactive), pages of 10, add, edit, a switch to stop fetching, checking a board on Greenhouse, resetting the failure count, deleting | `/api/admin/companies`, `/api/admin/company-types` |
+| Catalog: companies | Search, filters (type, failing, inactive, from job APIs), pages of 10, add, edit, the job board (Greenhouse, Lever, Ashby, SmartRecruiters or Workday) with its slug, and for Workday the host, tenant and site, a switch to stop fetching, checking the board, resetting the failure count, deleting | `/api/admin/companies`, `/api/admin/company-types` |
 | Catalog: roles | Search, add, edit the title keywords, switch a role off, match recent jobs again, delete. Shows followers and the jobs matched in the last 24 hours | `/api/admin/roles` |
 | Plans & billing | The three plans, their limits and number of users. Below them every payment, newest first, 20 a page, filtered by captured or to review; a payment matched to no user shows the payer's email. Read-only | `usePlans()` (the `plans` table, through the dashboard), the user counts from the health report, and `/api/admin/payments` |
 | Users | Search, filters (plan, status, admins, failed email), pages of 10, and a panel with preferences, alert times and the last 10 emails. The plan can be changed, admin access given or taken, and the user disabled (after asking; a paid plan then stops renewing) or enabled. A failed email has "Send again" | `/api/admin/users`, `POST /api/admin/emails/{id}/resend` |
-| Activity log | Every admin change, newest first, 20 a page, filtered by companies, roles or users. Opening one shows the fields that changed, before and after | `/api/admin/activity` |
+| Activity log | Every admin change, newest first, 20 a page, filtered by companies, roles, users or job APIs. Opening one shows the fields that changed, before and after | `/api/admin/activity` |
 | Insights | For 7, 14 or 30 days: revenue, paid users, payments to review, emails delivered, bounced or spam, average send delay, successful fetch runs, sign-ups; charts of revenue, emails and new jobs by day; the fetch runs of each slot; the top roles and companies. "Export CSV" downloads the days | `GET /api/admin/insights?days=7, 14 or 30` |
-| Limits | Four numbers: fewest and most top skills, most preferred cities, most dream companies. Each shows its default and range; "Use the defaults" fills them in, and Save stays off until every value is in range and something changed. Saved answers of users are not touched | `GET` and `PUT /api/admin/limits` |
+| Settings: job search APIs | A card for Adzuna, Google Jobs, JSearch and Bright Data: on or off, the keys, searches per run (with how many that is a day), the monthly limit, "X of Y this month" with an estimate of the month, "Use the defaults", "Test", "Remove keys", and what the last fetch did. A small card with a switch for each kind of job board. Below them what is searched: words, countries, places, age of the jobs, days to keep a job | `GET` and `PUT /api/admin/job-search`, `PUT /api/admin/job-apis/{code}`, `POST /api/admin/job-apis/{code}/test` |
+| Settings: profile limits | Four numbers: fewest and most top skills, most preferred cities, most dream companies. Each shows its default and range; "Use the defaults" fills them in, and Save stays off until every value is in range and something changed. Saved answers of users are not touched | `GET` and `PUT /api/admin/limits` |
 
 - **API calls.** Each tab loads its own data when it opens: Health 1 call (and 1 more for another period), the company list 1 call per page, filter or search (after 300 ms without typing), the company types once, roles 1 call, billing 1 call, the user list 1 call per page, filter or search, a user's panel 1 call, the activity log 1 call per page or filter, Insights 1 call per period. Saving makes 1 call and puts the answer in place, without reloading the list. Adding or deleting a company loads the page again. In development the browser shows the first call twice, because of React's strict mode.
 - **Checks.** The forms check what they can at once (a name, the slug's form, a web address). The API checks again, and also that a name or slug is not taken; its message shows in the form, which stays open.
 - **Needs attention** shows the API's list as it is. A failing company has "Open", which shows the failing companies; a failed or stuck fetch run has "View".
 - **Deleting a company** asks first, because its jobs go too, also from the users' saved lists. Setting it to inactive is the usual way to stop it. A role that users follow cannot be deleted; the API says so, and the form shows it.
-- **Limits.** The Limits tab sets how much a user may enter in the profile. The forms read the numbers from the dashboard (`useProfileLimits()` in `data/limits.ts`, filled by `readDashboard`), so a change shows on the user's next load, and the API checks them again on every save. The step texts, counters ("3/6", "2/20") and the point where the search box disappears follow the numbers.
+- **Job search APIs.** A saved key is never sent back: the field shows only that one is saved, with its last 4 characters. An empty field keeps the saved key; typing replaces it; "Remove keys" takes it away. "Test" makes one real search, which counts for the account, and says how many jobs came back and how many fit a role. Changes count from the next fetch.
+- **Monthly limit.** The estimate is searches per run × 3 runs × 30 days. When it is over the limit, the card warns before saving. An empty limit means none. "Use the defaults" fills in both numbers; Save stores them.
+- **Bright Data** needs only an API key. The zone is optional; without one `serp_api1` is used.
+- **Companies from the APIs** have a "From a job API" mark in the Catalog and no slug. Choosing a job board in the form gives them one; the fetch worker does the same by itself when a link to apply shows the board. They start with the type Other, so their jobs go to all users; giving them a type narrows that.
+- **Adzuna.** The job details of a job from Adzuna say "The Adzuna API" with a link, which its terms ask for.
+- **Limits.** The profile limits set how much a user may enter in the profile. The forms read the numbers from the dashboard (`useProfileLimits()` in `data/limits.ts`, filled by `readDashboard`), so a change shows on the user's next load, and the API checks them again on every save. The step texts, counters ("3/6", "2/20") and the point where the search box disappears follow the numbers.
 - **Saving a role's keywords** matches the jobs of the last 48 hours again, and the message says how many matches were added and removed.
 - **Activity lines** read like "Edited company Stripe" or "Changed the plan of Ravi Kumar to pro" (`lib/adminActivity.ts`). The name is the one at the time of the change, so deleted things keep theirs.
 - **Users.** Changing a plan here gives it without a payment (Razorpay is not involved); a smaller plan switches off the later alert times. A disabled user is signed out at their next request and gets no more emails. An admin cannot take away their own access or disable themselves (on their own row "Remove admin" and "Disable user" are switched off, with a note, and the API refuses too), and an address in `Admin__Emails` keeps its admin access (the API explains why). Phone numbers are never sent to the admin pages.
@@ -376,10 +386,10 @@ Run `npm test` in `frontend/`. CI runs lint, tests and the build on every pull r
 | `src/components/DashboardAlertsTab.test.tsx` | Pausing and resuming, the emails that were sent, what Free includes |
 | `src/components/DashboardPlanTab.test.tsx` | The current plan, paid plans cannot be bought, the same features as in onboarding |
 | `src/components/DashboardProfileTab.test.tsx` | Summaries, editing with the onboarding checks, staying open when saving fails, cancelling, data download, confirming deletion |
-| `src/components/AdminDashboardView.test.tsx` | Against an admin API in memory: health counts, periods, attention links and run details, running a failed slot again and a refusal, empty and failed states; companies filtered, searched and paged by the API, adding with checks and a refused duplicate, the board check, the active switch, resetting failures, deleting after asking, focus; the plans with their user counts, and payments filtered to review on the server; roles with keywords, rebuilt matches, a refused duplicate and a followed role that cannot be deleted; users filtered on the server, opened from Health, details without a phone number, plan and admin changes, disabling after asking, a refused change, sending a failed email again; the activity log with names, changed fields, filters and pages; billing user counts; Insights figures and charts from the API, another period, and a failed load |
+| `src/components/AdminDashboardView.test.tsx` | Against an admin API in memory: health counts, periods, attention links and run details, running a failed slot again and a refusal, empty and failed states; companies filtered, searched and paged by the API, adding with checks and a refused duplicate, the board check, the active switch, resetting failures, deleting after asking, focus; the plans with their user counts, and payments filtered to review on the server; roles with keywords, rebuilt matches, a refused duplicate and a followed role that cannot be deleted; users filtered on the server, opened from Health, details without a phone number, plan and admin changes, disabling after asking, a refused change, sending a failed email again; the activity log with names, changed fields, filters and pages; billing user counts; the job search APIs (keys never shown, saving, testing, removing, the monthly limit with its estimate and warning, Bright Data, what is searched), the board types of a company; Insights figures and charts from the API, another period, and a failed load |
 | `src/lib/phone.test.ts` | Phone numbers typed with and without the country code |
 | `src/lib/chart.test.ts` | Axis values, money and percentages |
-| `src/lib/adminActivity.test.ts` | How the repair actions, a change of the profile limits and unknown actions read in the activity log |
+| `src/lib/adminActivity.test.ts` | How the repair actions, a change of the profile limits or the job APIs and unknown actions read in the activity log |
 | `src/data/locations.test.ts` | The city search lists a city once |
 | `src/data/limits.test.ts` | The profile limits: defaults, following a dashboard answer, reset |
 | `src/App.admin.test.tsx` | `/admin` opens for admins only, its tabs from the address, the Admin button, signed-out and ordinary users sent elsewhere, every tab and no sample user in a production build |
