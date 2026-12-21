@@ -1,15 +1,13 @@
 namespace JobAlert.Core.Email;
 
 /// <summary>One job line in an email.</summary>
-/// <param name="Source">A code from job_apis. The terms of Adzuna ask to name it.</param>
 public sealed record EmailJobItem(
     string CompanyName,
     string Title,
     string? Location,
     string WorkMode,
     DateTimeOffset? PostedAt,
-    string Url,
-    string? Source = null);
+    string Url);
 
 /// <summary>Everything the renderer needs. No entities, so rendering needs no database.</summary>
 /// <param name="PlanCode">free, pro or premium (copied from email_deliveries.plan_code).</param>
