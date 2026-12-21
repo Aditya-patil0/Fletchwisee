@@ -144,6 +144,7 @@ frontend/
 | Opening or reloading the app | 1: `GET /api/dashboard`. Without a session it answers 401, and the sign-in screen shows |
 | Signing in | 1: the answer is the whole dashboard |
 | Switching tabs, searching, filtering, opening a job | 0 |
+| "Show more jobs" or "Show more matching jobs" | 1: `GET /api/jobs`, the next 100 |
 | Completing an onboarding step, or saving a form in the profile tab | 1: `PUT /api/me/details` with only that part. The answer is the new dashboard |
 | Saving a job, marking it as applied, pausing alerts | 1 each, with an empty answer |
 | "Load new jobs" button, or coming back to the tab after more than 2 minutes | 1: `GET /api/dashboard` again. The jobs, recent alerts, alert switch, plan and billing are replaced, so a plan paid for meanwhile shows; open forms are left alone |
@@ -262,8 +263,8 @@ Shows the chosen role, work mode, locations and plan, and the time of the first 
 
 | Tab | Shows |
 |---|---|
-| Home | Greeting, filters, the first 6 matching jobs, profile completeness, and counts of matched, applied and saved jobs |
-| Jobs | All matching jobs, with the same filters |
+| Home | Greeting, filters, the first 6 jobs (matching ones first, then others), profile completeness, and counts of matched, applied and saved jobs |
+| Jobs | All matching jobs, with the same filters. Below them "Beyond your search": every other open job of the last 30 days, the user's roles first |
 | Saved | Two lists: saved jobs and applied jobs |
 | Resume, when switched on | The resume's name and size, with upload, replace and remove. The skills from onboarding. Tailoring is "Coming soon" |
 | Alerts | A switch to pause alerts (an unsubscribed user is told that this is why it is off), the channel (email only), the alert times and the last 5 emails that were sent. Free shows its one time (morning) fixed. A plan with more times a day (`alertsPerDay` from `usePlans()`) chooses them: each time is a checkbox, saved at once through `PUT /api/me/details` (`alertSlots`, earliest first), "N of M chosen" shows the count, the last time cannot be switched off (pause alerts instead) and no more than the plan allows can be switched on. The times shown come from the dashboard's `alertSlots`. Below them, "Send me new jobs now" asks for an on-demand email (`POST /api/me/alerts/now`) on a plan with `onDemand` (Premium), and shows the API's message or refusal; it is switched off on other plans, while alerts are paused and while a request is queued. While one is queued (the dashboard's `onDemandPending`, also set at once after a successful request), Recent alerts shows a note that the email is on its way, because the email is listed only once it is sent, which can take a few minutes. An on-demand email is listed as "On-demand email" |
@@ -272,11 +273,12 @@ Shows the chosen role, work mode, locations and plan, and the time of the first 
 
 - **New jobs.** The fetch worker adds jobs three times a day. They show up when the user clicks the refresh button next to the search box (it says how many are new), or comes back to the browser tab after more than 2 minutes. There is no polling while the tab stays open. A refresh waits for saved and applied marks that are still being sent, and is dropped if a mark changes while it loads, so it never undoes a click.
 - **Jobs.** The newest 100 that match the preferences. If there are more, the count shows "100+". The API decides which jobs match; see [backend-architecture.md](backend-architecture.md#dashboard-and-profile).
+- **Labels.** Each job card says "Matches you" or "Beyond your search". The number of matched jobs counts only the first kind, and only those are emailed.
 - **Saved and applied jobs** stay in their lists when they no longer match, for example after a change of role.
 - **Parts a job may not have.** Match score, salary, skills and experience are not in the API data yet, so cards and filters leave them out. A filter offers only values that at least one job has.
 - **No made-up jobs.** The app shows only jobs from the API. The 12 sample jobs in `data/dashboardJobs.ts` are test data.
 - **Applying.** "View and apply" opens the company's page in a new tab. "Mark applied" only records it; nothing is sent to the company.
-- **Search and filters.** They look through the loaded jobs, so nothing older than the newest 100. They combine, and stay in place between Home and Jobs. Searching from any other tab opens Jobs.
+- **Search and filters.** They look through the loaded jobs, so only what is loaded so far; "Show more jobs" loads the next 100. They combine, and stay in place between Home and Jobs. Searching from any other tab opens Jobs.
 - **Profile completeness.** Worked out from the onboarding answers in `lib/profileCompleteness.ts`: 45 to start with, up to 100. The resume adds the most, 15. While it is switched off, the other answers are scaled up so that 100 can still be reached.
 - **Resume.** Same file checks as onboarding, from `lib/resume.ts`. As there, the file itself is not kept.
 - **Pausing alerts.** The switch changes `users.alerts_enabled`, which the fetch and prepare workers check (see [flows.md](flows.md#changing-a-slot-time-or-pausing-alerts)). A user who unsubscribed from an email sees the switch off; switching it on resubscribes them.

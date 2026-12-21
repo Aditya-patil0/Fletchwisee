@@ -84,7 +84,7 @@ public class GreenhouseJobSourceTests
         Assert.Equal(DateTimeOffset.Parse("2026-11-19T12:12:30+05:30"), second.PostedAt);
         Assert.Null(second.DescriptionText);
         Assert.Null(second.Department);
-        Assert.Equal("onsite", second.WorkMode);
+        Assert.Equal("unknown", second.WorkMode);
     }
 
     [Fact]

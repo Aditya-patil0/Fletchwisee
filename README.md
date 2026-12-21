@@ -33,7 +33,7 @@ backend/
     JobAlert.Api.Tests      xUnit tests of the endpoints (needs Docker)
 frontend/                   Vite React-TS app, Dockerfile, nginx.conf, security-headers.conf
   src/{api,auth,pages,components,data,lib,test}
-docs/                       design documents: backend-architecture.md, frontend.md, schema.md, workers.md, flows.md
+docs/                       design documents: backend-architecture.md, frontend.md, schema.md, workers.md, flows.md, job-sources.md
 .claude/CLAUDE.md           briefing for Claude Code, links to the docs above
 docker-compose.yml          frontend + backend + db
 .env.example                every environment variable with dummy values
@@ -113,6 +113,7 @@ The fetch worker reads two kinds of sources, three times a day. An admin switche
 | JSearch, on RapidAPI | API key from [rapidapi.com](https://rapidapi.com) | 1 | 100 |
 | Google Jobs, through Bright Data | API key from [brightdata.com](https://brightdata.com/products/serp-api), with a SERP API zone (`serp_api1` unless you enter another) | 55 | 5,000 |
 
+- **Setting them up, limits and key dates:** [docs/job-sources.md](docs/job-sources.md).
 - **To start one:** enter its key, press Test (one real search, nothing is stored), and the next fetch uses it. Without a key an API is not used.
 - **Limits.** Three fetches a day, so 25 means 75 searches a day and about 2,250 a month. The card shows the calls of this month and warns when the estimate is over the monthly limit. An API stops at its limit until the next month (UTC). Set both numbers to what your account allows.
 - **Boards by themselves.** When a job an API found links to one of the five kinds of boards, the company gets that board in the Catalog, and the next fetch reads it. Companies an admin switched off stay off.

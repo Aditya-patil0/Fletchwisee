@@ -282,6 +282,51 @@ describe('DashboardView', () => {
     );
   });
 
+  it('shows the other open jobs below the matching ones, with a label on each card', async () => {
+    window.history.replaceState(null, '', '/dashboard/jobs');
+    const onLoadMore = vi.fn(async () => {});
+    const other = { ...JOB, isMatch: false, isOther: true };
+    renderDashboard({
+      account: ACCOUNT,
+      jobs: [
+        JOB,
+        { ...other, id: '2', title: 'Sales Lead', company: 'Beta', city: 'Mumbai' },
+        { ...other, id: '3', title: 'Data Engineer', company: 'Gamma' },
+      ],
+      hasMoreOtherJobs: true,
+      onLoadMore,
+    });
+    expect(screen.getByText('Showing 1 of 1 jobs')).toBeInTheDocument();
+    const others = screen.getByRole('region', { name: 'Beyond your search' });
+    expect(within(others).getAllByRole('article')).toHaveLength(2);
+    expect(within(others).getByText(/Showing 2 of 2\+ other open jobs/)).toBeInTheDocument();
+    expect(within(card(/Acme/)).getByText('Matches you')).toBeInTheDocument();
+    expect(within(card(/Beta/)).getByText('Beyond your search')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show more jobs' }));
+    expect(onLoadMore).toHaveBeenCalledWith(false);
+    expect(await screen.findByRole('button', { name: 'Show more jobs' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Show more matching jobs' })).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Search jobs'), { target: { value: 'sales' } });
+    expect(screen.getAllByRole('article')).toHaveLength(1);
+    expect(card(/Beta/)).toBeInTheDocument();
+  });
+
+  it('shows other jobs on the home tab while nothing matches', () => {
+    renderDashboard({
+      account: ACCOUNT,
+      jobs: Array.from({ length: 8 }, (_, i) => ({
+        ...JOB, id: String(i), company: `Other ${i}`, isMatch: false, isOther: true,
+      })),
+    });
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('0 jobs matched');
+    expect(screen.getByText('No matching jobs yet')).toBeInTheDocument();
+    expect(screen.getAllByRole('article')).toHaveLength(6);
+    fireEvent.click(screen.getByRole('button', { name: 'See all jobs' }));
+    expect(screen.getAllByRole('article')).toHaveLength(8);
+  });
+
   it('explains an empty list', () => {
     renderDashboard({ account: ACCOUNT, jobs: [] });
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('0 jobs matched');

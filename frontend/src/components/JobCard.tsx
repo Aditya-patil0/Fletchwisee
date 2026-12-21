@@ -35,6 +35,17 @@ function getScoreClass(score: number, isLight: boolean): string {
     : 'border-[#F59E0B]/35 bg-[#3D250E] text-[#FBBF24]';
 }
 
+function getFitClass(isMatch: boolean, isLight: boolean): string {
+  if (isMatch) {
+    return isLight
+      ? 'border-[#86EFAC] bg-[#DCFCE7] text-[#15803D]'
+      : 'border-[#22C55E]/35 bg-[#0F3524] text-[#4ADE80]';
+  }
+  return isLight
+    ? 'border-[#D9D3F2] bg-[#F4F1FD] text-[#5E5878]'
+    : 'border-white/[0.14] bg-white/[0.06] text-[#C5BDD9]';
+}
+
 function getSaveClass(isSaved: boolean, isLight: boolean): string {
   if (isSaved) {
     return isLight
@@ -77,7 +88,13 @@ export function JobCard({
           >
             {job.monogram}
           </span>
-          {job.matchScore !== undefined && (
+          {job.matchScore === undefined ? (
+            <span
+              className={`inline-flex items-center rounded-full border px-2.5 py-[3px] text-[11px] font-semibold whitespace-nowrap ${getFitClass(job.isMatch, isLight)}`}
+            >
+              {job.isMatch ? 'Matches you' : 'Beyond your search'}
+            </span>
+          ) : (
             <span
               className={`inline-flex items-center rounded-full border px-2.5 py-[3px] text-[11px] font-semibold tabular-nums whitespace-nowrap ${getScoreClass(job.matchScore, isLight)}`}
             >

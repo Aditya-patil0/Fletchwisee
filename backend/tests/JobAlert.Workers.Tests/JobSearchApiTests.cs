@@ -51,7 +51,7 @@ public class JobSearchApiTests
         Assert.True(result.IsSuccess, result.Error);
         Assert.Equal(2, result.Jobs.Count);
         var (first, second) = (result.Jobs[0], result.Jobs[1]);
-        Assert.Equal(("Acme", "Data Analyst", "Pune, Maharashtra", "onsite"), (first.Company, first.Job.Title, first.Job.Location, first.Job.WorkMode));
+        Assert.Equal(("Acme", "Data Analyst", "Pune, Maharashtra", "unknown"), (first.Company, first.Job.Title, first.Job.Location, first.Job.WorkMode));
         Assert.Equal(new DateTimeOffset(2026, 12, 20, 10, 0, 0, TimeSpan.Zero), first.Job.PostedAt);
         Assert.Equal("SQL & dashboards…", first.Job.DescriptionText);
         Assert.Equal(("", "remote"), (second.Company, second.Job.WorkMode));
@@ -76,7 +76,7 @@ public class JobSearchApiTests
 
         Assert.Equal(["https://linkedin.com/jobs/1", "https://google.com/s/2"], result.Jobs.Select(j => j.Job.Url));
         Assert.Equal([Now.AddDays(-2), Now.AddHours(-5)], result.Jobs.Select(j => j.Job.PostedAt!.Value));
-        Assert.Equal(["onsite", "remote"], result.Jobs.Select(j => j.Job.WorkMode));
+        Assert.Equal(["unknown", "remote"], result.Jobs.Select(j => j.Job.WorkMode));
         Assert.Equal(["IN"], result.Jobs[1].Job.RemoteCountries!); // "Anywhere" in a search for India
         Assert.Contains("q=data%20analyst%20jobs%20in%20India", handler.Requests.Single().RequestUri!.AbsoluteUri);
     }
@@ -108,26 +108,83 @@ public class JobSearchApiTests
         Assert.Contains("Unsupported location.", broken.Error);
     }
 
-    [Fact]
-    public async Task JSearch_sends_the_key_as_a_header_and_reads_its_jobs()
-    {
-        var handler = new FakeHandler((HttpStatusCode.OK, """
-            {"data":[
+    private const string JSearchJobs = """
+            [
               {"job_id":"x","job_title":"Business Analyst","employer_name":"Acme","job_city":"Pune","job_state":"Maharashtra","job_country":"IN","job_is_remote":false,
                "job_posted_at_datetime_utc":"2026-12-20T00:00:00.000Z","job_apply_link":"https://acme.com/jobs/1","job_description":"Reports"},
               {"job_title":"Data Analyst","employer_name":"Beta","job_country":"US","job_is_remote":true,"job_apply_link":"https://beta.com/jobs/1"}
-            ]}
-            """));
+            ]
+        """;
+
+    [Theory]
+    [InlineData("""{"status":"OK","request_id":"r1","data":{"jobs":@,"cursor":"next"}}""")]
+    [InlineData("""{"status":"OK","request_id":"r1","data":@}""")]
+    public async Task JSearch_sends_the_key_as_a_header_and_reads_its_jobs(string answer)
+    {
+        var handler = new FakeHandler((HttpStatusCode.OK, answer.Replace("@", JSearchJobs)));
 
         var result = await new JSearchApi(Http(handler)).SearchAsync(India, Keys, default);
 
-        Assert.Equal("Pune, Maharashtra, IN", result.Jobs[0].Job.Location);
+        Assert.True(result.IsSuccess, result.Error);
+        Assert.Equal(2, result.Jobs.Count);
+        var first = result.Jobs[0];
+        Assert.Equal(("Acme", "Business Analyst", "https://acme.com/jobs/1", "Reports"),
+            (first.Company, first.Job.Title, first.Job.Url, first.Job.DescriptionText));
+        Assert.Equal(new DateTimeOffset(2026, 12, 20, 0, 0, 0, TimeSpan.Zero), first.Job.PostedAt);
+        Assert.Equal("Pune, Maharashtra, IN", first.Job.Location);
         Assert.Equal(("remote", "US"), (result.Jobs[1].Job.WorkMode, result.Jobs[1].Job.RemoteCountries!.Single()));
         var request = handler.Requests.Single();
         Assert.Equal(Key, request.Headers.GetValues("X-RapidAPI-Key").Single());
         Assert.DoesNotContain("secret-key", request.RequestUri!.AbsoluteUri);
-        Assert.Contains("date_posted=3days", request.RequestUri.Query);
-        Assert.Contains("country=in", request.RequestUri.Query);
+        Assert.Equal("https://jsearch.p.rapidapi.com/search-v2?query=data%20analyst%20jobs%20in%20India&page=1&num_pages=1&date_posted=3days&country=in",
+            request.RequestUri.AbsoluteUri);
+    }
+
+    [Theory]
+    [InlineData("Remote", 1, "today")]
+    [InlineData("Europe", 7, "week")]
+    [InlineData("Atlantis", 3, "3days")]
+    public async Task JSearch_leaves_the_country_out_when_the_place_is_not_one_country(string place, int maxAgeDays, string posted)
+    {
+        var handler = new FakeHandler((HttpStatusCode.OK, """{"data":[]}"""));
+
+        await new JSearchApi(Http(handler)).SearchAsync(India with { Place = place, MaxAgeDays = maxAgeDays }, Keys, default);
+
+        var query = handler.Requests.Single().RequestUri!.Query;
+        Assert.DoesNotContain("country=", query);
+        Assert.EndsWith($"&date_posted={posted}", query);
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("[]")]
+    [InlineData("""{"data":null}""")]
+    [InlineData("""{"data":{}}""")]
+    [InlineData("""{"data":{"jobs":null}}""")]
+    [InlineData("""{"status":"OK","data":"none"}""")]
+    public async Task JSearch_says_so_when_the_answer_has_no_list_of_jobs(string answer)
+    {
+        var result = await new JSearchApi(Http(new FakeHandler((HttpStatusCode.OK, answer)))).SearchAsync(India, Keys, default);
+
+        Assert.Equal((JobSourceFailure.BadResponse, "JSearch: unexpected response shape"), (result.Failure, result.Error));
+    }
+
+    [Fact]
+    public async Task JSearch_reads_jobs_with_missing_or_odd_fields()
+    {
+        var result = await new JSearchApi(Http(new FakeHandler((HttpStatusCode.OK, """
+            {"data":{"jobs":[
+              null, 5, {},
+              {"job_title":"No link"},
+              {"job_title":"Data Analyst","job_apply_link":"https://acme.com/1"},
+              {"job_title":"AI Engineer","job_apply_link":"https://acme.com/2","employer_name":null,"job_city":7,"job_state":null,"job_country":{},
+               "job_is_remote":"yes","job_posted_at_datetime_utc":"soon","job_description":[],"apply_options":{}}
+            ]}}
+            """)))).SearchAsync(India, Keys, default);
+
+        Assert.True(result.IsSuccess, result.Error);
+        Assert.Equal(["Data Analyst", "AI Engineer"], result.Jobs.Select(j => j.Job.Title));
+        Assert.All(result.Jobs, j => Assert.Equal(("", null, null), (j.Company, j.Job.Location, j.Job.PostedAt)));
     }
 
     [Fact]

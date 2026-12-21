@@ -23,6 +23,8 @@ public record Dashboard(
     IReadOnlyList<string> Roles,
     IReadOnlyList<DashboardJob> Jobs,
     bool HasMoreJobs,
+    IReadOnlyList<DashboardJob> OtherJobs,
+    bool HasMoreOtherJobs,
     IReadOnlyList<RecentAlert> RecentAlerts,
     BillingDetails Billing,
     ProfileLimits Limits,
@@ -56,10 +58,12 @@ public record SkillDetails(string[] Skills, string Experience, string[] CompanyT
 /// <param name="CompanyType">Code from company_types.</param>
 /// <param name="Summary">The start of the description.</param>
 /// <param name="Source">Where it was found: a code from job_apis.</param>
-/// <param name="Matches">False for a saved or applied job that does not match the preferences (any more).</param>
+/// <param name="Matches">False for a job that does not match the preferences (any more).</param>
 public record DashboardJob(
     long Id, string Title, string Company, string CompanyType, string? Location, string WorkMode, string Url,
     string? Summary, DateTimeOffset PostedAt, string Source, bool Matches, bool Saved, bool Applied);
+
+public record JobPage(IReadOnlyList<DashboardJob> Jobs, bool HasMore);
 
 /// <param name="Slot">morning, afternoon or evening.</param>
 public record RecentAlert(long Id, string Slot, DateTimeOffset SentAt, int JobCount);

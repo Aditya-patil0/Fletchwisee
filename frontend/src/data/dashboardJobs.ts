@@ -21,8 +21,9 @@ export interface DashboardJob {
   applyUrl?: string;
   /** Found through Adzuna, whose terms ask to name it with a link. */
   fromAdzuna?: boolean;
-  /** False for a saved or applied job that does not match the preferences any more. */
+  /** False for a job that does not match the preferences (any more). */
   isMatch: boolean;
+  isOther?: boolean;
   isSaved: boolean;
   isApplied: boolean;
 }

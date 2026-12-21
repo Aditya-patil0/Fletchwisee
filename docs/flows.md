@@ -377,7 +377,7 @@ sequenceDiagram
 | Prepare (W2) | `JobAlert.Workers/Prepare/PrepareWorker.cs` and `PrepareProcessor.cs` | done |
 | Send (W3) | `JobAlert.Workers/Send/SendWorker.cs` and `SendProcessor.cs` | done; real Brevo smoke test pending |
 | Tables, constraints, indexes | `JobAlert.Infrastructure/Persistence/Configurations/*.cs` and `Migrations/` | done |
-| Job search APIs, `IJobSearchApi` | `JobAlert.Infrastructure/Jobs/Search/`, `JobAlert.Workers/Fetch/JobApiFetch.cs`, `ApiCompanies.cs`, `JobStore.cs`; `JobAlert.Api/Admin/JobSearchAdmin.cs`; `frontend/src/components/AdminJobApis.tsx` | done; a check with real keys is pending |
+| Job search APIs, `IJobSearchApi` | `JobAlert.Infrastructure/Jobs/Search/`, `JobAlert.Workers/Fetch/JobApiFetch.cs`, `ApiCompanies.cs`, `JobStore.cs`; `JobAlert.Api/Admin/JobSearchAdmin.cs`; `frontend/src/components/AdminJobApis.tsx` | done; the Test button passed with real keys for all four, a full fetch with them is pending |
 | Job boards, `IJobSource`, `IJobBoard` | `JobAlert.Core/Jobs/`, `JobAlert.Infrastructure/Jobs/GreenhouseJobSource.cs`, `JobAlert.Infrastructure/Jobs/Boards/`, `JobAlert.Workers/Fetch/FoundBoards.cs` | done |
 | `IEmailSender` and Brevo SMTP sender | `JobAlert.Core/Email/`, `JobAlert.Infrastructure/Email/SmtpEmailSender.cs` | done |
 | Google sign-in, session, admin role | `JobAlert.Api/Auth/`, `Controllers/AuthController.cs`, `MeController.cs`; `frontend/src/auth/`, `src/api/` | done; a test with a real Google client id is pending |

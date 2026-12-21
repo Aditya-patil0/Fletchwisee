@@ -17,7 +17,7 @@ public sealed class JSearchApi(JobSearchHttp http) : IJobSearchApi
     public Task<JobSearchResult> SearchAsync(JobSearch search, JobApiKeys keys, CancellationToken cancellationToken)
     {
         var posted = search.MaxAgeDays switch { <= 1 => "today", <= 3 => "3days", <= 7 => "week", _ => "month" };
-        var url = $"https://{Host}/search?query={Uri.EscapeDataString($"{search.Term} jobs in {search.Place}")}"
+        var url = $"https://{Host}/search-v2?query={Uri.EscapeDataString($"{search.Term} jobs in {search.Place}")}"
             + $"&page=1&num_pages=1&date_posted={posted}";
         if (FoundJobs.CountriesOf(search.Place) is [var country]) url += $"&country={country.ToLowerInvariant()}";
         return http.GetAsync("JSearch", url, [("X-RapidAPI-Key", keys.ApiKey), ("X-RapidAPI-Host", Host)], keys, search.MaxCalls, Read, cancellationToken);
@@ -25,9 +25,13 @@ public sealed class JSearchApi(JobSearchHttp http) : IJobSearchApi
 
     private static JobSearchResult Read(JsonElement root)
     {
-        if (Child(root, "data") is not { ValueKind: JsonValueKind.Array }) throw new JsonException("Missing data");
+        var data = Child(root, "data") ?? default;
+        var items = data.ValueKind == JsonValueKind.Array ? data : Child(data, "jobs") ?? default;
+        if (items.ValueKind != JsonValueKind.Array)
+            return JobSearchResult.Fail(JobSourceFailure.BadResponse, "JSearch: unexpected response shape");
+
         var jobs = new List<FoundJob>();
-        foreach (var r in List(root, "data"))
+        foreach (var r in items.EnumerateArray())
         {
             var country = Str(r, "job_country");
             var place = string.Join(", ", new[] { Str(r, "job_city"), Str(r, "job_state"), country }

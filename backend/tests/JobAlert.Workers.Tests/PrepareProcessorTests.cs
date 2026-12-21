@@ -274,6 +274,7 @@ public class PrepareProcessorTests(PostgresFixture pg) : IAsyncLifetime
         });
         var hybrid = await AddJobAsync(hoursAgo: 1, workMode: "hybrid", location: "PUNE, India");
         var remote = await AddJobAsync(hoursAgo: 2, workMode: "remote", location: "Anywhere"); // the city does not matter
+        var notSaid = await AddJobAsync(hoursAgo: 3, workMode: "unknown");
         await AddJobAsync(workMode: "onsite");
         await AddJobAsync(workMode: "hybrid", location: "Delhi");
         await AddJobAsync(workMode: "hybrid", location: null);
@@ -281,7 +282,7 @@ public class PrepareProcessorTests(PostgresFixture pg) : IAsyncLifetime
 
         await RunAsync();
 
-        Assert.Equal([hybrid, remote], await SentJobsAsync(user.Id));
+        Assert.Equal([hybrid, remote, notSaid], await SentJobsAsync(user.Id));
     }
 
     [Theory]

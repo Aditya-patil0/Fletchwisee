@@ -284,7 +284,7 @@ public sealed class PrepareProcessor
     private static List<RecentJob> Match(
         DueSlot slot, List<RecentJob> recentJobs, HashSet<int> roleIds, HashSet<short> companyTypeIds, HashSet<long> delivered)
     {
-        var workModes = slot.WorkModes ?? [];
+        var workModes = WorkModeClassifier.ModesFor(slot.WorkModes ?? []);
         var cities = PlaceNames.For(slot.Locations ?? []);
         var excluded = ExcludedWords.Pattern(slot.ExcludedWords ?? []);
 
