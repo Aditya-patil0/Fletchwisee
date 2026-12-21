@@ -32,7 +32,7 @@ public static class RateLimits
     /// <summary>For the endpoints that work without a session: Google sign-in and unsubscribe.</summary>
     public const string SignIn = "sign-in";
 
-    /// <summary>For endpoints that call an outside service on each request.</summary>
+    /// <summary>For endpoints that call an outside service on each request: the board check and the test of a job API.</summary>
     public const string SlugCheck = "slug-check";
 
     /// <summary>For starting a paid plan, which creates a Razorpay subscription each time.</summary>

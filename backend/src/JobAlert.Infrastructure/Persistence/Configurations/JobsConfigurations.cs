@@ -14,7 +14,7 @@ internal class CompanyConfiguration : IEntityTypeConfiguration<Company>
     {
         b.ToTable("companies", t =>
         {
-            t.HasCheckConstraint("ck_companies_ats_type", "ats_type IN ('greenhouse')");
+            t.HasCheckConstraint("ck_companies_ats_type", "ats_type IN ('greenhouse','api')");
             t.HasCheckConstraint("ck_companies_last_fetch_status", "last_fetch_status IS NULL OR last_fetch_status IN ('ok','failed')");
         });
 
@@ -50,6 +50,7 @@ internal class JobConfiguration : IEntityTypeConfiguration<Job>
 
         b.HasKey(x => x.Id);
         b.Property(x => x.ExternalId).HasMaxLength(64).IsRequired();
+        b.Property(x => x.Source).HasMaxLength(20).HasDefaultValue(JobApi.Greenhouse);
         b.Property(x => x.Title).HasMaxLength(500).IsRequired();
         b.Property(x => x.Location).HasMaxLength(300);
         b.Property(x => x.WorkMode).HasMaxLength(10).HasDefaultValue("unknown");
@@ -72,6 +73,44 @@ internal class JobConfiguration : IEntityTypeConfiguration<Job>
         b.HasIndex(x => x.CompanyId);
 
         b.HasOne<Company>().WithMany().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+internal class JobApiConfiguration : IEntityTypeConfiguration<JobApi>
+{
+    public void Configure(EntityTypeBuilder<JobApi> b)
+    {
+        // The rows are added by the migration, not here, because admins change them.
+        b.ToTable("job_apis", t =>
+        {
+            t.HasCheckConstraint("ck_job_apis_code", "code IN ('greenhouse','adzuna','google_jobs','jsearch')");
+            t.HasCheckConstraint("ck_job_apis_last_status", "last_status IS NULL OR last_status IN ('ok','failed')");
+            t.HasCheckConstraint("ck_job_apis_calls_per_run", "calls_per_run >= 0");
+        });
+
+        b.HasKey(x => x.Code);
+        b.Property(x => x.Code).HasMaxLength(20);
+        b.Property(x => x.IsEnabled).HasDefaultValue(true);
+        b.Property(x => x.CallsPerRun).HasDefaultValue(0);
+        b.Property(x => x.NextPosition).HasDefaultValue(0);
+        b.Property(x => x.LastStatus).HasMaxLength(10);
+        b.Property(x => x.LastCalls).HasDefaultValue(0);
+        b.Property(x => x.LastJobs).HasDefaultValue(0);
+        b.Property(x => x.LastNewJobs).HasDefaultValue(0);
+        b.Property(x => x.ConsecutiveFailures).HasDefaultValue((short)0);
+        b.Property(x => x.UpdatedAt).HasDefaultValueSql("now()");
+    }
+}
+
+internal class JobSearchSettingsConfiguration : IEntityTypeConfiguration<JobSearchSettings>
+{
+    public void Configure(EntityTypeBuilder<JobSearchSettings> b)
+    {
+        b.ToTable("job_search_settings", t => t.HasCheckConstraint("ck_job_search_settings_one_row", "id = 1"));
+
+        b.HasKey(x => x.Id);
+        b.Property(x => x.Id).ValueGeneratedNever();
+        b.Property(x => x.UpdatedAt).HasDefaultValueSql("now()");
     }
 }
 

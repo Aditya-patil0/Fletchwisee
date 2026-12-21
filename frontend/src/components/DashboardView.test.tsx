@@ -265,6 +265,23 @@ describe('DashboardView', () => {
     expect(card(/Old Saved/)).toBeInTheDocument();
   });
 
+  it('names Adzuna with a link in the details of its jobs only', () => {
+    window.history.replaceState(null, '', '/dashboard/jobs');
+    renderDashboard({
+      account: ACCOUNT,
+      jobs: [JOB, { ...JOB, id: '2', company: 'Found Ltd', fromAdzuna: true }],
+    });
+    fireEvent.click(within(card(/Acme/)).getByRole('button', { name: 'Backend Engineer' }));
+    expect(screen.queryByRole('link', { name: 'The Adzuna API' })).not.toBeInTheDocument();
+    fireEvent.keyDown(document, { key: 'Escape' });
+
+    fireEvent.click(within(card(/Found Ltd/)).getByRole('button', { name: 'Backend Engineer' }));
+    expect(screen.getByRole('link', { name: 'The Adzuna API' })).toHaveAttribute(
+      'href',
+      'https://www.adzuna.com'
+    );
+  });
+
   it('explains an empty list', () => {
     renderDashboard({ account: ACCOUNT, jobs: [] });
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('0 jobs matched');

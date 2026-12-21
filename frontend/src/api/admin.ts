@@ -94,7 +94,9 @@ export interface Company {
   companyTypeId: number;
   /** The type's name, for example "Product-based". */
   companyType: string;
-  /** Greenhouse board token. */
+  /** Brought by a job search API, so it has no board. */
+  isFromApi: boolean;
+  /** Greenhouse board token. Only a name when `isFromApi`. */
   slug: string;
   website: string | null;
   isActive: boolean;
@@ -122,6 +124,8 @@ export interface CompanyQuery {
   typeId?: number;
   active?: boolean;
   failing?: boolean;
+  /** True: only companies the job search APIs brought. */
+  fromApi?: boolean;
   page: number;
   pageSize: number;
 }
@@ -321,7 +325,7 @@ export interface ActivityChange extends ActivityEntry {
   after: Record<string, unknown> | null;
 }
 
-/** One page of the audit log, newest first. `entityType` is company, role or user; left out means all. */
+/** One page of the audit log, newest first. `entityType` is company, role, user or job_api; left out means all. */
 export async function getActivity(query: {
   entityType?: string;
   page: number;
@@ -439,4 +443,97 @@ export async function getLimits(): Promise<LimitsAnswer> {
 /** Saves all four limits at once. Refused with the reason when one is out of range. */
 export async function saveLimits(limits: ProfileLimits): Promise<LimitsAnswer> {
   return (await send('/api/admin/limits', { method: 'PUT', body: limits })).json();
+}
+
+export type JobApiCode = 'adzuna' | 'google_jobs' | 'jsearch' | 'greenhouse';
+
+/** A saved key. The API sends at most its last characters, never the key. */
+export interface SavedKey {
+  isSet: boolean;
+  /** False when the server's encryption key was changed since, so it has to be entered again. */
+  isReadable: boolean;
+  ending: string | null;
+}
+
+export interface JobApi {
+  code: JobApiCode;
+  name: string;
+  isEnabled: boolean;
+  /** Null when the API has no app id. */
+  appId: SavedKey | null;
+  /** Null when it needs no key (Greenhouse). */
+  apiKey: SavedKey | null;
+  callsPerRun: number;
+  /** Every search word with every place. A run makes `callsPerRun` of them. */
+  searchCount: number;
+  openJobs: number;
+  lastRunAt: string | null;
+  lastStatus: 'ok' | 'failed' | null;
+  lastError: string | null;
+  lastCalls: number;
+  lastJobs: number;
+  lastNewJobs: number;
+  consecutiveFailures: number;
+}
+
+/** What the job search APIs are asked for. */
+export interface JobSearchValues {
+  searchTerms: string[];
+  /** Two letters, for Adzuna. */
+  countries: string[];
+  /** Place names, for Google Jobs and JSearch. */
+  locations: string[];
+  maxAgeDays: number;
+  resultsPerPage: number;
+  keepDays: number;
+}
+
+export interface NumberRange {
+  min: number;
+  max: number;
+}
+
+export interface JobSearchAnswer {
+  settings: JobSearchValues;
+  defaults: JobSearchValues;
+  ranges: Record<
+    'searchTerms' | 'locations' | 'maxAgeDays' | 'resultsPerPage' | 'keepDays' | 'callsPerRun',
+    NumberRange
+  > & { countries: string[] };
+  apis: JobApi[];
+  runsPerDay: number;
+}
+
+/** The job search APIs and what they search for. */
+export async function getJobSearch(): Promise<JobSearchAnswer> {
+  return (await send('/api/admin/job-search', { method: 'GET' })).json();
+}
+
+/** Saves all values at once. Refused with the reason when one is not valid. */
+export async function saveJobSearch(values: JobSearchValues): Promise<JobSearchAnswer> {
+  return (await send('/api/admin/job-search', { method: 'PUT', body: values })).json();
+}
+
+/** Changes only what is given. An empty key removes the saved one. */
+export async function saveJobApi(
+  code: JobApiCode,
+  changes: { isEnabled?: boolean; callsPerRun?: number; appId?: string; apiKey?: string }
+): Promise<JobSearchAnswer> {
+  return (await send(`/api/admin/job-apis/${code}`, { method: 'PUT', body: changes })).json();
+}
+
+export interface JobApiTest {
+  works: boolean;
+  /** What was searched, for example "software developer in IN". */
+  search: string;
+  jobs: number;
+  /** Jobs whose title matches a role. */
+  matching: number;
+  error: string | null;
+}
+
+/** One search with the saved keys, without storing anything. */
+export async function testJobApi(code: JobApiCode): Promise<JobApiTest> {
+  // These APIs can be slow, and the server tries again.
+  return (await send(`/api/admin/job-apis/${code}/test`, { method: 'POST', timeout: 200_000 })).json();
 }

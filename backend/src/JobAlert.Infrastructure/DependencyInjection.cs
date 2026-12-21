@@ -4,7 +4,9 @@ using JobAlert.Core.Jobs;
 using JobAlert.Infrastructure.Billing;
 using JobAlert.Infrastructure.Email;
 using JobAlert.Infrastructure.Jobs;
+using JobAlert.Infrastructure.Jobs.Search;
 using JobAlert.Infrastructure.Persistence;
+using JobAlert.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -45,6 +47,17 @@ public static class DependencyInjection
                 o.BackoffBaseMs = fetch.GetValue("BackoffBaseMs", o.BackoffBaseMs);
             });
         services.AddHttpClient<IJobSource, GreenhouseJobSource>(c => c.Timeout = Timeout.InfiniteTimeSpan);
+
+        // The job search APIs. No request logging: it would write the addresses, and two of them contain the key. No
+        // redirects either, so a key is never sent to another host.
+        services.AddOptions<JobApiOptions>().Bind(configuration.GetSection(JobApiOptions.SectionName));
+        services.AddHttpClient<JobSearchHttp>(c => c.Timeout = Timeout.InfiniteTimeSpan)
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
+            .RemoveAllLoggers();
+        services.AddTransient<IJobSearchApi, AdzunaApi>();
+        services.AddTransient<IJobSearchApi, GoogleJobsApi>();
+        services.AddTransient<IJobSearchApi, JSearchApi>();
+        services.AddSingleton<ApiKeyProtector>();
 
         return services;
     }

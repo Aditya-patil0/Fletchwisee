@@ -7,8 +7,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace JobAlert.Api.Admin;
 
+/// <param name="IsFromApi">Brought by a job search API: it has no board, so <paramref name="Slug"/> is only its name.</param>
 public record CompanyDto(
-    int Id, string Name, short CompanyTypeId, string CompanyType, string Slug, string? Website, bool IsActive,
+    int Id, string Name, short CompanyTypeId, string CompanyType, bool IsFromApi, string Slug, string? Website, bool IsActive,
     int OpenJobs, DateTimeOffset? LastFetchedAt, string? LastFetchStatus, string? LastError,
     int ConsecutiveFailures, bool IsFailing, DateTimeOffset CreatedAt);
 
@@ -18,7 +19,8 @@ public record CompanyTypeDto(short Id, string Code, string Name);
 public record CompanyRequest(
     [Required] string Name, [Required] string Slug, [Required] short? CompanyTypeId, string? Website, bool? IsActive);
 
-public record CompanyFilter(string? Search, short? TypeId, bool? Active, bool? Failing, int? Page, int? PageSize);
+/// <param name="FromApi">True for companies the job search APIs brought, false for those with a board.</param>
+public record CompanyFilter(string? Search, short? TypeId, bool? Active, bool? Failing, bool? FromApi, int? Page, int? PageSize);
 
 public record DeletedCompany(int Id, string Name, int JobsDeleted);
 
@@ -48,6 +50,7 @@ public sealed partial class CompanyAdmin(
         }
         if (filter.TypeId is { } typeId) query = query.Where(c => c.CompanyTypeId == typeId);
         if (filter.Active is { } active) query = query.Where(c => c.IsActive == active);
+        if (filter.FromApi is { } fromApi) query = query.Where(c => (c.AtsType == Company.FromApi) == fromApi);
         if (filter.Failing == true) query = query.Where(c => c.IsActive && c.ConsecutiveFailures >= threshold);
         if (filter.Failing == false) query = query.Where(c => !(c.IsActive && c.ConsecutiveFailures >= threshold));
 
@@ -93,7 +96,7 @@ public sealed partial class CompanyAdmin(
     {
         var company = await db.Companies.SingleOrDefaultAsync(c => c.Id == id, ct);
         if (company is null) return NotFound();
-        var (fields, problem) = await ValidateAsync(request, id, ct);
+        var (fields, problem) = await ValidateAsync(request, company, ct);
         if (problem is not null) return problem;
 
         var before = Snapshot(company);
@@ -164,30 +167,36 @@ public sealed partial class CompanyAdmin(
 
     private sealed record Fields(string Name, string Slug, short TypeId, string? Website);
 
-    /// <summary>Cleans the input and checks the rules. Name and slug must be unique, apart from the company being edited.</summary>
-    private async Task<(Fields?, Outcome<CompanyDto>?)> ValidateAsync(CompanyRequest request, int? ownId, CancellationToken ct)
+    /// <summary>Cleans the input and checks the rules. Name and slug must be unique, apart from the company being edited.
+    /// A company from a job search API has no board, so its slug stays as it is.</summary>
+    private async Task<(Fields?, Outcome<CompanyDto>?)> ValidateAsync(CompanyRequest request, Company? own, CancellationToken ct)
     {
         static (Fields?, Outcome<CompanyDto>?) Bad(int status, string title) => (null, Outcome<CompanyDto>.Fail(status, title));
 
         var name = request.Name.Trim();
-        var slug = request.Slug.Trim().ToLowerInvariant();
+        var isFromApi = own?.AtsType == Company.FromApi;
+        var slug = isFromApi ? own!.AtsSlug : request.Slug.Trim().ToLowerInvariant();
         var website = string.IsNullOrWhiteSpace(request.Website) ? null : request.Website.Trim();
         var typeId = request.CompanyTypeId!.Value;
 
         if (name.Length is 0 or > 200) return Bad(StatusCodes.Status400BadRequest, "The name must have 1 to 200 characters.");
-        if (!SlugPattern().IsMatch(slug)) return Bad(StatusCodes.Status400BadRequest, SlugMessage);
+        if (!isFromApi && !SlugPattern().IsMatch(slug)) return Bad(StatusCodes.Status400BadRequest, SlugMessage);
         if (website is not null && (website.Length > 2000 ||
                 !Uri.TryCreate(website, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")))
             return Bad(StatusCodes.Status400BadRequest, "The website must be a web address starting with http:// or https://.");
         if (!await db.CompanyTypes.AnyAsync(t => t.Id == typeId, ct))
             return Bad(StatusCodes.Status400BadRequest, "Choose a valid company type.");
 
+        var ownId = own?.Id;
         var others = db.Companies.Where(c => c.Id != ownId);
         // Names compare without regard to case, so "acme" and "Acme" are not two companies.
         var lowerName = name.ToLower();
-        if (await others.AnyAsync(c => c.Name.ToLower() == lowerName, ct))
-            return Bad(StatusCodes.Status409Conflict, "A company with this name already exists.");
-        if (await others.AnyAsync(c => c.AtsType == Ats && c.AtsSlug == slug, ct))
+        var sameName = await others.Where(c => c.Name.ToLower() == lowerName).Select(c => c.AtsType).FirstOrDefaultAsync(ct);
+        if (sameName is not null)
+            return Bad(StatusCodes.Status409Conflict, sameName == Company.FromApi
+                ? "A job API already brought a company with this name. Delete that one first, then add its board."
+                : "A company with this name already exists.");
+        if (!isFromApi && await others.AnyAsync(c => c.AtsType == Ats && c.AtsSlug == slug, ct))
             return Bad(StatusCodes.Status409Conflict, "A company with this board slug already exists.");
         return (new Fields(name, slug, typeId, website), null);
     }
@@ -232,7 +241,7 @@ public sealed partial class CompanyAdmin(
             .ToDictionaryAsync(x => x.Key, x => x.Count, ct);
         var threshold = FailureThreshold;
         return companies.Select(c => new CompanyDto(
-            c.Id, c.Name, c.CompanyTypeId, types.GetValueOrDefault(c.CompanyTypeId, ""), c.AtsSlug, c.Website, c.IsActive,
+            c.Id, c.Name, c.CompanyTypeId, types.GetValueOrDefault(c.CompanyTypeId, ""), c.AtsType == Company.FromApi, c.AtsSlug, c.Website, c.IsActive,
             open.GetValueOrDefault(c.Id), c.LastFetchedAt, c.LastFetchStatus, c.LastError,
             c.ConsecutiveFailures, c.IsActive && c.ConsecutiveFailures >= threshold, c.CreatedAt)).ToList();
     }

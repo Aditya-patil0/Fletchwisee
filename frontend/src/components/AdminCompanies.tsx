@@ -19,7 +19,7 @@ import { formatTimeAgo } from '../lib/timeAgo';
 import { FilterChips, Pagination, SearchBox, SidePanel, Switch, TextField } from './AdminControls';
 import { Dialog } from './Dialog';
 
-/** 'All', 'Failing', 'Inactive', or the name of a company type. */
+/** 'All', 'From job APIs', 'Failing', 'Inactive', or the name of a company type. */
 export type CompanyFilter = string;
 
 interface AdminCompaniesProps {
@@ -31,6 +31,8 @@ interface AdminCompaniesProps {
 const PAGE_SIZE = 10;
 // Waits this long after the last key press before searching.
 const SEARCH_DELAY_MS = 300;
+
+const FROM_APIS = 'From job APIs';
 
 /** The slug rule of the API: a Greenhouse board token. */
 const SLUG_PATTERN = /^[a-z0-9][a-z0-9_-]{0,98}$/;
@@ -45,6 +47,7 @@ function toQuery(
   const query: CompanyQuery = { search: search.trim(), page, pageSize: PAGE_SIZE };
   if (filter === 'Failing') query.failing = true;
   else if (filter === 'Inactive') query.active = false;
+  else if (filter === FROM_APIS) query.fromApi = true;
   else query.typeId = types.find((type) => type.name === filter)?.id;
   return query;
 }
@@ -113,7 +116,7 @@ export function AdminCompanies({ theme, initialFilter, onNotify }: AdminCompanie
     }
   };
 
-  const filters = ['All', ...(types ?? []).map((type) => type.name), 'Failing', 'Inactive'];
+  const filters = ['All', ...(types ?? []).map((type) => type.name), FROM_APIS, 'Failing', 'Inactive'];
   const rows = result?.items ?? [];
 
   return (
@@ -178,15 +181,17 @@ export function AdminCompanies({ theme, initialFilter, onNotify }: AdminCompanie
                   >
                     <td className="px-4 py-3 font-semibold">{company.name}</td>
                     <td className="px-3 py-3">{company.companyType}</td>
-                    <td className="px-3 py-3">{company.slug}</td>
+                    <td className="px-3 py-3">
+                      {company.isFromApi ? <span className={mutedText}>From a job API</span> : company.slug}
+                    </td>
                     <td className="px-3 py-3 tabular-nums">{company.openJobs}</td>
                     <td className="px-3 py-3">
-                      <FetchStatus company={company} />
+                      {company.isFromApi ? '—' : <FetchStatus company={company} />}
                     </td>
                     <td className="px-3 py-3">
                       <Switch
                         theme={theme}
-                        label={`Fetch jobs from ${company.name}`}
+                        label={`${company.isFromApi ? 'Show' : 'Fetch'} jobs from ${company.name}`}
                         checked={company.isActive}
                         onChange={(isActive) => void handleToggle(company, isActive)}
                       />
@@ -299,10 +304,10 @@ interface CompanyFormProps {
 type FormErrors = Partial<Record<'name' | 'slug' | 'website' | 'form', string>>;
 
 /** The checks that need no database. The API checks again, and also that the name and slug are free. */
-function validate(draft: CompanyDraft): FormErrors {
+function validate(draft: CompanyDraft, isFromApi: boolean): FormErrors {
   const errors: FormErrors = {};
   if (!draft.name) errors.name = 'Enter the company name.';
-  if (!SLUG_PATTERN.test(draft.slug))
+  if (!isFromApi && !SLUG_PATTERN.test(draft.slug))
     errors.slug = 'Enter the board slug: lower case letters, numbers, - and _ only.';
   if (draft.website && !/^https?:\/\/\S+\.\S+$/i.test(draft.website))
     errors.website = 'Enter a full address, starting with https://';
@@ -311,6 +316,7 @@ function validate(draft: CompanyDraft): FormErrors {
 
 function CompanyForm({ theme, types, company, onClose, onSaved, onDeleted }: CompanyFormProps) {
   const { input, button, mutedText } = getAdminStyles(theme);
+  const isFromApi = company?.isFromApi ?? false;
   const [draft, setDraft] = useState<CompanyDraft>(
     company
       ? toDraft(company)
@@ -354,7 +360,7 @@ function CompanyForm({ theme, types, company, onClose, onSaved, onDeleted }: Com
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const values = cleaned();
-    const found = validate(values);
+    const found = validate(values, isFromApi);
     setErrors(found);
     if (Object.keys(found).length > 0) return;
     void run('save', async () => {
@@ -365,7 +371,7 @@ function CompanyForm({ theme, types, company, onClose, onSaved, onDeleted }: Com
 
   const handleCheck = () => {
     const slug = cleaned().slug;
-    if (!SLUG_PATTERN.test(slug)) return setErrors(validate(cleaned()));
+    if (!SLUG_PATTERN.test(slug)) return setErrors(validate(cleaned(), false));
     void run('check', async () => {
       const check = await checkSlug(slug);
       setSlugResult(
@@ -400,31 +406,39 @@ function CompanyForm({ theme, types, company, onClose, onSaved, onDeleted }: Com
             ))}
           </select>
         </label>
-        <div>
-          <TextField
-            theme={theme}
-            label="Greenhouse board slug"
-            value={draft.slug}
-            onChange={(slug) => update({ slug })}
-            hint="The last part of boards.greenhouse.io/…"
-            error={errors.slug}
-          />
-          <div className="mt-1.5 flex items-center gap-2">
-            <button
-              type="button"
-              onClick={handleCheck}
-              disabled={busy !== null}
-              className={`h-7 shrink-0 cursor-pointer rounded-[7px] border px-3 text-[12px] font-semibold disabled:opacity-60 ${button}`}
-            >
-              {busy === 'check' ? 'Checking…' : 'Check board'}
-            </button>
-            {slugResult && (
-              <p role="status" className={`text-[11.5px] ${mutedText}`}>
-                {slugResult}
-              </p>
-            )}
+        {isFromApi ? (
+          <p className={`text-[12px] ${mutedText}`}>
+            A job search API brought this company, so it has no Greenhouse board. Its type is “Other”
+            until you choose one: jobs of type “Other” go to every user with a matching role. To read
+            its own board instead, delete it here and add it with its board slug.
+          </p>
+        ) : (
+          <div>
+            <TextField
+              theme={theme}
+              label="Greenhouse board slug"
+              value={draft.slug}
+              onChange={(slug) => update({ slug })}
+              hint="The last part of boards.greenhouse.io/…"
+              error={errors.slug}
+            />
+            <div className="mt-1.5 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleCheck}
+                disabled={busy !== null}
+                className={`h-7 shrink-0 cursor-pointer rounded-[7px] border px-3 text-[12px] font-semibold disabled:opacity-60 ${button}`}
+              >
+                {busy === 'check' ? 'Checking…' : 'Check board'}
+              </button>
+              {slugResult && (
+                <p role="status" className={`text-[11.5px] ${mutedText}`}>
+                  {slugResult}
+                </p>
+              )}
+            </div>
           </div>
-        </div>
+        )}
         <TextField
           theme={theme}
           label="Website (optional)"
@@ -436,7 +450,9 @@ function CompanyForm({ theme, types, company, onClose, onSaved, onDeleted }: Com
         <div className="flex items-center justify-between gap-3">
           <div>
             <p className="text-[12.5px] font-semibold">Active</p>
-            <p className={`text-[11.5px] ${mutedText}`}>Fetch jobs automatically</p>
+            <p className={`text-[11.5px] ${mutedText}`}>
+              {isFromApi ? 'Off hides its jobs and brings no new ones' : 'Fetch jobs automatically'}
+            </p>
           </div>
           <Switch
             theme={theme}

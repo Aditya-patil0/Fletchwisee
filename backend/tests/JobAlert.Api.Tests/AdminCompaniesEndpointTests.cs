@@ -232,7 +232,7 @@ public class AdminCompaniesEndpointTests(PostgresFixture pg)
         var admin = await api.SignedInClientAsync("owner");
 
         var types = await Json(await admin.GetAsync("/api/admin/company-types"));
-        Assert.Equal(["service", "product", "startup", "gcc"], types.EnumerateArray().Select(t => t.GetProperty("code").GetString()));
+        Assert.Equal(["service", "product", "startup", "gcc", "other"], types.EnumerateArray().Select(t => t.GetProperty("code").GetString()));
 
         var found = await Json(await admin.PostAsJsonAsync(Url + "/check-slug", new { slug = " Stripe " }));
         Assert.True(found.GetProperty("found").GetBoolean());

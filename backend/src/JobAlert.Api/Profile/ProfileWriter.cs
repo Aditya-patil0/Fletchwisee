@@ -120,7 +120,7 @@ public partial class ProfileWriter(AppDbContext db, PhoneProtector phones)
     private async Task<string?> ApplyAsync(UserPreferences preferences, SkillDetails skills, CancellationToken ct)
     {
         var codes = skills.CompanyTypes.Distinct().ToArray();
-        var typeIds = await db.CompanyTypes.Where(t => codes.Contains(t.Code)).Select(t => t.Id).ToListAsync(ct);
+        var typeIds = await db.CompanyTypes.Where(t => t.Id != CompanyType.OtherId && codes.Contains(t.Code)).Select(t => t.Id).ToListAsync(ct);
         if (typeIds.Count != codes.Length) return "This company type is not available.";
 
         var current = await db.UserCompanyTypes.Where(t => t.UserId == preferences.UserId).ToListAsync(ct);

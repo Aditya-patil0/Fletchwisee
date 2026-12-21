@@ -210,6 +210,8 @@ interface TextFieldProps {
   hint?: string;
   error?: string;
   multiline?: boolean;
+  /** Hides what is typed, for a key. */
+  type?: 'text' | 'password';
 }
 
 /** Labelled text input with an optional hint, replaced by the error when there is one. */
@@ -222,6 +224,7 @@ export function TextField({
   hint,
   error,
   multiline = false,
+  type = 'text',
 }: TextFieldProps) {
   const { input, mutedText } = getAdminStyles(theme);
   const id = useId();
@@ -243,7 +246,14 @@ export function TextField({
       <label htmlFor={id} className="mb-1 block text-[12px] font-semibold">
         {label}
       </label>
-      {multiline ? <textarea rows={4} {...fieldProps} /> : <input type="text" {...fieldProps} />}
+      {multiline ? <textarea rows={4} {...fieldProps} /> : (
+        // "new-password": a browser must not fill in the admin's own password here.
+        <input
+          type={type}
+          autoComplete={type === 'password' ? 'new-password' : undefined}
+          {...fieldProps}
+        />
+      )}
       {message && (
         <p
           id={`${id}-message`}

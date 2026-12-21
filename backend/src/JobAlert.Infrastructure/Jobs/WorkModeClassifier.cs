@@ -10,7 +10,8 @@ public static class WorkModeClassifier
     {
         var text = $"{location} {title}";
         if (text.Contains("hybrid", StringComparison.OrdinalIgnoreCase)) return "hybrid";
-        if (text.Contains("remote", StringComparison.OrdinalIgnoreCase)) return "remote";
+        if (text.Contains("remote", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("work from home", StringComparison.OrdinalIgnoreCase)) return "remote";
         return string.IsNullOrWhiteSpace(location) ? "unknown" : "onsite";
     }
 }

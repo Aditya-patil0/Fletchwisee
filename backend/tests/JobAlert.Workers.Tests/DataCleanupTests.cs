@@ -67,6 +67,31 @@ public class DataCleanupTests(PostgresFixture pg)
     }
 
     [Fact]
+    public async Task Deletes_companies_from_job_apis_that_have_no_job_left()
+    {
+        await using var db = PostgresFixture.NewContext(await pg.CreateDatabaseAsync());
+        Company Add(string name, string ats = Company.FromApi, bool active = true, short type = CompanyType.OtherId, int days = 31) =>
+            db.Companies.Add(new Company
+            {
+                Name = name, AtsType = ats, AtsSlug = name, CompanyTypeId = type, IsActive = active, CreatedAt = Now.AddDays(-days), UpdatedAt = Now.AddDays(-days),
+            }).Entity;
+        Add("empty-1");
+        Add("empty-2");
+        Add("empty-3");
+        Add("new", days: 2);
+        Add("switched-off", active: false);
+        Add("typed", type: 2);
+        Add("board", ats: "greenhouse");
+        var hiring = Add("hiring");
+        await db.SaveChangesAsync();
+        db.Jobs.Add(new Job { CompanyId = hiring.Id, ExternalId = "1", Title = "Job", Url = "https://example.com/1", FirstSeenAt = Now, LastSeenAt = Now });
+        await db.SaveChangesAsync();
+
+        Assert.Equal(3, (await Cleanup(db).RunAsync(default)).Companies);
+        Assert.Equal(["board", "hiring", "new", "switched-off", "typed"], await db.Companies.OrderBy(c => c.Name).Select(c => c.Name).ToListAsync());
+    }
+
+    [Fact]
     public async Task Deletes_only_rows_past_their_keep_period_in_batches()
     {
         var (db, _) = await SetUpAsync();

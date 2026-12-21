@@ -52,7 +52,8 @@ internal class CompanyTypeConfiguration : IEntityTypeConfiguration<CompanyType>
             new CompanyType { Id = 1, Code = "service", Name = "Service-based" },
             new CompanyType { Id = 2, Code = "product", Name = "Product-based" },
             new CompanyType { Id = 3, Code = "startup", Name = "Startup" },
-            new CompanyType { Id = 4, Code = "gcc", Name = "GCC" });
+            new CompanyType { Id = 4, Code = "gcc", Name = "GCC" },
+            new CompanyType { Id = CompanyType.OtherId, Code = "other", Name = "Other" });
     }
 }
 

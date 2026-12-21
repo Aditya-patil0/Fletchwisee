@@ -14,6 +14,7 @@ public static class AdminSetup
         services.AddScoped<AdminActions>();
         services.AddScoped<PaymentAdmin>();
         services.AddScoped<LimitsAdmin>();
+        services.AddScoped<JobSearchAdmin>();
         return services;
     }
 }

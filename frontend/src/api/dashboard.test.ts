@@ -67,6 +67,7 @@ describe('dashboard API', () => {
               companyType: 'gcc',
             }),
             apiJob({ id: 3, url: 'javascript:alert(1)' }),
+            apiJob({ id: 4, companyType: 'other', source: 'adzuna' }),
           ],
         })
       )
@@ -83,6 +84,8 @@ describe('dashboard API', () => {
     expect(jobs[1]).toMatchObject({ monogram: 'ST', city: 'Location not given', category: 'GCC' });
     expect(jobs[1].workMode).toBeUndefined();
     expect(jobs[2].applyUrl).toBeUndefined();
+    expect(jobs[2].fromAdzuna).toBe(false);
+    expect(jobs[3]).toMatchObject({ category: 'Other', fromAdzuna: true });
   });
 
   it('sends only the changed part, in the form the API stores', async () => {

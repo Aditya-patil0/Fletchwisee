@@ -14,7 +14,7 @@ interface AdminActivityTabProps {
 }
 
 // The chip, and the entity type the API filters on.
-const FILTERS = { All: undefined, Companies: 'company', Roles: 'role', Users: 'user' } as const;
+const FILTERS = { All: undefined, Companies: 'company', Roles: 'role', Users: 'user', 'Job APIs': 'job_api' } as const;
 type Filter = keyof typeof FILTERS;
 
 const PAGE_SIZE = 20;

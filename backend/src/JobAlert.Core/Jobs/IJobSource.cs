@@ -2,8 +2,9 @@ using JobAlert.Core.Entities;
 
 namespace JobAlert.Core.Jobs;
 
-/// <summary>One job as read from a company's job board, before it is stored.</summary>
+/// <summary>One job as read from a company's job board or a job search API, before it is stored.</summary>
 /// <param name="WorkMode">One of remote, hybrid, onsite, unknown (the jobs.work_mode CHECK values).</param>
+/// <param name="RemoteCountries">Where a remote job can be done from, when the source says so. Null: read it from the location.</param>
 public sealed record FetchedJob(
     string ExternalId,
     string Title,
@@ -12,7 +13,8 @@ public sealed record FetchedJob(
     string Url,
     string? DescriptionText,
     DateTimeOffset? PostedAt,
-    string WorkMode);
+    string WorkMode,
+    string[]? RemoteCountries = null);
 
 public enum JobSourceFailure
 {
@@ -30,6 +32,9 @@ public enum JobSourceFailure
 
     /// <summary>Connection problem and retries ran out.</summary>
     Network,
+
+    /// <summary>The key is wrong, expired or not allowed to do this. An admin has to change it.</summary>
+    KeyRefused,
 
     /// <summary>The answer was not what we expected (other 4xx, or not valid JSON).</summary>
     BadResponse,

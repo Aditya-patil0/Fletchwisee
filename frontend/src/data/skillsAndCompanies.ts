@@ -108,7 +108,7 @@ export interface CompanyTypeOption {
   label: string;
 }
 
-// `gcc` has no row in the `company_types` table yet; see docs/frontend.md.
+// What a user can choose. The API also knows "other", for companies whose type nobody has set yet.
 export const COMPANY_TYPES: CompanyTypeOption[] = [
   { id: 'startup', label: 'Startup' },
   { id: 'gcc', label: 'GCC' },

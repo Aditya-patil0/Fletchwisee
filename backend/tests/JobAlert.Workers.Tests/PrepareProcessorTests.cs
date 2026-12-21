@@ -104,6 +104,24 @@ public class PrepareProcessorTests(PostgresFixture pg) : IAsyncLifetime
     private Task<NotificationSchedule> SlotAsync(Guid userId) =>
         _db.NotificationSchedules.AsNoTracking().SingleAsync(s => s.UserId == userId);
 
+    /// <summary>A company that a job search API brought: nobody has said yet what type it is.</summary>
+    [Fact]
+    public async Task A_job_of_a_company_of_unknown_type_goes_to_every_user_with_the_role()
+    {
+        _db.Companies.Add(new Company
+        {
+            Name = "Found Ltd", AtsType = Company.FromApi, AtsSlug = "found", CompanyTypeId = CompanyType.OtherId, CreatedAt = Now, UpdatedAt = Now,
+        });
+        await _db.SaveChangesAsync();
+        var job = await AddJobAsync(companyType: CompanyType.OtherId);
+        await AddJobAsync(companyType: Service); // a known type the user did not choose
+        var user = await AddUserAsync();
+
+        await RunAsync();
+
+        Assert.Equal([job], await SentJobsAsync(user.Id));
+    }
+
     /// <summary>Lets the same slot be prepared a second time today.</summary>
     private Task FreeSlotAsync() =>
         _db.EmailDeliveries.ExecuteUpdateAsync(s => s.SetProperty(d => d.SlotType, "evening"));

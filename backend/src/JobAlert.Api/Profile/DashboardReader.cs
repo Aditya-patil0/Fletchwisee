@@ -132,7 +132,8 @@ public class DashboardReader(AppDbContext db, PhoneProtector phones, IOptions<Ra
         var jobs = db.Jobs.Where(j =>
             j.IsActive && j.FirstSeenAt > since
             && db.JobRoleMatches.Any(m => m.JobId == j.Id && roleIds.Contains(m.RoleId))
-            && db.Companies.Any(c => c.Id == j.CompanyId && c.IsActive && companyTypeIds.Contains(c.CompanyTypeId)));
+            && db.Companies.Any(c => c.Id == j.CompanyId && c.IsActive
+                && (companyTypeIds.Contains(c.CompanyTypeId) || c.CompanyTypeId == CompanyType.OtherId)));
 
         if (preferences.WorkModes is { Length: > 0 } workModes)
             jobs = jobs.Where(j => workModes.Contains(j.WorkMode));
@@ -166,5 +167,5 @@ public class DashboardReader(AppDbContext db, PhoneProtector phones, IOptions<Ra
             job.DescriptionText == null ? null
                 : job.DescriptionText!.Length > SummaryLength ? job.DescriptionText!.Substring(0, SummaryLength) + "…" : job.DescriptionText,
             job.PostedAt ?? job.FirstSeenAt,
-            matches, mark != null && mark.IsSaved, mark != null && mark.AppliedAt != null);
+            job.Source, matches, mark != null && mark.IsSaved, mark != null && mark.AppliedAt != null);
 }

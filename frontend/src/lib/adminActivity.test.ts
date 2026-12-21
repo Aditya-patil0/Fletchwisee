@@ -20,6 +20,14 @@ describe('describeActivity', () => {
     ).toBe('Sent Ravi Kumar the morning email again')
   })
 
+  it('describes changes of the job search APIs', () => {
+    const api = { ...entry, entityType: 'job_api', entityId: 'adzuna', entityName: 'Adzuna', action: 'job-api.update' }
+    const change = (before: object, after: object) => describeActivity({ ...api, before, after } as never)
+    expect(change({ isEnabled: true }, { isEnabled: false })).toBe('Switched the job API Adzuna off')
+    expect(change({ isEnabled: true, apiKey: 'not set' }, { isEnabled: true, apiKey: 'changed' })).toBe('Changed the job API Adzuna')
+    expect(describeActivity({ ...api, action: 'job-search.update' })).toBe('Changed what the job APIs search for')
+  })
+
   it('describes a change of the profile limits', () => {
     expect(describeActivity({ ...entry, action: 'limits.update', entityType: 'limits', entityId: 'profile', entityName: null })).toBe(
       'Changed the profile limits'

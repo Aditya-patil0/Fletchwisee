@@ -14,7 +14,7 @@ public record ActivityEntry(
     long Id, DateTimeOffset At, Guid? ActorUserId, string? Actor, string Action, string EntityType, string EntityId,
     string? EntityName, JsonElement? Before = null, JsonElement? After = null);
 
-/// <param name="EntityType">company, role or user. Empty means all.</param>
+/// <param name="EntityType">company, role, user or job_api. Empty means all.</param>
 public record ActivityFilter(string? EntityType, int? Page, int? PageSize);
 
 /// <summary>The admin changes recorded in audit_log, newest first. Two queries per page, whatever the size of the log.</summary>

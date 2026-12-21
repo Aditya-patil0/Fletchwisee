@@ -1,3 +1,4 @@
+using JobAlert.Core.Entities;
 using JobAlert.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -6,9 +7,9 @@ using Microsoft.Extensions.Options;
 namespace JobAlert.Workers.Housekeeping;
 
 /// <summary>What one cleanup run deleted, per table.</summary>
-public sealed record CleanupResult(int ClosedJobs, int Emails, int FetchRuns, int AuditEntries, int WebhookEvents, int AdminAlerts = 0)
+public sealed record CleanupResult(int ClosedJobs, int Emails, int FetchRuns, int AuditEntries, int WebhookEvents, int AdminAlerts = 0, int Companies = 0)
 {
-    public int Total => ClosedJobs + Emails + FetchRuns + AuditEntries + WebhookEvents + AdminAlerts;
+    public int Total => ClosedJobs + Emails + FetchRuns + AuditEntries + WebhookEvents + AdminAlerts + Companies;
 }
 
 /// <summary>
@@ -39,6 +40,18 @@ public sealed class DataCleanup(AppDbContext db, IOptions<CleanupOptions> option
                 .Where(j => !j.IsActive && j.LastSeenAt < cutoff && !db.UserJobs.Any(u => u.JobId == j.Id))
                 .OrderBy(j => j.Id).Take(batch).Select(j => j.Id);
             return db.Jobs.Where(j => ids.Contains(j.Id)).ExecuteDeleteAsync(ct);
+        }, batch);
+
+        // Companies that a job search API brought and that have no job left. One an admin switched off or gave a type
+        // stays, because the API would otherwise bring it back without that.
+        var companies = o.ClosedJobDays <= 0 ? 0 : await InBatchesAsync(() =>
+        {
+            var cutoff = now.AddDays(-o.ClosedJobDays);
+            var ids = db.Companies
+                .Where(c => c.AtsType == Company.FromApi && c.IsActive && c.CompanyTypeId == CompanyType.OtherId
+                            && c.UpdatedAt < cutoff && !db.Jobs.Any(j => j.CompanyId == c.Id))
+                .OrderBy(c => c.Id).Take(batch).Select(c => c.Id);
+            return db.Companies.Where(c => ids.Contains(c.Id)).ExecuteDeleteAsync(ct);
         }, batch);
 
         var emails = o.EmailDays <= 0 ? 0 : await InBatchesAsync(() =>
@@ -90,11 +103,11 @@ public sealed class DataCleanup(AppDbContext db, IOptions<CleanupOptions> option
                 .SetProperty(a => a.AfterJson, (string?)null), ct);
         if (cleared > 0) logger.LogInformation("Cleanup cleared {Count} activity entries of deleted accounts", cleared);
 
-        var result = new CleanupResult(jobs, emails, runs, audit, hooks, sentAlerts);
+        var result = new CleanupResult(jobs, emails, runs, audit, hooks, sentAlerts, companies);
         if (result.Total > 0)
             logger.LogInformation(
-                "Cleanup deleted {Jobs} closed jobs, {Emails} emails, {Runs} fetch runs, {Audit} activity entries, {Hooks} webhook ids, {Alerts} admin alerts",
-                jobs, emails, runs, audit, hooks, sentAlerts);
+                "Cleanup deleted {Jobs} closed jobs, {Emails} emails, {Runs} fetch runs, {Audit} activity entries, {Hooks} webhook ids, {Alerts} admin alerts, {Companies} companies without jobs",
+                jobs, emails, runs, audit, hooks, sentAlerts, companies);
         return result;
     }
 

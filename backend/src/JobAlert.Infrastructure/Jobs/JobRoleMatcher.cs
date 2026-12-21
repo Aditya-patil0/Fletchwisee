@@ -10,6 +10,19 @@ namespace JobAlert.Infrastructure.Jobs;
 /// </summary>
 public static class JobRoleMatcher
 {
+    /// <summary>
+    /// Which of these titles match at least one active role. The same phrase search as below, for jobs that are not
+    /// stored yet: a job search API also returns jobs that nobody here looks for.
+    /// </summary>
+    public static async Task<HashSet<string>> TitlesWithRoleAsync(AppDbContext db, string[] titles, CancellationToken ct) =>
+        (await db.Database.SqlQuery<string>($"""
+            SELECT t.title AS "Value"
+            FROM unnest({titles}) t(title)
+            WHERE EXISTS (
+                SELECT 1 FROM roles r CROSS JOIN LATERAL unnest(r.title_keywords) kw
+                WHERE r.is_active AND to_tsvector('english', t.title) @@ phraseto_tsquery('english', kw))
+            """).ToListAsync(ct)).ToHashSet();
+
     /// <summary>Matches the given jobs with every active role. Existing matches are kept.</summary>
     public static Task<int> MatchJobsAsync(AppDbContext db, long[] jobIds, CancellationToken ct) =>
         db.Database.ExecuteSqlInterpolatedAsync($"""

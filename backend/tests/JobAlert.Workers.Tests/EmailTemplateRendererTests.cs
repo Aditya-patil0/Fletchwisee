@@ -17,6 +17,23 @@ public class EmailTemplateRendererTests
         new(plan, name, "morning", total, Enumerable.Range(1, shown).Select(i => Job(i)).ToList(),
             "https://fletchwisee.example/unsubscribe?token=abc");
 
+    [Theory]
+    [InlineData("free")]
+    [InlineData("pro")]
+    [InlineData("premium")]
+    public void Names_adzuna_with_a_link_only_when_one_of_its_jobs_is_in_the_email(string plan)
+    {
+        var model = Model(plan, 2, 2);
+        var without = Renderer().Render(model);
+        Assert.DoesNotContain("Adzuna", without.HtmlBody + without.TextBody);
+
+        var with = Renderer().Render(model with { Jobs = [Job(1), Job(2) with { Source = "adzuna" }] });
+        Assert.Contains("<a href=\"https://www.adzuna.com\"", with.HtmlBody);
+        Assert.Contains("The Adzuna API", with.HtmlBody);
+        Assert.Contains("The Adzuna API: https://www.adzuna.com", with.TextBody);
+        Assert.DoesNotContain("{{", with.HtmlBody);
+    }
+
     [Fact]
     public void An_on_demand_email_says_on_demand()
     {

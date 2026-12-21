@@ -19,6 +19,12 @@ const ACTIONS: Record<string, (name: string, change?: ActivityChange) => string>
   'user.disable': (name) => `Disabled ${name}`,
   'user.enable': (name) => `Enabled ${name}`,
   'limits.update': () => 'Changed the profile limits',
+  'job-search.update': () => 'Changed what the job APIs search for',
+  'job-api.update': (name, change) => {
+    const [before, after] = [change?.before?.isEnabled, change?.after?.isEnabled];
+    if (before === after) return `Changed the job API ${name}`;
+    return `Switched the job API ${name} ${after ? 'on' : 'off'}`;
+  },
   'fetch.run': (name) => `Ran the ${name} again`,
   'email.resend': (name, change) =>
     `Sent ${name} the ${typeof change?.after?.slot === 'string' ? `${change.after.slot} ` : ''}email again`,

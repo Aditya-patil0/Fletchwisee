@@ -88,12 +88,15 @@ interface ApiDashboard {
     id: number;
     title: string;
     company: string;
-    companyType: CompanyTypeId;
+    /** "other" for a company a job search API brought, which users cannot choose. */
+    companyType: CompanyTypeId | 'other';
     location: string | null;
     workMode: string;
     url: string;
     summary: string | null;
     postedAt: string;
+    /** Where it was found, for example "greenhouse" or "adzuna". */
+    source?: string;
     matches: boolean;
     saved: boolean;
     applied: boolean;
@@ -130,10 +133,11 @@ function toJob(job: ApiDashboard['jobs'][number]): DashboardJob {
     city: job.location?.split(',')[0].trim() || 'Location not given',
     workMode: WORK_MODES[job.workMode],
     postedAgo: formatTimeAgo(job.postedAt),
-    category: COMPANY_TYPES.find((type) => type.id === job.companyType)?.label ?? job.companyType,
+    category: COMPANY_TYPES.find((type) => type.id === job.companyType)?.label ?? 'Other',
     summary: job.summary ?? '',
     // The address comes from a job board, so do not open anything but a web page.
     applyUrl: /^https?:\/\//i.test(job.url) ? job.url : undefined,
+    fromAdzuna: job.source === 'adzuna',
     isMatch: job.matches,
     isSaved: job.saved,
     isApplied: job.applied,

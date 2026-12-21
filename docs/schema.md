@@ -1,6 +1,6 @@
 # Database schema
 
-PostgreSQL 16, accessed only through EF Core (Npgsql). 22 tables, created by 20 migrations. This is the v2 schema for the 3-worker flow.
+PostgreSQL 16, accessed only through EF Core (Npgsql). 24 tables, created by 21 migrations. This is the v2 schema for the 3-worker flow.
 
 Flow diagrams are in [flows.md](flows.md).
 
@@ -22,14 +22,14 @@ Source of truth in code: entities in `backend/src/JobAlert.Core/Entities/`, mapp
 | # | Table | Migration | Group | Purpose |
 |---|-------|-----------|-------|---------|
 | 1 | plans | InitCore | Lookup (seed) | Plan limits: slots per day, jobs per email |
-| 2 | company_types | InitCore, ProfileAndDashboard | Lookup (seed) | service, product, startup, gcc |
+| 2 | company_types | InitCore, ProfileAndDashboard, JobSearchApis | Lookup (seed) | service, product, startup, gcc, other |
 | 3 | roles | InitCore | Lookup (admin) | Job roles with title keywords for matching |
 | 4 | users | InitCore, PasswordSignIn, ProfileAndDashboard, RemovePasswordSignIn, ClearGoogleIdPlaceholders | Identity | One row per user, who signs in with Google |
 | 5 | user_preferences | InitCore, ProfileAndDashboard | Preferences | Filters, skills and experience, 1:1 with users |
 | 6 | user_roles | InitCore, ProfileAndDashboard | Preferences (join) | Roles each user follows |
 | 7 | user_company_types | InitCore | Preferences (join) | Company types each user follows |
 | 8 | companies | JobsAndCompanies | Jobs | Companies the fetch worker pulls from |
-| 9 | jobs | JobsAndCompanies | Jobs | Jobs fetched from Greenhouse |
+| 9 | jobs | JobsAndCompanies, JobSearchApis | Jobs | Jobs fetched from Greenhouse and the job search APIs |
 | 10 | job_roles | WorkerOutbox | Jobs | Which roles each job matches (computed once at fetch time) |
 | 11 | fetch_runs | JobsAndCompanies | Jobs (log) | One row per fetch run |
 | 12 | notification_schedule | Notifications | Notifications | Per-user slots. **Queue 1**, the work queue |
@@ -43,6 +43,8 @@ Source of truth in code: entities in `backend/src/JobAlert.Core/Entities/`, mapp
 | 20 | admin_alerts | AdminAlerts | Audit | Alerts already emailed to the admins, one per key |
 | 21 | app_limits | AppLimits | Settings | Admin-set limits on what a user may enter in the profile |
 | 22 | billing_checkouts | BillingCheckouts | Billing | The subscription each user last started to pay for |
+| 23 | job_apis | JobSearchApis | Settings (seed) | The job sources: switch, encrypted keys, searches per run, last run |
+| 24 | job_search_settings | JobSearchApis | Settings (seed) | What the job search APIs are asked for. One row |
 
 ## Migrations
 
@@ -65,6 +67,7 @@ Source of truth in code: entities in `backend/src/JobAlert.Core/Entities/`, mapp
 | `AppLimits` | Creates `app_limits` (key, value, updated_at) with a CHECK that the value is not negative. No rows are inserted: the defaults live in the API. `Down` drops the table |
 | `BillingCheckouts` | Creates `billing_checkouts`. `Down` drops it |
 | `SeedIndiaHiringCompanies` | Data only. Inserts 10 more companies with a Greenhouse board and open jobs in India (Pure Storage, Rubrik, Netskope, Druva, 6sense, Tide, Sumo Logic, New Relic, JFrog, ZoomInfo; 9 product-based, 1 startup), because most of the `SeedCompanies` list hires in the US and Europe. Same rules as `SeedCompanies`: `ON CONFLICT DO NOTHING`, and `Down` deletes only never-fetched rows without a `created_by` |
+| `JobSearchApis` | Creates `job_apis` and `job_search_settings` with their first values. Adds `jobs.source` (existing jobs: `greenhouse`), the company type `other`, and `api` to the values of `companies.ats_type`. Adds the roles Data / Business Analyst and AI Engineer (`ON CONFLICT DO NOTHING`, so a role an admin already made stays as it is) and matches the jobs of the last 30 days with them. `Down` deletes the jobs and companies the APIs brought and the two tables, saved keys included; the two roles stay, because users may follow them |
 | `AllowOnDemandSlot` | `notification_schedule.slot_type` also allows `on_demand`. `Down` deletes the on-demand rows first (their emails keep their slot type), then puts the old rule back |
 | `WidenJobMatching` | Adds `jobs.remote_countries`. Adds the role Software Engineer and more title keywords for five others, without touching what an admin changed, and matches the jobs of the last 30 days again. `Down` drops the column only |
 | `BillingWebhook` | `payments`: `user_id` becomes nullable (a payment nobody was matched to), adds `email` and `provider_subscription_id`. Creates `webhook_events`. `Down` deletes payments without a user |
@@ -91,10 +94,12 @@ Seed: (1, free, Free, 0, 1, 3, false), (2, pro, Pro, 399, 3, NULL, false), (3, p
 | Column | Type | Null | Notes |
 |--------|------|------|-------|
 | id | smallint | N | PK, fixed ids |
-| code | varchar(20) | N | UNIQUE: service, product, startup, gcc |
+| code | varchar(20) | N | UNIQUE: service, product, startup, gcc, other |
 | name | varchar(50) | N | |
 
-Seed: (1, service, Service-based), (2, product, Product-based), (3, startup, Startup), (4, gcc, GCC).
+Seed: (1, service, Service-based), (2, product, Product-based), (3, startup, Startup), (4, gcc, GCC), (5, other, Other).
+
+**Other** is for a company nobody has given a type yet, which is how the job search APIs bring them. Its jobs go to every user, whatever types they chose. Users cannot choose it; admins can.
 
 ## 3. roles (entity `JobRole`)
 
@@ -168,8 +173,8 @@ Indexes: UNIQUE on `google_sub` and `email`; `(plan_id)`.
 |--------|------|------|---------|-------|
 | id | int | N | identity | PK |
 | name | varchar(200) | N | none | UNIQUE |
-| ats_type | varchar(20) | N | 'greenhouse' | CHECK in ('greenhouse') for now |
-| ats_slug | varchar(100) | N | none | Board token, for example `stripe` |
+| ats_type | varchar(20) | N | 'greenhouse' | CHECK in ('greenhouse','api'). `api`: added by a job search API, has no board to read |
+| ats_slug | varchar(100) | N | none | Board token, for example `stripe`. For `api`: made from the name it was found with, so it is found again after an admin renames it |
 | company_type_id | smallint | N | none | FK company_types(id) |
 | website | text | Y | none | |
 | is_active | boolean | N | true | Inactive companies are skipped by the fetch worker, and their jobs are not shown or emailed |
@@ -188,7 +193,8 @@ Constraints and indexes: UNIQUE `(ats_type, ats_slug)`; index `(is_active)`; ind
 |--------|------|------|---------|-------|
 | id | bigint | N | identity | PK |
 | company_id | int | N | none | FK companies(id) ON DELETE CASCADE |
-| external_id | varchar(64) | N | none | Greenhouse job id |
+| external_id | varchar(64) | N | none | Greenhouse job id. From a job search API: a hash of the title and city, so the same opening found by two APIs is one row |
+| source | varchar(20) | N | 'greenhouse' | Where it was last found, a code from `job_apis` |
 | title | varchar(500) | N | none | |
 | location | varchar(300) | Y | none | |
 | work_mode | varchar(10) | N | 'unknown' | CHECK in ('remote','hybrid','onsite','unknown') |
@@ -304,7 +310,7 @@ id bigint PK; actor_user_id (FK users, SET NULL); action varchar(100), for examp
 
 ## Seed data
 
-`plans` and `company_types` are listed in their sections above. `roles` is seeded with a starter list. The title keywords are a product decision and should be reviewed; they are matched as phrases against `jobs.title_tsv` with `phraseto_tsquery('english', keyword)`. Seed timestamps are fixed (2026-01-01 UTC) so the rows are stable across migrations. `WidenJobMatching` added Software Engineer and the keywords after the semicolons.
+`plans` and `company_types` are listed in their sections above. `roles` is seeded with a starter list. The title keywords are a product decision and should be reviewed; they are matched as phrases against `jobs.title_tsv` with `phraseto_tsquery('english', keyword)`. Seed timestamps are fixed (2026-01-01 UTC) so the rows are stable across migrations. `WidenJobMatching` added Software Engineer and the keywords after the semicolons; `JobSearchApis` added Data / Business Analyst and AI Engineer.
 
 | id | Name | Slug | Sort | Title keywords |
 |----|------|------|------|----------------|
@@ -315,6 +321,8 @@ id bigint PK; actor_user_id (FK users, SET NULL); action varchar(100), for examp
 | 4 | Mobile Engineer | mobile-engineer | 40 | android, ios, mobile engineer, mobile developer |
 | 5 | Data Engineer | data-engineer | 50 | data engineer, etl developer, data platform |
 | 6 | Data Scientist | data-scientist | 60 | data scientist, machine learning, ml engineer; ai engineer, applied scientist, applied ai, generative ai, artificial intelligence |
+| next free | Data / Business Analyst | data-business-analyst | 55 | data analyst, business analyst, product analyst, bi analyst, bi developer, business intelligence, analytics analyst, data analytics, reporting analyst, mis analyst, power bi, tableau |
+| next free | AI Engineer | ai-engineer | 65 | ai engineer, ai developer, ai/ml, ai ml, ml engineer, machine learning engineer, mlops, applied ai, generative ai, gen ai, genai, agentic ai, conversational ai, llm, nlp, natural language processing, computer vision, deep learning, prompt engineer, artificial intelligence |
 | 7 | DevOps Engineer | devops-engineer | 70 | devops, sre, site reliability, platform engineer, cloud engineer; devsecops, production engineer, reliability engineer |
 | 8 | QA Engineer | qa-engineer | 80 | qa engineer, test engineer, sdet, quality engineer, automation engineer; quality assurance |
 
@@ -361,3 +369,33 @@ email_deliveries
 ## 21. app_limits
 
 `key` varchar(50) PK, `value` int CHECK >= 0 (`ck_app_limits_value`), `updated_at` timestamptz default now(). One row per limit the admins changed: `skills_min`, `skills_max`, `locations_max`, `dream_companies_max`. The table starts empty; a key without a row uses the default in `ProfileLimits.Defaults` (3, 6, 2, 20), so a new limit needs no migration of data. The API accepts a value only between `ProfileLimits.Floors` and `Ceilings`. Not deleted by the cleanup.
+
+## 23. job_apis
+
+One row per job source: `greenhouse`, `adzuna`, `google_jobs`, `jsearch`. Admins change the first part under Settings; the fetch worker writes the rest.
+
+| Column | Type | Null | Default | Notes |
+|--------|------|------|---------|-------|
+| code | varchar(20) | N | none | PK. CHECK in the four codes |
+| is_enabled | boolean | N | true | Off for `greenhouse` means that no board is read |
+| app_id_encrypted, api_key_encrypted | text | Y | none | AES-256-GCM with `Encryption:Key`, tied to the code and field. Only Adzuna has an app id. Without a key the API is not used |
+| calls_per_run | int | N | 0 | Searches in one fetch run. CHECK >= 0. Seed: adzuna 40, google_jobs 2, jsearch 1; not used for greenhouse |
+| next_position | int | N | 0 | Where the next run goes on in the list of searches |
+| last_run_at, last_status, last_error | timestamptz, varchar(10), text | Y | none | The last run. CHECK status in ('ok','failed') |
+| last_calls, last_jobs, last_new_jobs | int | N | 0 | Searches made, jobs in the answers, and new jobs stored in that run |
+| consecutive_failures | smallint | N | 0 | Runs in a row in which every search failed. At 3 the admins get an email |
+| updated_at | timestamptz | N | now() | |
+
+## 24. job_search_settings
+
+One row (`id` smallint, CHECK `id = 1`) that admins edit. The migration fills in `JobSearchSettings.Defaults`; a test compares the two.
+
+| Column | Type | Seed |
+|--------|------|------|
+| search_terms | text[] | software developer, software engineer, java developer, full stack developer, backend developer, frontend developer, data engineer, data analyst, devops engineer, machine learning engineer, ai engineer, business analyst, mobile developer, qa engineer |
+| countries | text[] | in, us, gb, ca, au, sg, de, nl. For Adzuna, which has one job list per country |
+| locations | text[] | India, United States, United Kingdom, Canada, Remote. For Google Jobs and JSearch |
+| max_age_days | int | 3. Only jobs posted in this many days are asked for |
+| results_per_page | int | 50. Adzuna only; the other two return about 10 |
+| keep_days | int | 14. A job that no search found again for this long is closed |
+| updated_at | timestamptz | now() |

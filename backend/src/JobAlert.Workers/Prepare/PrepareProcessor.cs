@@ -290,7 +290,7 @@ public sealed class PrepareProcessor
 
         return recentJobs
             .Where(job => !delivered.Contains(job.Id)
-                && companyTypeIds.Contains(job.CompanyTypeId)
+                && (companyTypeIds.Contains(job.CompanyTypeId) || job.CompanyTypeId == CompanyType.OtherId)
                 && job.RoleIds.Any(roleIds.Contains)
                 && (workModes.Length == 0 || workModes.Contains(job.WorkMode))
                 && ((job.WorkMode == "remote" ? IsOpenTo(slot.Country, job) : cities.Count == 0) || ContainsAny(job.Location, cities))

@@ -45,7 +45,7 @@ public class AdminHealthEndpointTests(PostgresFixture pg)
         Assert.Equal(1, users.GetProperty("onboarding").GetInt32());
         Assert.Equal(0, health.GetProperty("companies").GetProperty("total").GetInt32());
         Assert.Equal(JsonValueKind.Null, health.GetProperty("lastRun").ValueKind);
-        Assert.Equal(["workers-disabled", "no-active-companies"], Kinds(health));
+        Assert.Equal(["workers-disabled", "no-active-companies", "job-api-no-key"], Kinds(health));
         var plans = health.GetProperty("usersByPlan");
         Assert.Equal(1, plans.GetProperty("free").GetInt32());
         Assert.Equal(0, plans.GetProperty("premium").GetInt32());

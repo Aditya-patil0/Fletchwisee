@@ -385,6 +385,124 @@ describe('AdminDashboardView', () => {
     })
   })
 
+  describe('job search APIs', () => {
+    const card = (name: string) => within(screen.getByRole('article', { name }))
+
+    it('opens under Settings, and still from the old address', async () => {
+      renderAdmin('/admin/settings')
+      expect(screen.getByRole('heading', { name: 'Settings' })).toBeInTheDocument()
+      expect(await screen.findByRole('article', { name: 'Adzuna' })).toBeInTheDocument()
+      expect(await screen.findByLabelText('Most dream companies')).toBeInTheDocument()
+    })
+
+    it('shows for each API whether it has a key and how its last run went', async () => {
+      renderAdmin('/admin/settings')
+      await screen.findByRole('article', { name: 'Adzuna' })
+      expect(card('Adzuna').getByText(/No key yet, so it is not used/)).toBeInTheDocument()
+      expect(card('Google Jobs').getByLabelText('SerpApi key')).toHaveAttribute('placeholder', 'Saved, ends in ab12')
+      expect(card('Google Jobs').getByText(/Failed 2 times in a row. Google Jobs \(SerpApi\) answered 401/)).toBeInTheDocument()
+      // Greenhouse has a switch, but no key.
+      expect(card('Greenhouse').getByRole('switch')).toBeChecked()
+      expect(card('Greenhouse').queryByRole('textbox')).not.toBeInTheDocument()
+      expect(card('Adzuna').getByText(/120 searches a day \(3 runs\).*All 16 searches take 1 run\./)).toBeInTheDocument()
+    })
+
+    it('saves the keys, hides them while typing and empties the fields', async () => {
+      const props = renderAdmin('/admin/settings')
+      await screen.findByRole('article', { name: 'Adzuna' })
+      const key = card('Adzuna').getByLabelText('App key')
+      expect(key).toHaveAttribute('type', 'password')
+      expect(card('Adzuna').getByRole('button', { name: 'Test Adzuna' })).toBeDisabled()
+
+      type('App id', 'my-app-id')
+      type('App key', '0123456789abcdef9f3c')
+      click('Save Adzuna')
+
+      await waitFor(() => expect(props.onNotify).toHaveBeenCalledWith('Adzuna is saved.'))
+      expect(api.state.jobSearch.apis[0].apiKey).toMatchObject({ isSet: true, ending: '9f3c' })
+      expect(card('Adzuna').getByLabelText('App key')).toHaveValue('')
+      expect(card('Adzuna').getByLabelText('App key')).toHaveAttribute('placeholder', 'Saved, ends in 9f3c')
+
+      click('Test Adzuna')
+      expect(await card('Adzuna').findByText(/It works: 50 jobs.*41 of them match a role/)).toBeInTheDocument()
+
+      click('Remove the keys of Adzuna')
+      await waitFor(() => expect(api.state.jobSearch.apis[0].apiKey?.isSet).toBe(false))
+      expect(api.state.jobSearch.apis[0].appId?.isSet).toBe(false)
+    })
+
+    it('shows why a test failed', async () => {
+      renderAdmin('/admin/settings')
+      await screen.findByRole('article', { name: 'Google Jobs' })
+      api.state.jobApiTest = { works: false, search: 'x', jobs: 0, matching: 0, error: 'The limit of the account is reached' }
+      click('Test Google Jobs')
+      expect(await card('Google Jobs').findByRole('alert')).toHaveTextContent('The limit of the account is reached')
+    })
+
+    it('switches an API off at once and changes the searches per run', async () => {
+      const props = renderAdmin('/admin/settings')
+      await screen.findByRole('article', { name: 'Greenhouse' })
+      fireEvent.click(screen.getByRole('switch', { name: 'Use Greenhouse' }))
+      await waitFor(() => expect(props.onNotify).toHaveBeenCalledWith('Greenhouse is off.'))
+      expect(api.state.jobSearch.apis[3].isEnabled).toBe(false)
+
+      const calls = card('Google Jobs').getByLabelText('Searches per run')
+      fireEvent.change(calls, { target: { value: '0' } })
+      expect(card('Google Jobs').getByText('Enter a whole number from 1 to 100.')).toBeInTheDocument()
+      expect(card('Google Jobs').getByRole('button', { name: 'Save Google Jobs' })).toBeDisabled()
+      fireEvent.change(calls, { target: { value: '5' } })
+      click('Save Google Jobs')
+      await waitFor(() => expect(api.state.jobSearch.apis[1].callsPerRun).toBe(5))
+      // The saved key was not touched.
+      expect(api.state.jobSearch.apis[1].apiKey?.ending).toBe('ab12')
+    })
+
+    it('edits what is searched, one entry per line', async () => {
+      const props = renderAdmin('/admin/settings')
+      const words = await screen.findByLabelText('Search words')
+      expect(words).toHaveValue('software developer\ndata analyst')
+      type('Countries (Adzuna)', 'in\nxx')
+      expect(screen.getByText(/Adzuna has no jobs for: xx/)).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Save search' })).toBeDisabled()
+
+      type('Countries (Adzuna)', 'in')
+      type('Search words', 'ai engineer\n\n business analyst ')
+      type('Close a job after (days)', '21')
+      click('Save search')
+      await waitFor(() => expect(props.onNotify).toHaveBeenCalledWith('The job search is saved.'))
+      expect(api.state.jobSearch.settings).toMatchObject({
+        searchTerms: ['ai engineer', 'business analyst'],
+        countries: ['in'],
+        keepDays: 21,
+      })
+
+      click('Use the default search')
+      expect(screen.getByLabelText('Search words')).toHaveValue('software developer\ndata analyst')
+      api.state.jobSearchRefusal = 'Enter at least one country.'
+      click('Save search')
+      expect(await screen.findByRole('alert')).toHaveTextContent('Enter at least one country.')
+    })
+  })
+
+  it('separates the companies the job APIs brought, which have no board to edit', async () => {
+    renderAdmin('/admin/catalog', {
+      companies: [
+        apiCompany(),
+        apiCompany({ id: 2, name: 'Found Ltd', slug: 'found', isFromApi: true, companyTypeId: 5, companyType: 'Other', lastFetchedAt: null, lastFetchStatus: null }),
+      ],
+    })
+    await screen.findByText('Acme Cloud')
+    click('From job APIs')
+    await waitFor(() => expect(screen.queryByText('Acme Cloud')).not.toBeInTheDocument())
+    expect(screen.getByText('From a job API')).toBeInTheDocument()
+
+    click('Edit Found Ltd')
+    expect(screen.queryByLabelText('Greenhouse board slug')).not.toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Company type'), { target: { value: '3' } })
+    click('Save')
+    await waitFor(() => expect(api.state.companies.find((c) => c.id === 2)?.companyTypeId).toBe(3))
+  })
+
   it('says when there are no payments yet', async () => {
     renderAdmin('/admin/billing', { payments: [] })
     expect(await screen.findByText('No payments yet.')).toBeInTheDocument()

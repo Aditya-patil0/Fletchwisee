@@ -1,10 +1,10 @@
-using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using JobAlert.Core.Entities;
 using JobAlert.Core.Jobs;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using static JobAlert.Infrastructure.Jobs.JobText;
 
 namespace JobAlert.Infrastructure.Jobs;
 
@@ -147,8 +147,8 @@ public sealed class GreenhouseJobSource : IJobSource
 
             result.Add(new FetchedJob(
                 ExternalId: Cut(id, 64)!,
-                Title: Cut(title, 500)!,
-                Location: Cut(location, 300),
+                Title: Cut(title, MaxTitle)!,
+                Location: Cut(location, MaxLocation),
                 Department: Cut(department, 200),
                 Url: url!,
                 DescriptionText: Clean(HtmlText.ToPlainText(Str(j, "content"), _options.DescriptionMaxChars)),
@@ -158,20 +158,4 @@ public sealed class GreenhouseJobSource : IJobSource
 
         return result;
     }
-
-    private static string? Str(JsonElement e, string name) =>
-        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String
-            ? v.GetString()
-            : null;
-
-    private static DateTimeOffset? Date(JsonElement e, string name) =>
-        DateTimeOffset.TryParse(Str(e, name), CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : null;
-
-    private static bool IsHttpUrl(string? url) =>
-        Uri.TryCreate(url, UriKind.Absolute, out var u) && (u.Scheme == Uri.UriSchemeHttp || u.Scheme == Uri.UriSchemeHttps);
-
-    /// <summary>PostgreSQL text cannot hold a NUL character, and one in a batch would fail the whole batch.</summary>
-    private static string? Clean(string? s) => s is null || !s.Contains('\0') ? s : s.Replace("\0", string.Empty);
-
-    private static string? Cut(string? s, int max) => s is null || s.Length <= max ? s : s[..max];
 }

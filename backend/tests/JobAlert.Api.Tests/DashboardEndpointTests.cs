@@ -92,7 +92,7 @@ public class DashboardEndpointTests(PostgresFixture pg)
         Assert.Equal("asha@example.com", dashboard.GetProperty("user").GetProperty("email").GetString());
         foreach (var part in new[] { "profile", "preferences", "skills" })
             Assert.Equal(JsonValueKind.Null, dashboard.GetProperty(part).ValueKind);
-        Assert.Equal(9, dashboard.GetProperty("roles").GetArrayLength());
+        Assert.Equal(11, dashboard.GetProperty("roles").GetArrayLength());
         Assert.Empty(Titles(dashboard));
     }
 
