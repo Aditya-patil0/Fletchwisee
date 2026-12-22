@@ -763,7 +763,8 @@ describe('AdminDashboardView', () => {
       fireEvent.click(within(panel).getByRole('button', { name: 'Disable user' }))
       fireEvent.click(within(panel).getByRole('button', { name: 'Disable for sure' }))
       const dialog = await screen.findByRole('dialog', { name: 'Confirm: Disable this user' })
-      expect(dialog).toHaveTextContent('r*****@example.com')
+      // The code is asked for when the dialog opens, so the address shows once the API has answered.
+      expect(await within(dialog).findByText(/r\*{5}@example\.com/)).toBeInTheDocument()
       fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
       expect(puts()).toBe(0)
