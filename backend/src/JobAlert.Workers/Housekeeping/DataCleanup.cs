@@ -7,9 +7,9 @@ using Microsoft.Extensions.Options;
 namespace JobAlert.Workers.Housekeeping;
 
 /// <summary>What one cleanup run deleted, per table.</summary>
-public sealed record CleanupResult(int ClosedJobs, int Emails, int FetchRuns, int AuditEntries, int WebhookEvents, int AdminAlerts = 0, int Companies = 0)
+public sealed record CleanupResult(int ClosedJobs, int Emails, int FetchRuns, int AuditEntries, int WebhookEvents, int AdminAlerts = 0, int Companies = 0, int Otps = 0)
 {
-    public int Total => ClosedJobs + Emails + FetchRuns + AuditEntries + WebhookEvents + AdminAlerts + Companies;
+    public int Total => ClosedJobs + Emails + FetchRuns + AuditEntries + WebhookEvents + AdminAlerts + Companies + Otps;
 }
 
 /// <summary>
@@ -93,6 +93,17 @@ public sealed class DataCleanup(AppDbContext db, IOptions<CleanupOptions> option
             return db.AdminAlerts.Where(a => ids.Contains(a.Id)).ExecuteDeleteAsync(ct);
         }, batch);
 
+        // Confirmation codes: expired ones, once nobody can still be unlocked by them.
+        var otps = o.OtpHours <= 0 ? 0 : await InBatchesAsync(() =>
+        {
+            var expired = now.AddHours(-o.OtpHours);
+            var unlockEnded = now.AddMinutes(-o.OtpFlagMinutes);
+            var ids = db.OtpChallenges
+                .Where(c => c.ExpiresAt < expired && (c.VerifiedAt == null || c.VerifiedAt < unlockEnded))
+                .OrderBy(c => c.CreatedAt).Take(batch).Select(c => c.Id);
+            return db.OtpChallenges.Where(c => ids.Contains(c.Id)).ExecuteDeleteAsync(ct);
+        }, batch);
+
         // Deleting an account clears the user's name and email from the activity log. This catches accounts deleted
         // before that was built, and an entry written while the account was being deleted.
         var cleared = await db.AuditLogs
@@ -103,11 +114,11 @@ public sealed class DataCleanup(AppDbContext db, IOptions<CleanupOptions> option
                 .SetProperty(a => a.AfterJson, (string?)null), ct);
         if (cleared > 0) logger.LogInformation("Cleanup cleared {Count} activity entries of deleted accounts", cleared);
 
-        var result = new CleanupResult(jobs, emails, runs, audit, hooks, sentAlerts, companies);
+        var result = new CleanupResult(jobs, emails, runs, audit, hooks, sentAlerts, companies, otps);
         if (result.Total > 0)
             logger.LogInformation(
-                "Cleanup deleted {Jobs} closed jobs, {Emails} emails, {Runs} fetch runs, {Audit} activity entries, {Hooks} webhook ids, {Alerts} admin alerts, {Companies} companies without jobs",
-                jobs, emails, runs, audit, hooks, sentAlerts, companies);
+                "Cleanup deleted {Jobs} closed jobs, {Emails} emails, {Runs} fetch runs, {Audit} activity entries, {Hooks} webhook ids, {Alerts} admin alerts, {Companies} companies without jobs, {Otps} confirmation codes",
+                jobs, emails, runs, audit, hooks, sentAlerts, companies, otps);
         return result;
     }
 

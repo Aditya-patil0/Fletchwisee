@@ -2,7 +2,17 @@ const TIMEOUT_MS = 15_000;
 
 // Problems the API explains in a way we can show to the user.
 // 502 is ours when Razorpay cannot be reached; a 502 page from nginx has no title, so it gets the general message.
-const EXPLAINED_STATUSES = [400, 401, 403, 404, 409, 429, 502, 503];
+const EXPLAINED_STATUSES = [400, 401, 403, 404, 409, 410, 429, 502, 503];
+
+/** An error from the API with the "code" it may send, for example `otp_required`, so the app can tell it apart. */
+export class ApiError extends Error {
+  readonly code: string | null;
+
+  constructor(message: string, code: string | null = null) {
+    super(message);
+    this.code = code;
+  }
+}
 
 /** Calls the API. Throws an Error with a message to show to the user. */
 export async function send(
@@ -28,17 +38,23 @@ export async function send(
 
   const problem = (await response.json().catch(() => null)) as {
     title?: string;
+    code?: string;
     errors?: object;
   } | null;
   // With `errors` it is a message for developers, about the form of the request.
   if (EXPLAINED_STATUSES.includes(response.status) && problem?.title && !problem.errors) {
-    throw new Error(problem.title);
+    throw new ApiError(problem.title, problem.code ?? null);
   }
   throw new Error(
     response.status === 401
       ? 'Your session has ended. Reload the page to sign in again.'
       : 'Something went wrong. Please try again.'
   );
+}
+
+/** The `code` the API gave with a problem, or null. */
+export function errorCode(error: unknown): string | null {
+  return error instanceof ApiError ? error.code : null;
 }
 
 /** The message of an error thrown by `send`. */

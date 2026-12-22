@@ -325,7 +325,8 @@ export function apiActivity(changes: Partial<ActivityChange> = {}): ActivityChan
   };
 }
 
-const problem = (status: number, title: string) => Response.json({ title }, { status });
+const problem = (status: number, title: string, code?: string) =>
+  Response.json({ title, ...(code ? { code } : {}) }, { status });
 
 /**
  * An admin API in memory, as `fetch`. It keeps what it is sent, so a test can add a company and then
@@ -438,6 +439,8 @@ export function fakeAdminApi({
     /** The profile limits. The same ranges as the API's. */
     limits: { skillsMin: 3, skillsMax: 6, locationsMax: 2, dreamCompaniesMax: 20 },
     calls: [] as string[],
+    /** The confirmation codes: the right code, the purposes unlocked so far, and the ones a code was asked for. */
+    otp: { code: '123456', unlocked: new Set<string>(), asked: [] as string[], sendRefusal: null as string | null },
     /** When set, the API refuses to start a fetch with this reason. */
     fetchRefusal: null as string | null,
     /** When set, the API refuses to save the limits with this reason. */
@@ -456,6 +459,20 @@ export function fakeAdminApi({
     if (path === '/api/admin/health')
       return Response.json({ ...health, days: Number(url.searchParams.get('days')) });
     if (path === '/api/admin/company-types') return Response.json(COMPANY_TYPES);
+
+    if (path === '/api/otp/status')
+      return Response.json({ verified: state.otp.unlocked.has(url.searchParams.get('purpose')!), validUntil: null });
+    if (path === '/api/otp/send') {
+      if (state.otp.sendRefusal) return problem(503, state.otp.sendRefusal);
+      state.otp.asked.push(String(body.purpose));
+      return Response.json({ challengeId: `c${state.otp.asked.length}`, email: 'r*****@example.com', expiresInSeconds: 600 });
+    }
+    if (path === '/api/otp/verify') {
+      const purpose = state.otp.asked[Number(String(body.challengeId).slice(1)) - 1];
+      const right = String(body.code).replace(/ /g, '') === state.otp.code;
+      if (right) state.otp.unlocked.add(purpose);
+      return Response.json({ verified: right, attemptsLeft: 4 });
+    }
 
     if (path === '/api/admin/companies/check-slug') {
       const found = body.slug === 'stripe';
@@ -545,6 +562,11 @@ export function fakeAdminApi({
             409,
             'rohan@example.com is in Admin__Emails. Remove the address there first.'
           );
+        // Like the API: the risky changes need their flag, which a right code sets.
+        const locked =
+          (body.isAdmin === false && user.isAdmin && !state.otp.unlocked.has('admin_remove')) ||
+          (body.isActive === false && user.status !== 'disabled' && !state.otp.unlocked.has('user_disable'));
+        if (locked) return problem(403, 'Confirm with the code we email you to do this.', 'otp_required');
         const saved: AdminUser = {
           ...user,
           ...(body.plan ? { plan: body.plan as AdminUser['plan'] } : {}),

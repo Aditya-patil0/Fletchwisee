@@ -332,6 +332,10 @@ Within a minute of the payment, `ReceiptWorker` emails the user a receipt. After
 - `users.alerts_enabled = false` is a global pause (built: the switch on the Alerts tab, `PUT /api/me/alerts`): W1 does not plan the user, W2 returns the row to `idle`, and W3 drops an email that was already prepared. A hard bounce sets it too.
 - Unsubscribe (built: the link in every email and its `List-Unsubscribe` header, `POST /api/unsubscribe`; and the spam complaint or unsubscribe events of the Brevo webhook) sets `users.unsubscribed_at`: W1 does not plan, W2 and W3 drop the work. Switching alerts back on in the dashboard clears it.
 
+### Confirmation code before a risky admin action
+
+Built. Removing admin access and disabling a user ask for a code emailed to the admin first; each action is its own flag, unlocked for 15 minutes after a right code. The sequence, the limits and how to protect another action with the same service (a new purpose, no new endpoint) are in [backend-architecture.md](backend-architecture.md#confirmation-codes-otp); the dialog is in [frontend.md](frontend.md#confirmation-code-dialog).
+
 ### Admin: companies and roles
 
 Built: the admin pages for companies and roles use `/api/admin/companies` and `/api/admin/roles`, and every change is audited; see [frontend.md](frontend.md#admin-dashboard).

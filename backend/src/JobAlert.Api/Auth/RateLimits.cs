@@ -21,6 +21,9 @@ public class RateLimitOptions
 
     /// <summary>Starting a paid plan, per user, because each start creates a subscription at Razorpay.</summary>
     public int SubscribesPerMinute { get; set; } = 5;
+
+    /// <summary>Asking for and checking confirmation codes, per user. Each ask sends an email.</summary>
+    public int OtpPerMinute { get; set; } = 10;
 }
 
 /// <summary>
@@ -38,13 +41,16 @@ public static class RateLimits
     /// <summary>For starting a paid plan, which creates a Razorpay subscription each time.</summary>
     public const string Subscribe = "subscribe";
 
+    /// <summary>For the confirmation code calls (<c>/api/otp</c>), which send an email.</summary>
+    public const string Otp = "otp";
+
     private static readonly TimeSpan Window = TimeSpan.FromMinutes(1);
 
     public static IServiceCollection AddRateLimits(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddOptions<RateLimitOptions>()
             .Bind(configuration.GetSection(RateLimitOptions.SectionName))
-            .Validate(o => o.PerMinute > 0 && o.SignInPerMinute > 0 && o.SlugChecksPerMinute > 0 && o.SubscribesPerMinute > 0,
+            .Validate(o => o.PerMinute > 0 && o.SignInPerMinute > 0 && o.SlugChecksPerMinute > 0 && o.SubscribesPerMinute > 0 && o.OtpPerMinute > 0,
                 "RateLimits values must be at least 1.")
             .ValidateOnStart();
 
@@ -57,6 +63,7 @@ public static class RateLimits
             o.AddPolicy(SignIn, context => Fixed("ip:" + context.GetClientAddress(), Options(context).SignInPerMinute));
             o.AddPolicy(SlugCheck, context => Fixed(KeyOf(context), Options(context).SlugChecksPerMinute));
             o.AddPolicy(Subscribe, context => Fixed(KeyOf(context), Options(context).SubscribesPerMinute));
+            o.AddPolicy(Otp, context => Fixed(KeyOf(context), Options(context).OtpPerMinute));
             o.OnRejected = async (rejected, ct) =>
             {
                 rejected.HttpContext.Response.Headers.RetryAfter = ((int)Window.TotalSeconds).ToString();

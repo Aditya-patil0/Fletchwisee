@@ -2,8 +2,10 @@ namespace JobAlert.Api.Admin;
 
 public static class AdminSetup
 {
-    public static IServiceCollection AddAdmin(this IServiceCollection services)
+    public static IServiceCollection AddAdmin(this IServiceCollection services, IConfiguration configuration)
     {
+        services.Configure<Otp.OtpOptions>(configuration.GetSection(Otp.OtpOptions.SectionName));
+        services.AddScoped<Otp.OtpService>();
         services.AddScoped<AdminAudit>();
         services.AddScoped<CompanyAdmin>();
         services.AddScoped<RoleAdmin>();
