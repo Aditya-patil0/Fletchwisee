@@ -21,6 +21,21 @@ import { FilterChips, Pagination, SearchBox, SidePanel } from './AdminControls';
 import { useOtpGate } from './useOtpGate';
 import { UserAvatar } from './UserAvatar';
 
+/** What the confirmation dialog says each protected change is. Keep in step with the purposes the API requires. */
+const OTP_TITLES = {
+  [OTP.adminGrant]: 'Make this user an admin',
+  [OTP.adminRemove]: 'Remove admin access',
+  [OTP.userDisable]: 'Disable this user',
+} as const;
+
+/** The purpose a change needs a code for, or null. Enabling and plan changes need none. */
+function otpPurposeOf(change: UserChange): keyof typeof OTP_TITLES | null {
+  if (change.isAdmin === true) return OTP.adminGrant;
+  if (change.isAdmin === false) return OTP.adminRemove;
+  if (change.isActive === false) return OTP.userDisable;
+  return null;
+}
+
 const FILTERS = [
   'All',
   'Free',
@@ -309,11 +324,9 @@ function UserPanel({ theme, id, isSelf, onClose, onChanged }: UserPanelProps) {
     setBusy(true);
     setError(null);
     // The risky changes need a code from the admin's email first. Each has its own flag; the API checks it again.
-    const purpose = values.isAdmin === false ? OTP.adminRemove : values.isActive === false ? OTP.userDisable : null;
+    const purpose = otpPurposeOf(values);
     try {
-      const unlocked =
-        !purpose ||
-        (await otp.require(purpose, purpose === OTP.adminRemove ? 'Remove admin access' : 'Disable this user'));
+      const unlocked = !purpose || (await otp.require(purpose, OTP_TITLES[purpose]));
       if (unlocked) {
         const saved = await updateUser(id, values);
         setDetails(saved);

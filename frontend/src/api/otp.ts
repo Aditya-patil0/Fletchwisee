@@ -5,6 +5,7 @@ import { send } from './client';
  * checks. To add one: add it there and here, then wrap the action with `useOtpGate().require(OTP.yourPurpose, …)`.
  */
 export const OTP = {
+  adminGrant: 'admin_grant',
   adminRemove: 'admin_remove',
   userDisable: 'user_disable',
 } as const;

@@ -1,0 +1,4 @@
+# HTTPS in front of the frontend container, for the temporary AWS test. Caddy gets the certificate by itself.
+43-204-236-34.sslip.io {
+	reverse_proxy frontend:80
+}

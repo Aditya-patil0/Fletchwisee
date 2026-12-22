@@ -564,6 +564,7 @@ export function fakeAdminApi({
           );
         // Like the API: the risky changes need their flag, which a right code sets.
         const locked =
+          (body.isAdmin === true && !user.isAdmin && !state.otp.unlocked.has('admin_grant')) ||
           (body.isAdmin === false && user.isAdmin && !state.otp.unlocked.has('admin_remove')) ||
           (body.isActive === false && user.status !== 'disabled' && !state.otp.unlocked.has('user_disable'));
         if (locked) return problem(403, 'Confirm with the code we email you to do this.', 'otp_required');

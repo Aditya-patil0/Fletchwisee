@@ -183,9 +183,21 @@ public class OtpEndpointTests(PostgresFixture pg)
         var asha = await api.SignedInClientAsync("asha");
         Guid ashaId;
         await using (var db = api.NewContext()) ashaId = (await db.Users.SingleAsync(u => u.Email == "asha@example.com")).Id;
-        await api.UnlockAsync("owner", OtpPurposes.AdminRemove);
-        await admin.PutAsJsonAsync($"{UsersUrl}/{ashaId}", new { isAdmin = true });
+        // Making an admin is a flag of its own: the other two do not open it.
+        await api.UnlockAsync("owner", OtpPurposes.AdminRemove, OtpPurposes.UserDisable);
+        var grantLocked = await admin.PutAsJsonAsync($"{UsersUrl}/{ashaId}", new { isAdmin = true });
+        Assert.Equal(HttpStatusCode.Forbidden, grantLocked.StatusCode);
+        Assert.Equal("otp_required", (await Json(grantLocked)).GetProperty("code").GetString());
+        Assert.Equal(HttpStatusCode.Forbidden, (await asha.GetAsync(UsersUrl)).StatusCode);
         await using (var db = api.NewContext()) await db.OtpChallenges.ExecuteDeleteAsync();
+
+        var grantId = await SendAsync(admin, OtpPurposes.AdminGrant);
+        Assert.True((await Json(await VerifyAsync(admin, grantId, CodeIn(api.Emails.Sent[0])))).GetProperty("verified").GetBoolean());
+        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsJsonAsync($"{UsersUrl}/{ashaId}", new { isAdmin = true })).StatusCode);
+        // Making someone who is an admin already changes nothing, so it needs no code.
+        await using (var db = api.NewContext()) await db.OtpChallenges.ExecuteDeleteAsync();
+        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsJsonAsync($"{UsersUrl}/{ashaId}", new { isAdmin = true })).StatusCode);
+        api.Emails.Sent.Clear();
 
         // Without a code, nothing changes, and the answer says why.
         var locked = await admin.PutAsJsonAsync($"{UsersUrl}/{ashaId}", new { isActive = false });

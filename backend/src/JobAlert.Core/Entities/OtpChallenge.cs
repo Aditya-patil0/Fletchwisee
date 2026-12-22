@@ -7,6 +7,9 @@ namespace JobAlert.Core.Entities;
 /// </summary>
 public static class OtpPurposes
 {
+    /// <summary>Giving a user admin access.</summary>
+    public const string AdminGrant = "admin_grant";
+
     /// <summary>Taking admin access away from a user.</summary>
     public const string AdminRemove = "admin_remove";
 
@@ -14,10 +17,10 @@ public static class OtpPurposes
     public const string UserDisable = "user_disable";
 
     /// <summary>Every purpose the API accepts. Keep equal to the CHECK in the migration (a test compares).</summary>
-    public static readonly string[] All = [AdminRemove, UserDisable];
+    public static readonly string[] All = [AdminGrant, AdminRemove, UserDisable];
 
     /// <summary>The purposes only an admin may ask for.</summary>
-    public static bool NeedsAdmin(string purpose) => purpose is AdminRemove or UserDisable;
+    public static bool NeedsAdmin(string purpose) => purpose is AdminGrant or AdminRemove or UserDisable;
 }
 
 /// <summary>
