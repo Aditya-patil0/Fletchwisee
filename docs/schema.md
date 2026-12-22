@@ -1,6 +1,6 @@
 # Database schema
 
-PostgreSQL 16, accessed only through EF Core (Npgsql). 25 tables, created by 22 migrations. This is the v2 schema for the 3-worker flow.
+PostgreSQL 16, accessed only through EF Core (Npgsql). 26 tables, created by 23 migrations. This is the v2 schema for the 3-worker flow.
 
 Flow diagrams are in [flows.md](flows.md).
 
@@ -46,6 +46,7 @@ Source of truth in code: entities in `backend/src/JobAlert.Core/Entities/`, mapp
 | 23 | job_apis | JobSearchApis, JobSources2 | Settings (seed) | The job sources: switch, encrypted keys, searches per run, monthly limit, last run |
 | 24 | job_search_settings | JobSearchApis | Settings (seed) | What the job search APIs are asked for. One row |
 | 25 | job_api_calls | JobSources2 | Settings (log) | How many calls each job search API got in each month |
+| 26 | otp_challenges | OtpChallenges | Security | Emailed confirmation codes (hashed) and, through `verified_at`, the flag that a purpose is unlocked |
 
 ## Migrations
 
@@ -70,6 +71,7 @@ Source of truth in code: entities in `backend/src/JobAlert.Core/Entities/`, mapp
 | `SeedIndiaHiringCompanies` | Data only. Inserts 10 more companies with a Greenhouse board and open jobs in India (Pure Storage, Rubrik, Netskope, Druva, 6sense, Tide, Sumo Logic, New Relic, JFrog, ZoomInfo; 9 product-based, 1 startup), because most of the `SeedCompanies` list hires in the US and Europe. Same rules as `SeedCompanies`: `ON CONFLICT DO NOTHING`, and `Down` deletes only never-fetched rows without a `created_by` |
 | `JobSearchApis` | Creates `job_apis` and `job_search_settings` with their first values. Adds `jobs.source` (existing jobs: `greenhouse`), the company type `other`, and `api` to the values of `companies.ats_type`. Adds the roles Data / Business Analyst and AI Engineer (`ON CONFLICT DO NOTHING`, so a role an admin already made stays as it is) and matches the jobs of the last 30 days with them. `Down` deletes the jobs and companies the APIs brought and the two tables, saved keys included; the two roles stay, because users may follow them |
 | `JobSources2` | `companies`: adds `ats_host` and `ats_site` (Workday), allows the board types `lever`, `ashby`, `smartrecruiters` and `workday`, and makes `(ats_type, ats_slug, ats_site)` unique instead of `(ats_type, ats_slug)`. `job_apis`: adds `monthly_limit`, the status `limit`, and rows for the four boards and `bright_data` (55 searches per run); sets the monthly limits; Adzuna goes from 40 to 25 searches per run where it was still 40. Creates `job_api_calls`. `Down` keeps the companies of the new boards as `api` companies with their jobs, deletes the five rows (with the Bright Data key) and the counts, and puts Adzuna's 25 back to 40 |
+| `OtpChallenges` | Creates `otp_challenges` with CHECKs on `purpose` and `attempts_left`, an index `(user_id, purpose, created_at DESC)` and one on `expires_at`. Nothing is seeded. To allow a new purpose later, add a migration that replaces `ck_otp_challenges_purpose`; see [Confirmation codes](backend-architecture.md#confirmation-codes-otp). `Down` drops the table |
 | `AllowOnDemandSlot` | `notification_schedule.slot_type` also allows `on_demand`. `Down` deletes the on-demand rows first (their emails keep their slot type), then puts the old rule back |
 | `WidenJobMatching` | Adds `jobs.remote_countries`. Adds the role Software Engineer and more title keywords for five others, without touching what an admin changed, and matches the jobs of the last 30 days again. `Down` drops the column only |
 | `BillingWebhook` | `payments`: `user_id` becomes nullable (a payment nobody was matched to), adds `email` and `provider_subscription_id`. Creates `webhook_events`. `Down` deletes payments without a user |
@@ -336,7 +338,7 @@ Companies: `SeedCompanies` and `SeedIndiaHiringCompanies` add a starter list (58
 
 | Child | Parent | On delete |
 |-------|--------|-----------|
-| user_preferences, user_roles, user_company_types, notification_schedule, email_deliveries, user_job_deliveries, user_jobs, subscriptions, payments, billing_checkouts | users | CASCADE |
+| user_preferences, user_roles, user_company_types, notification_schedule, email_deliveries, user_job_deliveries, user_jobs, subscriptions, payments, billing_checkouts, otp_challenges | users | CASCADE |
 | user_roles | roles | RESTRICT |
 | job_roles | roles | CASCADE |
 | job_roles, user_job_deliveries, user_jobs | jobs | CASCADE |
@@ -408,3 +410,20 @@ One row (`id` smallint, CHECK `id = 1`) that admins edit. The migration fills in
 ## 25. job_api_calls
 
 `code` varchar(20) (FK job_apis, CASCADE), `month` date (the first day of the month, UTC), `calls` int CHECK >= 0. PK `(code, month)`. Every real call is counted, also retries and the Test button of the admins. The count is raised before the call, in one statement that does nothing when `monthly_limit` is reached, so the workers and an admin together never pass it. Rows of past months stay (at most four a month).
+
+## 26. otp_challenges
+
+One row per emailed confirmation code. The code is never stored. The same table holds the flags: a purpose is unlocked for a user while a row of that purpose has `verified_at` younger than `Otp:FlagMinutes`. There is no flag column on `users`.
+
+| Column | Type | Null | Default | Notes |
+|--------|------|------|---------|-------|
+| id | uuid | N | gen_random_uuid() | PK. Also the challenge id the app gets and sends back with the code |
+| user_id | uuid | N | none | FK users(id) ON DELETE CASCADE. A challenge belongs to the user who asked; another user's verify finds nothing |
+| purpose | varchar(30) | N | none | CHECK `ck_otp_challenges_purpose`: `admin_remove`, `user_disable`. The list is `OtpPurposes.All` in code |
+| code_hash | bytea | N | none | HMAC-SHA256 of `id` and the code, with a key derived from `Jwt:Key` (`fletchwise-otp\|` prefix). Not plain SHA-256, because 6 digits can be guessed from a leaked plain hash at once |
+| attempts_left | smallint | N | none | Starts at `Otp:MaxTries` (5). CHECK >= 0. Counted down before the code is compared, in one `UPDATE`, so two requests at once cannot get more tries |
+| expires_at | timestamptz | N | none | Created + `Otp:LifetimeMinutes` (10). A new code for the same purpose sets the old one's `expires_at` to now |
+| verified_at | timestamptz | Y | none | Set by a right code. Starts the unlocked window (15 minutes) |
+| created_at | timestamptz | N | now() | Used for the 1 minute pause and the 5 an hour limit |
+
+Indexes: `(user_id, purpose, created_at DESC)` for the limits and the flag check; `(expires_at)` for the cleanup. Deleted by `DataCleanup` once expired for `Cleanup:OtpHours` (24) and no longer unlocking; see [workers.md](workers.md#w6-data-cleanup). Rows of ended codes stay for that time on purpose, because the hourly limit counts them.

@@ -37,6 +37,7 @@ public class AppDbContext : DbContext
     public DbSet<WebhookEvent> WebhookEvents => Set<WebhookEvent>();
     public DbSet<AdminAlert> AdminAlerts => Set<AdminAlert>();
     public DbSet<AppLimit> AppLimits => Set<AppLimit>();
+    public DbSet<OtpChallenge> OtpChallenges => Set<OtpChallenge>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

@@ -14,9 +14,11 @@ import {
   type UserStatus,
 } from '../api/admin';
 import { errorMessage } from '../api/client';
+import { OTP } from '../api/otp';
 import { getAdminStyles, type Theme } from '../lib/theme';
 import { formatTimeAgo } from '../lib/timeAgo';
 import { FilterChips, Pagination, SearchBox, SidePanel } from './AdminControls';
+import { useOtpGate } from './useOtpGate';
 import { UserAvatar } from './UserAvatar';
 
 const FILTERS = [
@@ -275,6 +277,7 @@ function UserPanel({ theme, id, isSelf, onClose, onChanged }: UserPanelProps) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmingDisable, setConfirmingDisable] = useState(false);
+  const otp = useOtpGate();
 
   useEffect(() => {
     let ignore = false;
@@ -305,10 +308,17 @@ function UserPanel({ theme, id, isSelf, onClose, onChanged }: UserPanelProps) {
   const change = async (values: UserChange, message: string) => {
     setBusy(true);
     setError(null);
+    // The risky changes need a code from the admin's email first. Each has its own flag; the API checks it again.
+    const purpose = values.isAdmin === false ? OTP.adminRemove : values.isActive === false ? OTP.userDisable : null;
     try {
-      const saved = await updateUser(id, values);
-      setDetails(saved);
-      onChanged(saved, message);
+      const unlocked =
+        !purpose ||
+        (await otp.require(purpose, purpose === OTP.adminRemove ? 'Remove admin access' : 'Disable this user'));
+      if (unlocked) {
+        const saved = await updateUser(id, values);
+        setDetails(saved);
+        onChanged(saved, message);
+      }
     } catch (reason) {
       setError(errorMessage(reason));
     }
@@ -458,6 +468,7 @@ function UserPanel({ theme, id, isSelf, onClose, onChanged }: UserPanelProps) {
       )}
 
       {errorText}
+      {otp.dialog}
 
       {confirmingDisable && (
         <p role="status" className={`mt-4 text-[12px] ${mutedText}`}>

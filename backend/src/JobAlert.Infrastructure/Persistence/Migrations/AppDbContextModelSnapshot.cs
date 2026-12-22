@@ -1110,6 +1110,65 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("JobAlert.Core.Entities.OtpChallenge", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<short>("AttemptsLeft")
+                        .HasColumnType("smallint")
+                        .HasColumnName("attempts_left");
+
+                    b.Property<byte[]>("CodeHash")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("code_hash");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<string>("Purpose")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("purpose");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<DateTimeOffset?>("VerifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("verified_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_otp_challenges");
+
+                    b.HasIndex("ExpiresAt")
+                        .HasDatabaseName("ix_otp_challenges_expires_at");
+
+                    b.HasIndex("UserId", "Purpose", "CreatedAt")
+                        .IsDescending(false, false, true)
+                        .HasDatabaseName("ix_otp_challenges_user_id_purpose_created_at");
+
+                    b.ToTable("otp_challenges", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_otp_challenges_attempts", "attempts_left >= 0");
+
+                            t.HasCheckConstraint("ck_otp_challenges_purpose", "purpose IN ('admin_remove', 'user_disable')");
+                        });
+                });
+
             modelBuilder.Entity("JobAlert.Core.Entities.Payment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1840,6 +1899,16 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_notification_schedule_users_user_id");
+                });
+
+            modelBuilder.Entity("JobAlert.Core.Entities.OtpChallenge", b =>
+                {
+                    b.HasOne("JobAlert.Core.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_otp_challenges_users_user_id");
                 });
 
             modelBuilder.Entity("JobAlert.Core.Entities.Payment", b =>

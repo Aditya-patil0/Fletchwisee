@@ -221,6 +221,7 @@ public class AdminUsersEndpointTests(PostgresFixture pg)
         await using (var db = api.NewContext()) ashaId = (await db.Users.SingleAsync(u => u.Email == "asha@example.com")).Id;
 
         Assert.Equal(HttpStatusCode.Forbidden, (await asha.GetAsync(Url)).StatusCode);
+        await api.UnlockAsync("owner", OtpPurposes.AdminRemove, OtpPurposes.UserDisable);
         await admin.PutAsJsonAsync($"{Url}/{ashaId}", new { isAdmin = true });
         Assert.Equal(HttpStatusCode.OK, (await asha.GetAsync(Url)).StatusCode);
         await admin.PutAsJsonAsync($"{Url}/{ashaId}", new { isAdmin = false });

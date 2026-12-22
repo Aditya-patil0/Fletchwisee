@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace JobAlert.Api.Tests;
@@ -100,6 +101,24 @@ public class ApiFactory(string connectionString, string environment = "Developme
         var response = await client.PostAsJsonAsync("/api/auth/google", new { credential = account });
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return client;
+    }
+
+    /// <summary>
+    /// Unlocks confirmation-code purposes for a signed-in account, as a right code would, so a test of the action itself
+    /// does not go through the email. The account must have signed in.
+    /// </summary>
+    public async Task UnlockAsync(string account, params string[] purposes)
+    {
+        await using var db = NewContext();
+        var email = Accounts[account].Email.ToLowerInvariant();
+        var userId = await db.Users.Where(u => u.Email == email).Select(u => u.Id).SingleAsync();
+        foreach (var purpose in purposes)
+            db.OtpChallenges.Add(new OtpChallenge
+            {
+                Id = Guid.NewGuid(), UserId = userId, Purpose = purpose, CodeHash = [1], AttemptsLeft = 0,
+                ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(5), VerifiedAt = DateTimeOffset.UtcNow, CreatedAt = DateTimeOffset.UtcNow,
+            });
+        await db.SaveChangesAsync();
     }
 
     public sealed class FakeEmailSender : IEmailSender

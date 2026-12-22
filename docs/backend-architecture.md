@@ -15,7 +15,8 @@ backend/
       Profile/                     Dashboard reader, profile writer, phone encryption
       Admin/                       Admin services: companies, roles, health, users, activity, insights, repair actions, profile limits, job search APIs, audit helper, paging
       Email/                       The Brevo webhook events
-      Controllers/                 Auth, Me, Dashboard, Unsubscribe, BrevoWebhook, AdminSettings, AdminCompanies, AdminRoles, AdminHealth, AdminInsights, AdminActions, AdminUsers, AdminActivity, AdminLimits, AdminJobSearch, Billing
+      Otp/                         OtpService (send, verify, flag check), OtpOptions: emailed confirmation codes
+      Controllers/                 Auth, Me, Dashboard, Unsubscribe, BrevoWebhook, AdminSettings, AdminCompanies, AdminRoles, AdminHealth, AdminInsights, AdminActions, AdminUsers, AdminActivity, AdminLimits, AdminJobSearch, Billing, Otp
     JobAlert.Core                  Domain entities (no Npgsql or EF dependencies)
       Entities/                    One class per table; JobRoleMatch is the job_roles table
     JobAlert.Infrastructure        EF Core / Npgsql
@@ -71,7 +72,7 @@ dotnet ef migrations has-pending-model-changes --project src/JobAlert.Infrastruc
 |---------|--------|
 | `ConnectionStrings:Default` | `ConnectionStrings__Default` |
 | `App:PublicUrl` | `App__PublicUrl`. The address users open, for example `https://fletchwisee.example`. The unsubscribe link in every email starts with it; without it the send worker sends nothing |
-| `RateLimits` | `appsettings.json`: `PerMinute` 300 (every request, per user or per address without a session), `SignInPerMinute` 20 (Google sign-in and unsubscribe, per address), `SlugChecksPerMinute` 10 (the admin board check), `SubscribesPerMinute` 5 (starting a paid plan, per user). See [Rate limits](#rate-limits) |
+| `RateLimits` | `appsettings.json`: `PerMinute` 300 (every request, per user or per address without a session), `SignInPerMinute` 20 (Google sign-in and unsubscribe, per address), `SlugChecksPerMinute` 10 (the admin board check), `OtpPerMinute` 10 (confirmation code calls, per user), `SubscribesPerMinute` 5 (starting a paid plan, per user). See [Rate limits](#rate-limits) |
 | `Proxy:TrustedNetworks` | `Proxy__TrustedNetworks`, comma-separated networks such as `172.16.0.0/12`. Only proxies there may name the client's address. Empty means only this computer. docker-compose sets the private networks, because nginx connects from one |
 | `Proxy:Hops` | `Proxy__Hops`, 1. The number of proxies in front of the API. With a load balancer before nginx: 2, and add its network |
 | `Google:ClientId` | `Google__ClientId`. Until it is real, sign-in returns 503. Docker also builds it into the frontend, so rebuild after changing it |
@@ -80,6 +81,7 @@ dotnet ef migrations has-pending-model-changes --project src/JobAlert.Infrastruc
 | `Encryption:Key` | `Encryption__Key`. Secret, 32 random bytes in base64. Encrypts phone numbers and the keys of the job search APIs. The app does not start without it. Keep it safe: with another key, saved numbers cannot be read any more, and the API keys must be entered again |
 | `Admin:Emails` | `Admin__Emails`, comma-separated. These users become admin when they sign in |
 | `Email` (Brevo SMTP: host, port, security, `FromAddress`, `FromName`, `MessageIdDomain`) | `appsettings.json`. Secrets `Email__Smtp__Username`, `Email__Smtp__Password`, and `Email__WebhookKey` (the secret in the Brevo webhook address; empty switches the webhook off; masked in the admin settings) |
+| `Otp` (`LifetimeMinutes` 10, `MaxTries` 5, `FlagMinutes` 15, `PauseSeconds` 60, `MaxPerHour` 5) | `appsettings.json`. The confirmation codes; see [Confirmation codes](#confirmation-codes-otp). `Cleanup:OtpFlagMinutes` must equal `Otp:FlagMinutes` |
 | `Workers:Enabled` | `Workers__Enabled`. Workers, recovery and automatic migrations run only when true |
 | `Razorpay` (`KeyId`, `KeySecret`, `WebhookSecret`, `Plans:pro`, `Plans:premium`) | `Razorpay__...` in `.env`. Payments are off until the three secrets are real, not the `dummy-` ones. `Plans` holds the Razorpay plan id of each plan; a plan left empty cannot be bought and is hidden in the app |
 | `Fetch`, `Greenhouse`, `JobApis`, `Prepare`, `Send`, `Recovery`, `Cleanup`, `Monitor` | `appsettings.json`. Details in [workers.md](workers.md) |
@@ -116,6 +118,7 @@ Google only. Password sign-in existed for a while and was removed (migration `Re
 | `SignInPerMinute` | client address | 20 | `POST /api/auth/google`, `POST /api/unsubscribe`, which need no session |
 | `SlugChecksPerMinute` | admin | 10 | `POST /api/admin/companies/check-slug`, which calls the job board service each time, `POST /api/admin/job-apis/{code}/test`, which makes one real search, and the two calls that show the saved keys |
 | `SubscribesPerMinute` | user | 5 | `POST /api/billing/subscribe`, which creates a Razorpay subscription each time |
+| `OtpPerMinute` | user | 10 | every call of `/api/otp` (policy `RateLimits.Otp`); each `send` emails a code. Separate from the per purpose limits of the codes themselves |
 
 - **Per user, not per address,** once signed in, so people behind one office or mobile network address do not share a limit. The limiter runs after authentication for this.
 - **In memory.** The counts are per instance and start again on a restart. With several instances, each allows the full amount.
@@ -158,6 +161,72 @@ Code is in `JobAlert.Api/Profile/`. The app makes one call to open, and one for 
 - **Phone numbers** are encrypted with AES-256-GCM, tied to the user's id. A number that cannot be read is logged and returned as null, so the user enters it again.
 - **Deleting the account** first ends, at Razorpay and at once (`IPaymentProvider.CancelNowAsync`, `cancel_at_cycle_end = 0`), every subscription of the user that is `active` or `past_due`, or that expired here without being ended there, so a deleted user is never charged again; nothing is refunded. Each ended one is saved as `cancelled` at once, so a retry skips it. If Razorpay refuses, the API asks it for the subscription's status (`IPaymentProvider.GetSubscriptionAsync`): one that is already `cancelled`, `completed` or `expired` there is over (our row is stale because a webhook was lost or late), so it is marked `cancelled` and the deletion goes on. If the status is anything else, or cannot be read, nothing is deleted and the API answers 502 with the reason. Then it deletes the `users` row; the other tables follow by cascade, payments included. In the same transaction it empties the before and after snapshots of the user's `audit_log` rows, and the email and webhook body of unmatched payments made with the user's email, so no name or email stays.
 
+## Confirmation codes (OTP)
+
+A code emailed to the person who is signed in, asked for before a risky action. Code: `JobAlert.Api/Otp/OtpService.cs` (the logic), `Controllers/OtpController.cs` (three calls), `JobAlert.Core/Entities/OtpChallenge.cs` (the entity and the list of purposes), table `otp_challenges` ([schema.md](schema.md#26-otp_challenges)), app side in [frontend.md](frontend.md#confirmation-code-dialog).
+
+**Words.** A *purpose* is one protected thing, for example "disable a user". Its *flag* is "unlocked": true while a code of that purpose was verified less than `Otp:FlagMinutes` (15) ago. Each purpose has its own flag, so a code for `user_disable` never unlocks `admin_remove`. There is no stored flag: it is read from `otp_challenges.verified_at`, so nothing can be left on by mistake and it ends by itself.
+
+### Flow
+
+```mermaid
+sequenceDiagram
+    actor A as Admin
+    participant FE as App (OtpDialog)
+    participant API as OtpController, OtpService
+    participant DB as otp_challenges
+    participant Mail as Email
+    A->>FE: Disable user
+    FE->>API: GET /api/otp/status?purpose=user_disable
+    API-->>FE: verified false
+    FE->>API: POST /api/otp/send { purpose }
+    API->>DB: end the waiting code, insert the new one (HMAC of the code)
+    API->>Mail: the code, to the admin's own address
+    API-->>FE: { challengeId, email }
+    A->>FE: types the code from the email
+    FE->>API: POST /api/otp/verify { challengeId, code }
+    API->>DB: one UPDATE counts the try, then compare
+    API-->>FE: { verified: true }, and verified_at is set
+    FE->>API: PUT /api/admin/users/{id} { isActive: false }
+    API->>DB: UserAdmin asks OtpService: unlocked? yes
+    API-->>FE: the user, now disabled
+```
+
+### Where each thing lives (the central places)
+
+| What | Where | Notes |
+|---|---|---|
+| The list of purposes (the flags) | `OtpPurposes` in `JobAlert.Core/Entities/OtpChallenge.cs`: a constant per purpose, `All`, and `NeedsAdmin(purpose)` | The one list. The API, the database rule and the tests read it |
+| The database rule | CHECK `ck_otp_challenges_purpose`, built from `OtpPurposes.All` in `BillingAndAuditConfigurations.cs` | A new purpose needs a migration that replaces the CHECK |
+| The limits and times | `Otp` section of `appsettings.json` (`OtpOptions`) | Not per purpose: all purposes share them |
+| Where a purpose is required | In the code that does the action, through `OtpService.RequireAsync<T>(userId, purpose, ct)`. Today `UserAdmin.UpdateAsync` | The server decides. The app only shows the dialog |
+| The same list in the app | `OTP` in `frontend/src/api/otp.ts` | Keep equal to `OtpPurposes` |
+| Where the app asks | `useOtpGate().require(OTP.x, 'title')`. Today `AdminUsersTab` (Remove admin, Disable user) | |
+| The purposes today | `admin_remove`: taking admin access from an admin. `user_disable`: disabling an active user | Both need an admin |
+
+### Adding a purpose
+
+1. **Name it.** In `OtpPurposes` add `public const string MyThing = "my_thing";` (at most 30 characters, snake_case), add it to `All`, and to `NeedsAdmin` if only admins may ask for it.
+2. **Allow it in the database.** `dotnet ef migrations add AllowMyThingOtp ...` from `backend/`. The generated migration changes `ck_otp_challenges_purpose`; check that its `Down` puts the old rule back, and delete rows of the new purpose first if the old rule would reject them. Never edit `OtpChallenges`.
+3. **Require it on the server**, where the action happens, before changing anything: `if (await otp.RequireAsync<MyResult>(actorId, OtpPurposes.MyThing, ct) is { } locked) return locked;` It answers 403 with `code: "otp_required"`. Do it after the other checks that refuse the request for good (so nobody types a code for a request that will fail) and before the first write.
+4. **Ask in the app.** Add the purpose to `OTP` in `src/api/otp.ts`, and in the handler of the button: `if (!(await otp.require(OTP.myThing, 'Do my thing'))) return;` with `const otp = useOtpGate()` and `{otp.dialog}` rendered once in the component.
+5. **Tests.** In API tests, unlock with `ApiFactory.UnlockAsync(account, OtpPurposes.MyThing)` for tests of the action itself, and add a test that the action answers 403 `otp_required` without it and that another purpose's code does not open it. In frontend tests the fake admin API (`src/test/apiAdmin.ts`) keeps `state.otp.unlocked`.
+6. **Docs.** Add the purpose to the table above, and to the endpoint row of the action.
+
+Purposes need no new controller, endpoint or table. `OtpController` takes the purpose as data.
+
+### Rules
+
+- **Sent to the signed-in user's own address** only, never to an address in the request. The email says what to do if the user did not ask (somebody else is using the session).
+- **Limits.** A code lives `LifetimeMinutes` (10) and has `MaxTries` (5) wrong tries. A new code for the same purpose ends the one waiting. At most one code per `PauseSeconds` (60) and `MaxPerHour` (5) for one user and purpose (429 with the reason); the counts come from the table, so they hold with several servers and after a restart. `OtpPerMinute` (10) limits the calls on top of that. A code that could not be emailed is deleted at once and does not count.
+- **Tries cannot be raced.** `verify` first counts the try with one `UPDATE ... WHERE` on a row of that user that is open and has tries left, then compares the code in constant time (`CryptographicOperations.FixedTimeEquals`). A right code is accepted on its last try too.
+- **Hashed with a secret.** `code_hash` is HMAC-SHA256 with a key derived from `Jwt:Key`, over the challenge id and the code. Changing `Jwt:Key` makes waiting codes unusable (they last 10 minutes) and does not lock anyone out.
+- **The code is never logged, audited, or in an answer.** Only the masked address is returned. The action that was unlocked keeps its normal audit row (`user.disable`, `user.admin-revoke`); sending and verifying write none.
+- **One user's challenge is not another's.** `verify` looks the row up by id and `user_id`; another user's id answers 404.
+- **Order of checks in `UserAdmin.UpdateAsync`:** nothing to change, self lock-out, `Admin__Emails`, then the code, so an admin is not asked for a code for a change that is refused anyway. The app asks before it calls, so it may ask once for a change the API then refuses (for example removing an address that is in `Admin__Emails`).
+- **Cleanup.** `DataCleanup` deletes codes that expired `Cleanup:OtpHours` (24) ago and are not unlocking any more. Expiry is always checked by the queries, so cleanup is housekeeping only. See [workers.md](workers.md#w6-data-cleanup).
+- **Not covered.** The existing code for viewing the job API keys (`KeyCodes`, `ApiKeyAccess`) is separate: in memory, one purpose. It can move to this service later by adding a purpose.
+
 ## Planned abstractions (not created yet)
 
 | Name | Project | Purpose |
@@ -199,7 +268,10 @@ Code is in `JobAlert.Api/Profile/`. The app makes one call to open, and one for 
 | `DELETE /api/admin/roles/{id}` | Done. 409 while any user follows the role (the message gives the number); deactivate it instead. Otherwise deletes it and its `job_roles` rows |
 | `GET /api/admin/health?days=7` | Done, admins only. `days` 1 to 90 sets the period of the email counts. Users (active, onboarding, unsubscribed, disabled, admins) and by plan, companies (active, inactive, failing), the last 10 fetch runs, `notification_schedule` rows by status, emails by status in the period, sent in the last 24 h against `Send:DailyLimit`, the age of the oldest `ready` email, `workersEnabled`, `emailConfigured`, the last 5 admin changes, and `attention`: a list of `{ kind, severity, message, entityType, entityId }`. Kinds: `workers-disabled`, `email-not-configured`, `no-active-companies` (no board and no usable API), `job-api-failing`, `job-api-no-key`, `company-failing`, `fetch-run-failed`, `fetch-run-stuck`, `schedule-stuck`, `emails-stuck`, `schedule-failed`, `emails-failed`, `daily-limit`. A fixed number of queries |
 | `GET /api/admin/users`, `GET /api/admin/users/{id}` | Done, admins only. List: query `search` (name or email), `plan`, `status` (`active`, `onboarding`, `unsubscribed`, `disabled`), `failedEmail`, `admin`, `page`, `pageSize`; newest first. A row has the plan, status, admin flag, `usesGoogle` (false only for an account from the time of passwords), primary role and failed emails of the last 7 days. Three queries however long the list. Details add the city, roles (primary first), company types, work modes, locations, skills, experience, alert times, the last 10 emails and saved jobs. The phone number is never sent |
-| `PUT /api/admin/users/{id}` | Done. Body with any of `plan`, `isAdmin`, `isActive`. A smaller plan switches off the later alert times (a pending one goes back to idle); a bigger one switches nothing on. Disabling signs the user out at their next request, and the billing worker stops their paid plan from renewing within an hour. 400 nothing to change, an unknown plan, or an admin locking themselves out; 404; 409 taking admin access from an address in `Admin__Emails`, which would get it back at the next sign-in |
+| `PUT /api/admin/users/{id}` | Done. Body with any of `plan`, `isAdmin`, `isActive`. A smaller plan switches off the later alert times (a pending one goes back to idle); a bigger one switches nothing on. Disabling signs the user out at their next request, and the billing worker stops their paid plan from renewing within an hour. 400 nothing to change, an unknown plan, or an admin locking themselves out; 404; 409 taking admin access from an address in `Admin__Emails`, which would get it back at the next sign-in. **403 with `code: "otp_required"`** when taking admin access from an admin (`isAdmin: false`) without an unlocked `admin_remove`, or disabling an active user (`isActive: false`) without an unlocked `user_disable`; see [Confirmation codes](#confirmation-codes-otp). Making admin, enabling and plan changes need no code |
+| `POST /api/otp/send` | Done, needs a session, rate limited (`OtpPerMinute`). Body `{ purpose }` (`admin_remove` or `user_disable`). Emails a 6 digit code to the signed-in user's own address and answers `{ challengeId, email (middle hidden), expiresInSeconds }`; the code is never in the answer. A new code ends the one waiting. 400 unknown purpose, 403 the purpose is for admins and the user is not one, 429 less than a minute since the last code of that purpose or 5 in an hour, 503 the email could not be sent (nothing is kept then) |
+| `POST /api/otp/verify` | Done, needs a session, rate limited. Body `{ challengeId, code }`. Answers `200 { verified, attemptsLeft }`: true for the right code, which unlocks the purpose; false for a wrong one, which costs a try (5 a code). 400 when the code is not 6 digits (no try is spent), 404 for an id that is not the caller's or does not exist, 410 for a code that expired, was used or has no tries left |
+| `GET /api/otp/status?purpose=` | Done, needs a session, rate limited. `{ verified, validUntil }`: true while a code of that purpose was verified less than `Otp:FlagMinutes` (15) ago. Lets the app skip the dialog. 400 unknown purpose |
 | `GET /api/admin/activity` | Done, admins only. The audit log, newest first: query `entityType` (`company`, `role`, `user`, `job_api`), `page`, `pageSize`. Each entry has the actor, the action, the name of what changed at that time (`entityName`) and the `before` and `after` snapshots. Two queries per page |
 | `POST /api/webhooks/brevo?key=` | Done, no session; the key must equal `Email:WebhookKey`. Brevo's event JSON (one object or a list). Hard bounce, invalid email and blocked set the `sent` email to `bounced`, and the first two also pause the user's alerts; spam sets it to `complained` and unsubscribes the user; `unsubscribed` unsubscribes. Other events are ignored. 204, 401 wrong key, 404 when no key is set. See [workers.md](workers.md#w3-send-worker) for the Brevo setup |
 | `GET /api/admin/insights?days=14` | Done, admins only. `days` 1 to 30 (default 14), counted in `Fetch:TimeZone`. Every day of the period with emails sent by slot (morning, afternoon, evening) and on demand (`sentOnDemand`), new and matched jobs and captured revenue in paise; email totals (sent, failed, bounced, complained, average seconds from prepared to sent); the newest fetch run of each slot and day; the top 5 roles by matched new jobs and companies by open jobs; sign-ups and how many finished onboarding; and `revenue` (`revenuePaise`, `payments`, `toReview`, `paidUsers` now). Eight queries however much data there is; rows are grouped by day in memory |

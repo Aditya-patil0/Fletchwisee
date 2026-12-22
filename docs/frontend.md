@@ -113,6 +113,8 @@ frontend/
       AdminCompanies.tsx     company list and form
       AdminRoles.tsx         role list and keyword form
       AdminUsersTab.tsx      user list, details, plan, admin access, disabling
+      OtpDialog.tsx          asks the API to email a code, then checks what the user types
+      useOtpGate.tsx         hook: `require(purpose, title)` is true when the purpose is unlocked or the user just entered a right code
       AdminInsightsTab.tsx   revenue, emails, new jobs, fetch runs, top roles and companies
       AdminSettingsTab.tsx   the settings page: the two parts below
       AdminJobApis.tsx       job search APIs: switches, keys, searches per fetch, what is searched
@@ -305,7 +307,7 @@ Open `/admin`, or the "Admin" button in the dashboard's sidebar. "User view" ret
 | Catalog: companies | Search, filters (type, failing, inactive, from job APIs), pages of 10, add, edit, the job board (Greenhouse, Lever, Ashby, SmartRecruiters or Workday) with its slug, and for Workday the host, tenant and site, a switch to stop fetching, checking the board, resetting the failure count, deleting | `/api/admin/companies`, `/api/admin/company-types` |
 | Catalog: roles | Search, add, edit the title keywords, switch a role off, match recent jobs again, delete. Shows followers and the jobs matched in the last 24 hours | `/api/admin/roles` |
 | Plans & billing | The three plans, their limits and number of users. Below them every payment, newest first, 20 a page, filtered by captured or to review; a payment matched to no user shows the payer's email. Read-only | `usePlans()` (the `plans` table, through the dashboard), the user counts from the health report, and `/api/admin/payments` |
-| Users | Search, filters (plan, status, admins, failed email), pages of 10, and a panel with preferences, alert times and the last 10 emails. The plan can be changed, admin access given or taken, and the user disabled (after asking; a paid plan then stops renewing) or enabled. A failed email has "Send again" | `/api/admin/users`, `POST /api/admin/emails/{id}/resend` |
+| Users | Search, filters (plan, status, admins, failed email), pages of 10, and a panel with preferences, alert times and the last 10 emails. The plan can be changed, admin access given or taken, and the user disabled (after asking; a paid plan then stops renewing) or enabled. "Remove admin" and "Disable user" first ask for a code emailed to the admin ([Confirmation code dialog](#confirmation-code-dialog)). A failed email has "Send again" | `/api/admin/users`, `POST /api/admin/emails/{id}/resend`, `/api/otp/status`, `/send`, `/verify` |
 | Activity log | Every admin change, newest first, 20 a page, filtered by companies, roles, users or job APIs. Opening one shows the fields that changed, before and after | `/api/admin/activity` |
 | Insights | For 7, 14 or 30 days: revenue, paid users, payments to review, emails delivered, bounced or spam, average send delay, successful fetch runs, sign-ups; charts of revenue, emails and new jobs by day; the fetch runs of each slot; the top roles and companies. "Export CSV" downloads the days | `GET /api/admin/insights?days=7, 14 or 30` |
 | Settings: job search APIs | A card for Adzuna, Google Jobs, JSearch and Bright Data: on or off, the keys, searches per run (with how many that is a day), the monthly limit, "X of Y this month" with an estimate of the month, "Use the defaults", "Test", "Remove keys", and what the last fetch did. A list with a switch for each kind of job board. Beside it what is searched: words, countries, places, age of the jobs, days to keep a job | `GET` and `PUT /api/admin/job-search`, `PUT /api/admin/job-apis/{code}`, `POST /api/admin/job-apis/{code}/test`, `POST /api/admin/job-apis/keys/code` and `/keys` |
@@ -330,6 +332,23 @@ Open `/admin`, or the "Admin" button in the dashboard's sidebar. "User view" ret
 - **Charts** (Insights). Plain HTML, no chart library. Each has a "Table" button with every value. Colours come from `SERIES_COLORS` in `lib/chart.ts`; blue and violet must not sit next to each other, because people with red-green colour blindness cannot tell them apart.
 
 - **Repair actions.** "Run the morning fetch again" starts the fetch of that slot in the background; it is refused, with the reason, before the slot's time, after it worked today, or while a fetch runs. "Send again" on a failed email has the workers prepare a fresh email for that slot within a few minutes, with the jobs of the failed one and any newer ones; it is refused when the user is disabled, unsubscribed or paused, or already has today's email for that slot. Both show in the activity log.
+
+## Confirmation code dialog
+
+For actions that need a code emailed to the signed-in user first (today: Remove admin and Disable user in the admin Users panel). The rules, the flow and the list of purposes are in [backend-architecture.md](backend-architecture.md#confirmation-codes-otp); this is the app side.
+
+| Part | File | What it does |
+|---|---|---|
+| The purposes | `OTP` in `src/api/otp.ts` | The same names as `OtpPurposes` in the API. Add a new one here and there |
+| The calls | `src/api/otp.ts` | `otpStatus(purpose)`, `sendOtp(purpose)`, `verifyOtp(challengeId, code)` |
+| The dialog | `components/OtpDialog.tsx` | Sends the code when it opens (once, also in strict mode), shows the masked address, a 6 digit field, "Send again" (after 60 seconds), Cancel and Confirm. A wrong code says how many tries are left; errors from the API (too many codes, email not set up) show in the dialog. It does not close on Escape or a click outside |
+| The gate | `components/useOtpGate.tsx` | `const otp = useOtpGate()`; `if (!(await otp.require(OTP.userDisable, 'Disable this user'))) return;`; render `{otp.dialog}` once. `require` asks `GET /api/otp/status` first and opens the dialog only when the purpose is not unlocked, so a second disable within 15 minutes needs no code |
+| The error code | `ApiError.code` in `api/client.ts`, `errorCode(error)` | The API sends `code: "otp_required"` with its 403. The app does not depend on it (it asks first), but it is there for the next screen that needs to tell the case apart |
+
+- **The server decides.** The dialog only collects the code; `PUT /api/admin/users/{id}` checks the flag itself. If the flag ended between the dialog and the call, the admin sees the API's message ("Confirm with the code we email you to do this.") and tries again, which opens the dialog.
+- **Adding a purpose in the app:** add it to `OTP`, then use the gate in the handler of the button. Nothing else changes: no new component, call or route.
+- **Strict mode.** In `npm run dev` effects run twice; the dialog guards with a ref so only one email is sent.
+- **Styling.** Uses `Dialog` (white, like the other admin dialogs).
 
 ## Payment page
 
@@ -389,7 +408,7 @@ Run `npm test` in `frontend/`. CI runs lint, tests and the build on every pull r
 | `src/components/DashboardAlertsTab.test.tsx` | Pausing and resuming, the emails that were sent, what Free includes |
 | `src/components/DashboardPlanTab.test.tsx` | The current plan, paid plans cannot be bought, the same features as in onboarding |
 | `src/components/DashboardProfileTab.test.tsx` | Summaries, editing with the onboarding checks, staying open when saving fails, cancelling, data download, confirming deletion |
-| `src/components/AdminDashboardView.test.tsx` | Against an admin API in memory: health counts, periods, attention links and run details, running a failed slot again and a refusal, empty and failed states; companies filtered, searched and paged by the API, adding with checks and a refused duplicate, the board check, the active switch, resetting failures, deleting after asking, focus; the plans with their user counts, and payments filtered to review on the server; roles with keywords, rebuilt matches, a refused duplicate and a followed role that cannot be deleted; users filtered on the server, opened from Health, details without a phone number, plan and admin changes, disabling after asking, a refused change, sending a failed email again; the activity log with names, changed fields, filters and pages; billing user counts; the job search APIs (keys shown only for an emailed code, copying and hiding them, saving, testing, removing, the monthly limit with its estimate and warning, Bright Data, what is searched), the board types of a company; Insights figures and charts from the API, another period, and a failed load |
+| `src/components/AdminDashboardView.test.tsx` | Against an admin API in memory (which also keeps the confirmation flags, like the real API): disabling and removing admin need an emailed code, a wrong code, cancelling, one flag for each purpose, no second code within the window, a code that cannot be emailed; health counts, periods, attention links and run details, running a failed slot again and a refusal, empty and failed states; companies filtered, searched and paged by the API, adding with checks and a refused duplicate, the board check, the active switch, resetting failures, deleting after asking, focus; the plans with their user counts, and payments filtered to review on the server; roles with keywords, rebuilt matches, a refused duplicate and a followed role that cannot be deleted; users filtered on the server, opened from Health, details without a phone number, plan and admin changes, disabling after asking, a refused change, sending a failed email again; the activity log with names, changed fields, filters and pages; billing user counts; the job search APIs (keys shown only for an emailed code, copying and hiding them, saving, testing, removing, the monthly limit with its estimate and warning, Bright Data, what is searched), the board types of a company; Insights figures and charts from the API, another period, and a failed load |
 | `src/lib/phone.test.ts` | Phone numbers typed with and without the country code |
 | `src/lib/chart.test.ts` | Axis values, money and percentages |
 | `src/lib/adminActivity.test.ts` | How the repair actions, a change of the profile limits or the job APIs and unknown actions read in the activity log |

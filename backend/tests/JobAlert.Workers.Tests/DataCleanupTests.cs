@@ -134,6 +134,32 @@ public class DataCleanupTests(PostgresFixture pg)
     }
 
     [Fact]
+    public async Task Deletes_old_confirmation_codes_but_not_live_ones_or_ones_that_still_unlock()
+    {
+        var (db, user) = await SetUpAsync();
+        await using var _db = db;
+        OtpChallenge Code(string id, int expiredHoursAgo, int? verifiedMinutesAgo = null) => new()
+        {
+            Id = Guid.NewGuid(), UserId = user, Purpose = OtpPurposes.UserDisable, CodeHash = [1], AttemptsLeft = 5,
+            ExpiresAt = Now.AddHours(-expiredHoursAgo), CreatedAt = Now.AddHours(-expiredHoursAgo - 1),
+            VerifiedAt = verifiedMinutesAgo is { } m ? Now.AddMinutes(-m) : null,
+        };
+        var old = Code("old", 30);
+        var oldVerified = Code("old-verified", 30, verifiedMinutesAgo: 600);
+        var recent = Code("recent", 2);
+        var live = Code("live", -1);
+        var stillUnlocks = Code("unlocks", 30, verifiedMinutesAgo: 5);
+        db.OtpChallenges.AddRange(old, oldVerified, recent, live, stillUnlocks);
+        await db.SaveChangesAsync();
+
+        var result = await Cleanup(db).RunAsync(default);
+
+        Assert.Equal(2, result.Otps);
+        var left = await db.OtpChallenges.AsNoTracking().Select(c => c.Id).ToListAsync();
+        Assert.Equal(new[] { recent.Id, live.Id, stillUnlocks.Id }.Order(), left.Order());
+    }
+
+    [Fact]
     public async Task A_keep_period_of_zero_keeps_that_table_forever()
     {
         var (db, _) = await SetUpAsync();
