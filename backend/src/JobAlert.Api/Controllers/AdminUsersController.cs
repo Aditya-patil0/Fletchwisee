@@ -9,8 +9,20 @@ namespace JobAlert.Api.Controllers;
 [ApiController]
 [Authorize(Roles = "admin")]
 [Route("api/admin/users")]
-public class AdminUsersController(UserAdmin users) : ControllerBase
+public class AdminUsersController(UserAdmin users, UserExport export) : ControllerBase
 {
+    /// <summary>
+    /// Every user as an Excel file, with the chosen column groups (comma separated, see <see cref="UserExport.Groups"/>).
+    /// Needs the emailed code for users_export; without it the answer is 403 otp_required.
+    /// </summary>
+    [HttpGet("export")]
+    public async Task<IActionResult> Export([FromQuery] string? columns, CancellationToken ct)
+    {
+        var outcome = await export.ExportAsync(User.GetUserId(), columns, ct);
+        if (outcome.Title is not null) return this.ToResult(outcome).Result!;
+        return File(outcome.Value!.Content, XlsxWriter.ContentType, outcome.Value.FileName);
+    }
+
     [HttpGet]
     public Task<Page<AdminUserRow>> List([FromQuery] UserFilter filter, CancellationToken ct) => users.ListAsync(filter, ct);
 

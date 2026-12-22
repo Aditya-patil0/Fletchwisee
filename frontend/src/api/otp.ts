@@ -7,6 +7,7 @@ import { send } from './client';
 export const OTP = {
   adminRemove: 'admin_remove',
   userDisable: 'user_disable',
+  usersExport: 'users_export',
 } as const;
 
 export type OtpPurpose = (typeof OTP)[keyof typeof OTP];

@@ -13,11 +13,14 @@ public static class OtpPurposes
     /// <summary>Disabling a user.</summary>
     public const string UserDisable = "user_disable";
 
+    /// <summary>Downloading every user's data, with mobile numbers, as a spreadsheet.</summary>
+    public const string UsersExport = "users_export";
+
     /// <summary>Every purpose the API accepts. Keep equal to the CHECK in the migration (a test compares).</summary>
-    public static readonly string[] All = [AdminRemove, UserDisable];
+    public static readonly string[] All = [AdminRemove, UserDisable, UsersExport];
 
     /// <summary>The purposes only an admin may ask for.</summary>
-    public static bool NeedsAdmin(string purpose) => purpose is AdminRemove or UserDisable;
+    public static bool NeedsAdmin(string purpose) => purpose is AdminRemove or UserDisable or UsersExport;
 }
 
 /// <summary>

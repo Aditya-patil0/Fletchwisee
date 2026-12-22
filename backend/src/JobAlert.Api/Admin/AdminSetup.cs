@@ -11,6 +11,8 @@ public static class AdminSetup
         services.AddScoped<RoleAdmin>();
         services.AddScoped<HealthAdmin>();
         services.AddScoped<UserAdmin>();
+        services.AddScoped<UserExport>();
+        services.AddScoped<PaymentSplitReader>();
         services.AddScoped<ActivityAdmin>();
         services.AddScoped<InsightsAdmin>();
         services.AddScoped<AdminActions>();

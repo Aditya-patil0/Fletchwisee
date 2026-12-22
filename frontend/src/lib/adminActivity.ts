@@ -18,6 +18,8 @@ const ACTIONS: Record<string, (name: string, change?: ActivityChange) => string>
   'user.admin-revoke': (name) => `Removed admin access from ${name}`,
   'user.disable': (name) => `Disabled ${name}`,
   'user.enable': (name) => `Enabled ${name}`,
+  'users.export': (_, change) =>
+    `Downloaded the users${typeof change?.after?.rows === 'number' ? ` (${change.after.rows} rows)` : ''}`,
   'limits.update': () => 'Changed the profile limits',
   'job-search.update': () => 'Changed what the job APIs search for',
   'job-api.update': (name, change) => {

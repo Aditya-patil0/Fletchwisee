@@ -441,6 +441,8 @@ export function fakeAdminApi({
     calls: [] as string[],
     /** The confirmation codes: the right code, the purposes unlocked so far, and the ones a code was asked for. */
     otp: { code: '123456', unlocked: new Set<string>(), asked: [] as string[], sendRefusal: null as string | null },
+    /** The column lists of the users downloads. */
+    exports: [] as string[],
     /** When set, the API refuses to start a fetch with this reason. */
     fetchRefusal: null as string | null,
     /** When set, the API refuses to save the limits with this reason. */
@@ -552,6 +554,14 @@ export function fakeAdminApi({
         total: rows.length,
       });
     }
+    if (path === '/api/admin/users/export') {
+      if (!state.otp.unlocked.has('users_export'))
+        return problem(403, 'Confirm with the code we email you to do this.', 'otp_required');
+      state.exports.push(url.searchParams.get('columns') ?? '');
+      return new Response(new Blob(['xlsx']), {
+        headers: { 'Content-Disposition': 'attachment; filename="fletchwisee-users-2026-12-22.xlsx"' },
+      });
+    }
     if (path.startsWith('/api/admin/users/')) {
       const uid = path.split('/')[4];
       const user = state.users.find((u) => u.id === uid);
@@ -637,6 +647,16 @@ export function fakeAdminApi({
       state.jobSearch = { ...state.jobSearch, apis };
       return Response.json(state.jobSearch);
     }
+    if (path === '/api/admin/payments/split')
+      return Response.json({
+        gstCharged: false,
+        feePaise: 400,
+        yearlyPriceMonths: 10,
+        rows: [
+          { plan: 'Pro', period: 'monthly', pricePaise: 39900, taxablePaise: 33814, cgstPaise: 3043, sgstPaise: 3043, feePaise: 400, keepPaise: 33414 },
+          { plan: 'Premium', period: 'yearly', pricePaise: 799000, taxablePaise: 677119, cgstPaise: 60941, sgstPaise: 60940, feePaise: 400, keepPaise: 676719 },
+        ],
+      });
     if (path === '/api/admin/payments') {
       const q = url.searchParams;
       const rows = state.payments.filter((p) => !q.has('status') || p.status === q.get('status'));

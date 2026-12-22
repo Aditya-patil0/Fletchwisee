@@ -35,8 +35,8 @@ describe('App: admin dashboard', () => {
     await renderAppAt('/admin', ADMIN)
     expect(await screen.findByRole('navigation', { name: 'Admin' }, { timeout: 15000 })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'User view' }))
-    // The sidebar is drawn twice, for wide and for narrow screens.
-    expect(await screen.findAllByRole('button', { name: 'Admin' })).toHaveLength(2)
+    // The phone keeps Admin in its More menu, which is closed.
+    expect(await screen.findAllByRole('button', { name: 'Admin' })).toHaveLength(1)
     expect(window.location.pathname).toBe('/dashboard')
 
     // The dashboard's Admin button leads back.

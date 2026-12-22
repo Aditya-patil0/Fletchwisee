@@ -51,6 +51,18 @@ public sealed class NoticeEmail(string subject, string preheader, string badge)
         return Block("0 0 8px 0", $"<table {Table}><tr>{string.Concat(cells)}</tr></table>");
     }
 
+    /// <summary>A picture across the email, for example the moving confetti of a receipt. Nothing without an address.</summary>
+    public NoticeEmail Picture(string? url, string alt, int width, int height) => url is null ? this : Block("0 0 12px 0",
+        $"""<img src="{Enc(EmailTemplateRenderer.SafeUrl(url))}" alt="{Enc(alt)}" width="{width}" height="{height}" style="display:block;width:100%;max-width:{width}px;height:auto;border:0;border-radius:12px;" />""");
+
+    /// <summary>A green tick in a circle, a large title and lines of text: the top of good news.</summary>
+    public NoticeEmail Celebrate(string title, params string[] lines) => Block("0 0 16px 0", Card(
+        $"""<table {Table}><tr><td width="52" valign="top"><div style="width:40px;height:40px;border-radius:20px;background-color:#15302a;border:1px solid #2b5f4c;text-align:center;font-size:22px;line-height:40px;font-weight:800;color:#4ade80;">&#10003;</div></td>"""
+        + $"""<td valign="top"><div style="font-size:24px;line-height:30px;font-weight:800;color:#ffffff;">{Enc(title)}</div>"""
+        + string.Concat(lines.Select(l => $"""<div style="padding-top:6px;font-size:15px;line-height:23px;color:#e6d8f2;">{Enc(l)}</div>"""))
+        + "</td></tr></table>",
+        "22px 22px", "#2a1536", "#432757"));
+
     public NoticeEmail Heading(string text) => Block("14px 4px 10px 4px",
         $"""<div style="font-size:16px;line-height:22px;font-weight:700;color:#ffffff;">{Enc(text)}</div>""");
 

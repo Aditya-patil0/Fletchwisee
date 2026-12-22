@@ -118,6 +118,25 @@ describe('DashboardPlanTab', () => {
       expect(screen.getByRole('article', { name: 'Pro plan' })).toBeInTheDocument();
     });
 
+    it('switches to yearly prices and pays a yearly plan, with AutoPay', async () => {
+      vi.mocked(razorpay.openCheckout).mockResolvedValue('closed');
+      renderTab({
+        billing: { availablePlans: ['pro', 'premium'], availableYearlyPlans: ['pro'], yearlyPriceMonths: 10, subscription: null },
+      });
+      expect(planCard('Pro').getByText('₹399')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: /^Yearly/ }));
+      expect(screen.getByRole('button', { name: /^Yearly/ })).toHaveAttribute('aria-pressed', 'true');
+      expect(planCard('Pro').getByText('₹3,990')).toBeInTheDocument();
+      expect(planCard('Pro').getByText('₹332 a month · you save ₹798')).toBeInTheDocument();
+      expect(planCard('Premium').getByText('Monthly only for now')).toBeInTheDocument();
+
+      fireEvent.click(planCard('Pro').getByRole('button', { name: 'Upgrade to Pro, yearly' }));
+      expect(screen.getByText(/AutoPay/)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Pay ₹3,990 securely' }));
+      await waitFor(() => expect(billingApi.startSubscription).toHaveBeenCalledWith('pro', 'yearly'));
+    });
+
     it('shows our payment page with the price and the account, and can go back', () => {
       renderTab({ billing: PRO_ONLY });
       openCheckoutPage();

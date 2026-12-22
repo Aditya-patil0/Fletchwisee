@@ -4,6 +4,7 @@ using System.Text.Json;
 using JobAlert.Core.Entities;
 using JobAlert.Workers.Tests;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace JobAlert.Api.Tests;
 
@@ -298,5 +299,53 @@ public class AdminUsersEndpointTests(PostgresFixture pg)
         var recent = (await Json(await admin.GetAsync("/api/admin/health"))).GetProperty("recentActivity")[0];
         Assert.Equal("Stripe", recent.GetProperty("entityName").GetString());
         Assert.Equal(JsonValueKind.Null, recent.GetProperty("after").ValueKind);
+    }
+
+    [Fact]
+    public async Task Downloads_every_user_as_excel_only_after_the_emailed_code_and_logs_it_without_the_data()
+    {
+        await using var api = new ApiFactory(await pg.CreateDatabaseAsync());
+        var admin = await api.SignedInClientAsync("owner");
+        var phones = api.Services.GetRequiredService<JobAlert.Api.Profile.PhoneProtector>();
+        var id = Guid.NewGuid();
+        await AddUserAsync(api, "Ravi", u =>
+        {
+            u.Id = id;
+            u.PhoneEncrypted = phones.Protect("9876543210", id);
+            u.PhoneCountry = "IN";
+            u.UnsubscribedAt = DateTimeOffset.UtcNow;
+            u.UnsubscribeReason = LeaveReasons.FoundJob;
+            u.UnsubscribeNote = "=HYPERLINK(\"x\") thanks";
+        });
+        const string url = $"{Url}/export?columns=mobile,unsubscribe,feedback";
+
+        var locked = await admin.GetAsync(url);
+        Assert.Equal(HttpStatusCode.Forbidden, locked.StatusCode);
+        Assert.Equal("otp_required", (await Json(locked)).GetProperty("code").GetString());
+
+        await api.UnlockAsync("owner", OtpPurposes.UserDisable);
+        Assert.Equal(HttpStatusCode.Forbidden, (await admin.GetAsync(url)).StatusCode);
+
+        await api.UnlockAsync("owner", OtpPurposes.UsersExport);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.GetAsync($"{Url}/export?columns=passwords")).StatusCode);
+        var response = await admin.GetAsync(url);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(JobAlert.Api.Admin.XlsxWriter.ContentType, response.Content.Headers.ContentType?.MediaType);
+        Assert.StartsWith("fletchwisee-users-", response.Content.Headers.ContentDisposition?.FileName?.Trim('"'));
+
+        using var zip = new System.IO.Compression.ZipArchive(await response.Content.ReadAsStreamAsync());
+        using var reader = new StreamReader(zip.GetEntry("xl/worksheets/sheet1.xml")!.Open());
+        var sheet = await reader.ReadToEndAsync();
+        foreach (var text in new[] { "Mobile", "Why", "Feedback", "ravi@example.com", "IN 9876543210", "Found a job" })
+            Assert.Contains(text, sheet);
+        Assert.Contains("t=\"inlineStr\"", sheet); // every cell is text, so the note is not a formula
+        Assert.DoesNotContain("<f>", sheet);
+        Assert.DoesNotContain("Plan", sheet); // a group that was not chosen
+
+        await using var db = api.NewContext();
+        var entry = await db.AuditLogs.SingleAsync(a => a.Action == "users.export");
+        Assert.Contains("\"rows\":", entry.AfterJson);
+        Assert.DoesNotContain("9876543210", entry.AfterJson);
+        Assert.DoesNotContain("ravi@example.com", entry.AfterJson);
     }
 }

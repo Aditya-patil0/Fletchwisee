@@ -38,13 +38,18 @@ public sealed class BillingService(
 
     private RazorpayOptions Settings => options.Value;
 
-    public async Task<Outcome<SubscribeResult>> SubscribeAsync(Guid userId, string? planCode, CancellationToken ct)
+    public async Task<Outcome<SubscribeResult>> SubscribeAsync(Guid userId, string? planCode, string? period, CancellationToken ct)
     {
         if (!Settings.IsConfigured)
             return Outcome<SubscribeResult>.Fail(StatusCodes.Status503ServiceUnavailable, "Payments are not set up yet.");
         var code = planCode?.Trim().ToLowerInvariant();
-        if (code is null || !Settings.AvailablePlans.Contains(code))
-            return Outcome<SubscribeResult>.Fail(StatusCodes.Status400BadRequest, "That plan cannot be bought yet.");
+        var yearly = string.Equals(period?.Trim(), "yearly", StringComparison.OrdinalIgnoreCase);
+        if (period is not null && !yearly && !string.Equals(period.Trim(), "monthly", StringComparison.OrdinalIgnoreCase))
+            return Outcome<SubscribeResult>.Fail(StatusCodes.Status400BadRequest, "Choose monthly or yearly.");
+        var available = yearly ? Settings.AvailableYearlyPlans : Settings.AvailablePlans;
+        if (code is null || !available.Contains(code))
+            return Outcome<SubscribeResult>.Fail(StatusCodes.Status400BadRequest,
+                yearly ? "That plan cannot be bought for a year yet." : "That plan cannot be bought yet.");
 
         var now = DateTimeOffset.UtcNow;
         var running = await db.Subscriptions.AsNoTracking()
@@ -60,7 +65,7 @@ public sealed class BillingService(
 
         try
         {
-            return await OpenCheckoutAsync(userId, code, ct);
+            return await OpenCheckoutAsync(userId, code, yearly, ct);
         }
         catch (PaymentProviderException ex)
         {
@@ -75,9 +80,9 @@ public sealed class BillingService(
     /// on its way, nothing new is started.
     /// </summary>
     /// <exception cref="PaymentProviderException">Nothing was started, or it is not known if the earlier one is paid.</exception>
-    private async Task<Outcome<SubscribeResult>> OpenCheckoutAsync(Guid userId, string planCode, CancellationToken ct)
+    private async Task<Outcome<SubscribeResult>> OpenCheckoutAsync(Guid userId, string planCode, bool yearly, CancellationToken ct)
     {
-        var planId = Settings.Plans[planCode];
+        var planId = Settings.PlanIdFor(planCode, yearly)!;
         Outcome<SubscribeResult> Open(string subscriptionId) => Outcome<SubscribeResult>.Ok(new SubscribeResult(Settings.KeyId, subscriptionId));
 
         var checkout = await db.BillingCheckouts.SingleOrDefaultAsync(c => c.UserId == userId, ct);
@@ -94,7 +99,7 @@ public sealed class BillingService(
             if (!atProvider.IsOver) await expiry.EndAtProviderAsync(earlier, ct);
         }
 
-        var id = await provider.CreateSubscriptionAsync(planId, userId, planCode, ct);
+        var id = await provider.CreateSubscriptionAsync(planId, userId, yearly ? planCode + RazorpayOptions.YearlySuffix : planCode, ct);
         if (checkout is null) db.BillingCheckouts.Add(checkout = new BillingCheckout { UserId = userId });
         checkout.ProviderPlanId = planId;
         checkout.ProviderSubscriptionId = id;
@@ -286,7 +291,12 @@ public sealed class BillingService(
     private async Task<bool> PaidAsync(JsonElement subscription, string subscriptionId, JsonElement? payment, string body, CancellationToken ct)
     {
         var notes = Find(subscription, "notes");
-        var planCode = Settings.CodeOf(Text(subscription, "plan_id")) ?? (notes is { } n ? Text(n, "plan_code") : null);
+        var providerPlanId = Text(subscription, "plan_id");
+        var noteCode = notes is { } n ? Text(n, "plan_code") : null;
+        var planCode = Settings.CodeOf(providerPlanId) ?? RazorpayOptions.BaseCode(noteCode);
+        var yearly = Settings.CodeOf(providerPlanId) is not null
+            ? Settings.IsYearly(providerPlanId)
+            : noteCode?.EndsWith(RazorpayOptions.YearlySuffix, StringComparison.OrdinalIgnoreCase) == true;
         var plan = planCode is null ? null : await db.Plans.AsNoTracking().SingleOrDefaultAsync(p => p.Code == planCode && p.IsActive, ct);
         if (plan is null)
         {
@@ -297,8 +307,9 @@ public sealed class BillingService(
         var email = payment is { } p0 ? Text(p0, "email")?.Trim().ToLowerInvariant() : null;
         var user = await FindUserAsync(notes, email, ct);
         var amount = payment is { } p1 ? Number(p1, "amount") : null;
-        // The amount must be the plan's price, or the payment is left for an admin to look at.
-        var mismatch = amount is not null && amount != plan.PriceInr * 100L;
+        // The amount must be the plan's price for the period, or the payment is left for an admin to look at.
+        var price = plan.PriceInr * 100L * (yearly ? RazorpayOptions.YearlyPriceMonths : 1);
+        var mismatch = amount is not null && amount != price;
         if (mismatch) logger.LogWarning("Payment for subscription {SubscriptionId} is {Amount} paise, not the plan's price", subscriptionId, amount);
         var apply = user is not null && !mismatch;
 
@@ -308,7 +319,7 @@ public sealed class BillingService(
         {
             record = await db.Subscriptions.SingleOrDefaultAsync(s => s.ProviderSubscriptionId == subscriptionId, ct);
             var start = Unix(subscription, "current_start") ?? now;
-            var end = Unix(subscription, "current_end") ?? start.AddDays(31);
+            var end = Unix(subscription, "current_end") ?? (yearly ? start.AddYears(1).AddDays(1) : start.AddDays(31));
             if (record is null)
             {
                 record = new Subscription

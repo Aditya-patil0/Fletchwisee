@@ -90,4 +90,39 @@ public class UnsubscribeEndpointTests(PostgresFixture pg)
         Assert.Null(await UnsubscribedAtAsync(api));
         Assert.True((await asha.GetFromJsonAsync<JsonElement>("/api/dashboard")).GetProperty("alertsEnabled").GetBoolean());
     }
+
+    [Fact]
+    public async Task After_unsubscribing_the_user_can_say_why_or_turn_alerts_back_on()
+    {
+        var (api, _, id, token) = await SetUpAsync(pg);
+        await using var _api = api;
+        var client = api.CreateClient();
+
+        // Before unsubscribing, a reason is not kept.
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await client.PostAsJsonAsync($"/api/unsubscribe/reason?token={token}", new { reason = "found_job" })).StatusCode);
+        await using (var db = api.NewContext()) Assert.Null((await db.Users.SingleAsync()).UnsubscribeReason);
+
+        await client.PostAsync($"/api/unsubscribe?token={token}", null);
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await client.PostAsJsonAsync($"/api/unsubscribe/reason?token={token}", new { reason = "spam" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await client.PostAsJsonAsync($"/api/unsubscribe/reason?token={token}", new { reason = "other", note = new string('x', 501) })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await client.PostAsJsonAsync("/api/unsubscribe/reason?token=bad", new { reason = "other" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await client.PostAsJsonAsync($"/api/unsubscribe/reason?token={token}", new { reason = "too_many_emails", note = "  Once a week is enough.  " })).StatusCode);
+        await using (var db = api.NewContext())
+        {
+            var user = await db.Users.SingleAsync(u => u.Id == id);
+            Assert.Equal(("too_many_emails", "Once a week is enough."), (user.UnsubscribeReason, user.UnsubscribeNote));
+        }
+
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/unsubscribe/undo?token={token}", null)).StatusCode);
+        await using (var db = api.NewContext())
+        {
+            var user = await db.Users.SingleAsync(u => u.Id == id);
+            Assert.Equal((null, null, null, true), (user.UnsubscribedAt, user.UnsubscribeReason, user.UnsubscribeNote, user.AlertsEnabled));
+        }
+    }
 }

@@ -11,6 +11,10 @@ export interface DashboardJob {
   /** Missing when the job board does not say. */
   workMode?: WorkMode;
   postedAgo: string;
+  /** When it was posted. Sample jobs have none. */
+  postedAt?: string;
+  /** The domain whose logo the card shows. Without one the card shows the initials. */
+  logoDomain?: string | null;
   category: string;
   experience?: ExperienceLevel;
   salary?: string;

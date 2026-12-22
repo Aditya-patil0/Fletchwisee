@@ -106,6 +106,7 @@ public class AdminInsightsEndpointTests(PostgresFixture pg)
         Assert.Equal(("Backend Engineer", 4), (insights.GetProperty("topRoles")[0].GetProperty("name").GetString(), insights.GetProperty("topRoles")[0].GetProperty("count").GetInt32()));
         Assert.Equal(("Acme", 6), (insights.GetProperty("topCompanies")[0].GetProperty("name").GetString(), insights.GetProperty("topCompanies")[0].GetProperty("count").GetInt32()));
         Assert.Equal((3, 1), (insights.GetProperty("signedUp").GetInt32(), insights.GetProperty("onboarded").GetInt32()));
+        Assert.Equal(3, days.Sum(d => d.GetProperty("signedUp").GetInt32())); // the same sign-ups, by day
 
         var revenue = insights.GetProperty("revenue");
         Assert.Equal((79800L, 2, 1, 1), (revenue.GetProperty("revenuePaise").GetInt64(), revenue.GetProperty("payments").GetInt32(),

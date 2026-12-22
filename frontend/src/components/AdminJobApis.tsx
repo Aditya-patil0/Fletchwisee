@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ExternalLink, Loader2, RotateCcw, Trash2 } from 'lucide-react';
+import { ExternalLink, Loader2, Plus, RotateCcw, Trash2, X } from 'lucide-react';
 import {
   getJobSearch,
   saveJobApi,
@@ -600,17 +600,17 @@ const LISTS: { key: ListKey; label: string; hint: string }[] = [
   {
     key: 'searchTerms',
     label: 'Search words',
-    hint: 'One per line. What the APIs search for. Which jobs are kept is up to the roles.',
+    hint: 'What the APIs search for. Which jobs are kept is up to the roles.',
   },
   {
     key: 'countries',
     label: 'Countries (Adzuna)',
-    hint: 'One per line, two letters, for example “in” for India.',
+    hint: 'Two letters, for example “in” for India.',
   },
   {
     key: 'locations',
     label: 'Locations (the others)',
-    hint: 'For Google Jobs, JSearch and Bright Data. One per line, for example “India” or “Remote”.',
+    hint: 'For Google Jobs, JSearch and Bright Data, for example “India” or “Remote”.',
   },
 ];
 
@@ -644,6 +644,83 @@ const toList = (text: string) =>
     .split(/[\n,]/)
     .map((line) => line.trim())
     .filter(Boolean);
+
+/** A list edited as tags: each entry is a chip with a remove button, and a box adds new ones (Enter or comma). */
+function TagField({
+  theme,
+  label,
+  hint,
+  values,
+  error,
+  onChange,
+}: {
+  theme: Theme;
+  label: string;
+  hint: string;
+  values: string[];
+  error?: string;
+  onChange: (values: string[]) => void;
+}) {
+  const { input, mutedText, errorText } = getAdminStyles(theme);
+  const [text, setText] = useState('');
+  const isLight = theme === 'light';
+  const add = () => {
+    const added = toList(text).filter((entry) => !values.includes(entry));
+    if (added.length > 0) onChange([...values, ...added]);
+    setText('');
+  };
+  return (
+    <div role="group" aria-label={label} className="flex min-w-0 flex-col gap-1.5">
+      <span className="text-[12px] font-semibold">{label}</span>
+      <div
+        className={`flex min-h-[40px] flex-wrap items-center gap-1.5 rounded-[10px] border p-1.5 ${
+          error ? 'border-[#F87171]' : isLight ? 'border-[#DCD6F5] bg-white' : 'border-white/[0.12] bg-[#160D28]'
+        }`}
+      >
+        {values.map((value) => (
+          <span
+            key={value}
+            className={`inline-flex items-center gap-1 rounded-full py-[3px] pr-1 pl-2.5 text-[12px] font-semibold ${
+              isLight ? 'bg-[#F1ECFF] text-[#3B2A7A]' : 'bg-[#7C5CFF]/[0.2] text-[#EDE9FE]'
+            }`}
+          >
+            {value}
+            <button
+              type="button"
+              aria-label={`Remove ${value}`}
+              onClick={() => onChange(values.filter((entry) => entry !== value))}
+              className="flex h-4 w-4 cursor-pointer items-center justify-center rounded-full hover:bg-black/20"
+            >
+              <X aria-hidden="true" className="h-3 w-3" />
+            </button>
+          </span>
+        ))}
+        <span className="flex min-w-[120px] flex-1 items-center gap-1">
+          <input
+            aria-label={`Add to ${label}`}
+            value={text}
+            placeholder="Add…"
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ',') {
+                e.preventDefault();
+                add();
+              }
+            }}
+            onBlur={add}
+            className={`h-7 min-w-0 flex-1 bg-transparent px-1.5 text-[12.5px] focus:outline-none ${input} border-0`}
+          />
+          {text.trim() && (
+            <button type="button" aria-label={`Add ${text.trim()}`} onClick={add} className="cursor-pointer p-1">
+              <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </span>
+      </div>
+      <span className={`text-[11px] ${error ? errorText : mutedText}`}>{error ?? hint}</span>
+    </div>
+  );
+}
 
 interface SearchFormProps {
   theme: Theme;
@@ -714,24 +791,64 @@ function SearchForm({ theme, answer, onSaved, onNotify }: SearchFormProps) {
       aria-label="What to search for"
       className={`flex min-w-0 flex-col rounded-[14px] border p-3.5 md:col-span-2 ${panel}`}
     >
-      <h2 className="text-[13.5px] font-bold">What to search for</h2>
-      <p className={`mt-0.5 mb-2.5 text-[11.5px] ${mutedText}`}>
-        Every search word in every country or location, one per line. Each run does the next few.
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-[13.5px] font-bold">What to search for</h2>
+        <p className={`text-[11.5px] tabular-nums ${mutedText}`}>
+          {terms} words × {countries.length} countries = {terms * countries.length} searches · {terms} × {places} places ={' '}
+          {terms * places}
+        </p>
+      </div>
+      <p className={`mt-0.5 mb-3 text-[11.5px] ${mutedText}`}>
+        Every search word in every country or place. Each run does the next few.
       </p>
-      <div className="grid gap-x-3 gap-y-2.5 sm:grid-cols-3">
-        {LISTS.map(({ key, label, hint }) => (
-          <TextField
-            key={key}
-            theme={theme}
-            compact
-            multiline
-            label={label}
-            value={draft[key]}
-            onChange={(value) => setDraft({ ...draft, [key]: value })}
-            title={hint}
-            error={errors[key]}
-          />
-        ))}
+      <div className="grid gap-x-4 gap-y-3 lg:grid-cols-2">
+        <TagField
+          theme={theme}
+          label={LISTS[0].label}
+          hint={LISTS[0].hint}
+          values={toList(draft.searchTerms)}
+          error={errors.searchTerms}
+          onChange={(values) => setDraft({ ...draft, searchTerms: values.join('\n') })}
+        />
+        <TagField
+          theme={theme}
+          label={LISTS[2].label}
+          hint={LISTS[2].hint}
+          values={toList(draft.locations)}
+          error={errors.locations}
+          onChange={(values) => setDraft({ ...draft, locations: values.join('\n') })}
+        />
+        <div role="group" aria-label={LISTS[1].label} className="flex flex-col gap-1.5 lg:col-span-2">
+          <span className="text-[12px] font-semibold">{LISTS[1].label}</span>
+          <div className="flex flex-wrap gap-1.5">
+            {ranges.countries.map((code) => {
+              const on = countries.includes(code);
+              return (
+                <button
+                  key={code}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() =>
+                    setDraft({
+                      ...draft,
+                      countries: (on ? countries.filter((c) => c !== code) : [...countries, code]).join('\n'),
+                    })
+                  }
+                  className={`h-7 min-w-[40px] cursor-pointer rounded-[8px] border px-2 text-[12px] font-bold uppercase ${
+                    on ? 'border-[#8B5CF6] bg-[#7C5CFF]/[0.2]' : button
+                  }`}
+                >
+                  {code}
+                </button>
+              );
+            })}
+          </div>
+          <span className={`text-[11px] ${errors.countries ? errorText : mutedText}`}>
+            {errors.countries ?? 'Click a country to search it or not.'}
+          </span>
+        </div>
+      </div>
+      <div className="mt-3 grid gap-x-3 gap-y-2.5 sm:grid-cols-3">
         {NUMBERS.map(({ key, label, hint }) => (
           <TextField
             key={key}
@@ -762,7 +879,7 @@ function SearchForm({ theme, answer, onSaved, onNotify }: SearchFormProps) {
         <button
           type="submit"
           disabled={!valid || isSame(settings) || busy}
-          className="h-[30px] cursor-pointer rounded-[8px] bg-[#2563EB] px-3.5 text-[12px] font-semibold text-white hover:bg-[#1D4ED8] disabled:cursor-default disabled:opacity-60"
+          className="h-[30px] cursor-pointer rounded-[8px] bg-[#7C5CFF] px-3.5 text-[12px] font-semibold text-white hover:bg-[#6D4AF0] disabled:cursor-default disabled:opacity-60"
         >
           {busy ? 'Saving…' : 'Save search'}
         </button>

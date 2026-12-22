@@ -27,7 +27,11 @@ export function getDashboardStyles(theme: Theme): { panel: string; mutedText: st
           'border-[#DFDAFA] bg-white/90 shadow-[0_8px_24px_-16px_rgba(67,56,202,0.22)]',
         mutedText: 'text-[#5E5878]',
       }
-    : { panel: 'border-white/[0.09] bg-[#1E1432]/82', mutedText: 'text-[#9F96B8]' };
+    : {
+        panel:
+          'border-white/[0.08] bg-[#1C122E]/78 shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_12px_30px_-20px_rgba(0,0,0,0.7)]',
+        mutedText: 'text-[#A79FBE]',
+      };
 }
 
 /** The dashboard classes, plus the ones the admin tabs share for controls and borders. */

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Bell,
   Bookmark,
@@ -7,15 +7,16 @@ import {
   FileText,
   Home,
   LogOut,
+  MoreHorizontal,
+  Search,
   ShieldCheck,
-  Moon,
-  Sun,
   User,
 } from 'lucide-react';
 import { isResumeEnabled } from '../lib/features';
 import { FletchwiseeLogoIcon } from './Icons';
 import { LeftPanelRings } from './BackgroundRings';
 import type { PlanId } from './ChoosePlanStep';
+import { ThemeSwitch } from './ThemeSwitch';
 import { UserAvatar } from './UserAvatar';
 
 export type DashboardTab = 'home' | 'jobs' | 'saved' | 'resume' | 'alerts' | 'plan' | 'profile';
@@ -49,7 +50,10 @@ const NAV_ITEMS: {
   { id: 'profile', label: 'Profile', icon: User },
 ];
 
-/** Dashboard navigation: a sidebar on large screens, a top bar on small ones. */
+/** The pages in the phone's bottom bar; the others are under More. */
+const PHONE_TABS: DashboardTab[] = ['home', 'jobs', 'saved', 'alerts'];
+
+/** Dashboard navigation: a sidebar on large screens; a top bar, a bottom bar and a More sheet on small ones. */
 export function DashboardSidebar({
   activeTab,
   onSelectTab,
@@ -66,6 +70,29 @@ export function DashboardSidebar({
   const isLight = theme === 'light';
   const displayName = fullName.trim() || 'Fletchwisee Member';
   const navItems = NAV_ITEMS.filter(({ id }) => id !== 'resume' || isResumeEnabled());
+  const moreItems = navItems.filter(({ id }) => !PHONE_TABS.includes(id));
+  const [isMoreOpen, setIsMoreOpen] = useState(false);
+  const isMoreActive = isMoreOpen || moreItems.some(({ id }) => id === activeTab);
+  const phoneTabClass = (active: boolean) =>
+    `relative flex cursor-pointer flex-col items-center gap-0.5 rounded-[10px] py-1 text-[11px] font-semibold ${
+      active
+        ? isLight
+          ? 'text-[#5B21B6]'
+          : 'text-white'
+        : isLight
+          ? 'text-[#6A6385]'
+          : 'text-[#8F85AA]'
+    }`;
+  const sheetRowClass = (active: boolean) =>
+    `flex h-11 w-full cursor-pointer items-center gap-3 rounded-[12px] px-3 text-[14px] font-semibold ${
+      active
+        ? isLight
+          ? 'bg-[#F1ECFF] text-[#4C1D95]'
+          : 'bg-[#7C5CFF]/[0.22] text-white'
+        : isLight
+          ? 'hover:bg-[#F5F2FE]'
+          : 'hover:bg-white/[0.06]'
+    }`;
 
   const planMeta =
     plan === 'premium'
@@ -210,43 +237,7 @@ export function DashboardSidebar({
             </p>
           </div>
 
-          {/* Segmented Light / Dark Mode Switch */}
-          <div
-            role="group"
-            aria-label="Color theme"
-            className={`grid grid-cols-2 rounded-[11px] border p-1 transition-colors duration-150 ${
-              isLight
-                ? 'border-[#DFDAFA] bg-[#ECE8FA]'
-                : 'border-white/[0.08] bg-[#160D28]/90'
-            }`}
-          >
-            <button
-              type="button"
-              aria-pressed={isLight}
-              aria-label="Light mode"
-              onClick={() => onToggleTheme('light')}
-              className={`flex h-[32px] cursor-pointer items-center justify-center gap-1.5 rounded-[8px] text-[12px] font-semibold transition-all duration-150 ${
-                isLight
-                  ? 'bg-white text-[#4F46E5] shadow-[0_2px_8px_rgba(79,70,229,0.16)]'
-                  : 'text-[#7C7396] hover:text-[#D1C9E6]'
-              }`}
-            >
-              <Sun className="h-[15px] w-[15px]" />
-            </button>
-            <button
-              type="button"
-              aria-pressed={!isLight}
-              aria-label="Dark mode"
-              onClick={() => onToggleTheme('dark')}
-              className={`flex h-[32px] cursor-pointer items-center justify-center gap-1.5 rounded-[8px] text-[12px] font-semibold transition-all duration-150 ${
-                !isLight
-                  ? 'bg-[#2B1D47] text-white shadow-[0_2px_8px_rgba(0,0,0,0.35)]'
-                  : 'text-[#766E92] hover:text-[#141122]'
-              }`}
-            >
-              <Moon className="h-[15px] w-[15px]" />
-            </button>
-          </div>
+          <ThemeSwitch theme={theme} onChange={onToggleTheme} />
 
           {/* User Profile Footer */}
           <div className="pt-1">
@@ -300,94 +291,155 @@ export function DashboardSidebar({
         </div>
       </aside>
 
-      {/* Mobile / Tablet Compact Top Bar + Horizontal Nav */}
+      {/* Phone and tablet: a top bar, a bottom bar and a sheet with the other pages. */}
       <header
-        className={`relative z-30 flex flex-col gap-2 border-b px-4 py-2.5 lg:hidden ${
+        className={`sticky top-0 z-30 flex items-center justify-between gap-3 border-b px-4 py-2.5 lg:hidden ${
           isLight
             ? 'fletchwisee-left-bg-light border-[#DFDAFA] text-[#141122]'
             : 'fletchwisee-left-bg border-white/[0.08] text-white'
         }`}
       >
-        <div className="flex items-center justify-between gap-3">
+        <button
+          type="button"
+          onClick={() => onSelectTab('home')}
+          className="flex cursor-pointer items-center gap-2"
+        >
+          <FletchwiseeLogoIcon className="h-6 w-6" />
+          <span className="text-[17px] font-bold tracking-[-0.02em]">Fletchwisee</span>
+        </button>
+        <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => onSelectTab('home')}
-            className="flex items-center gap-2 cursor-pointer"
+            aria-label="Search"
+            onClick={() => {
+              onSelectTab(activeTab === 'home' ? 'home' : 'jobs');
+              document.getElementById('dashboard-search')?.focus();
+            }}
+            className={`flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border ${
+              isLight ? 'border-[#DFDAFA] bg-white text-[#4F46E5]' : 'border-white/10 bg-white/[0.06] text-white'
+            }`}
           >
-            <FletchwiseeLogoIcon className="h-6 w-6" />
-            <span className="text-[17px] font-bold tracking-[-0.02em]">Fletchwisee</span>
+            <Search className="h-4 w-4" />
           </button>
+          <button
+            type="button"
+            aria-label="Open profile"
+            onClick={() => onSelectTab('profile')}
+            className="cursor-pointer rounded-full"
+          >
+            <UserAvatar name={displayName} photoDataUrl={photoDataUrl} />
+          </button>
+        </div>
+      </header>
 
-          <div className="flex items-center gap-2">
+      <nav
+        aria-label="Dashboard navigation"
+        className={`fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t px-1 pt-1.5 pb-[calc(6px+env(safe-area-inset-bottom))] backdrop-blur-md lg:hidden ${
+          isLight ? 'border-[#DFDAFA] bg-white/95' : 'border-white/[0.08] bg-[#150C25]/95'
+        }`}
+      >
+        {PHONE_TABS.map((id) => {
+          const item = NAV_ITEMS.find((nav) => nav.id === id)!;
+          const Icon = item.icon;
+          const isActive = activeTab === id && !isMoreOpen;
+          return (
             <button
+              key={id}
               type="button"
-              aria-label={isLight ? 'Switch to dark mode' : 'Switch to light mode'}
-              onClick={() => onToggleTheme(isLight ? 'dark' : 'light')}
-              className={`flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border transition-colors ${
-                isLight
-                  ? 'border-[#DFDAFA] bg-white text-[#4F46E5]'
-                  : 'border-white/10 bg-white/[0.06] text-white'
-              }`}
+              aria-current={isActive ? 'page' : undefined}
+              onClick={() => {
+                setIsMoreOpen(false);
+                onSelectTab(id);
+              }}
+              className={phoneTabClass(isActive)}
             >
-              {isLight ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
+              <Icon className="h-5 w-5" />
+              <span>{item.label}</span>
+              {id === 'saved' && savedCount > 0 && (
+                <span className="absolute top-0.5 right-[calc(50%-18px)] min-w-[16px] rounded-full bg-[#7C5CFF] px-1 text-[9.5px] leading-[16px] font-bold text-white tabular-nums">
+                  {savedCount}
+                </span>
+              )}
             </button>
-            {onOpenAdmin && (
-              <button
-                type="button"
-                onClick={onOpenAdmin}
-                aria-label="Admin"
-                className={`flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border transition-colors ${
-                  isLight
-                    ? 'border-[#DFDAFA] bg-white text-[#5C5675]'
-                    : 'border-white/10 bg-white/[0.06] text-[#B2A9C9]'
-                }`}
-              >
-                <ShieldCheck className="h-4 w-4" />
-              </button>
-            )}
+          );
+        })}
+        <button
+          type="button"
+          aria-expanded={isMoreOpen}
+          aria-current={isMoreActive ? 'page' : undefined}
+          onClick={() => setIsMoreOpen((open) => !open)}
+          className={phoneTabClass(isMoreActive)}
+        >
+          <MoreHorizontal className="h-5 w-5" />
+          <span>More</span>
+        </button>
+      </nav>
+
+      {isMoreOpen && (
+        <div className="fixed inset-0 z-[35] lg:hidden" role="dialog" aria-modal="true" aria-label="More">
+          <button
+            type="button"
+            aria-label="Close"
+            onClick={() => setIsMoreOpen(false)}
+            className="absolute inset-0 cursor-default bg-black/50"
+          />
+          <div
+            className={`absolute inset-x-0 bottom-0 rounded-t-[20px] border-t px-4 pt-3 pb-[calc(84px+env(safe-area-inset-bottom))] ${
+              isLight ? 'border-[#DFDAFA] bg-white text-[#141122]' : 'border-white/[0.08] bg-[#1A1030] text-white'
+            }`}
+          >
+            <span aria-hidden="true" className="mx-auto mb-3 block h-1 w-10 rounded-full bg-current opacity-20" />
+            <div className="mb-3 flex items-center gap-3 px-1">
+              <UserAvatar name={displayName} photoDataUrl={photoDataUrl} />
+              <div className="min-w-0">
+                <p className="truncate text-[14px] font-bold">{displayName}</p>
+                <p className={`truncate text-[12px] ${isLight ? 'text-[#5E5878]' : 'text-[#A79FBE]'}`}>
+                  {planMeta.title} · {planMeta.quota}
+                </p>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 gap-1">
+              {moreItems.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setIsMoreOpen(false);
+                      onSelectTab(item.id);
+                    }}
+                    className={sheetRowClass(activeTab === item.id)}
+                  >
+                    <Icon className="h-[18px] w-[18px]" />
+                    {item.label}
+                  </button>
+                );
+              })}
+              {onOpenAdmin && (
+                <button type="button" onClick={onOpenAdmin} className={sheetRowClass(false)}>
+                  <ShieldCheck className="h-[18px] w-[18px]" />
+                  Admin
+                </button>
+              )}
+            </div>
+            <div className="mt-3 flex items-center justify-between gap-3 px-1">
+              <span className="text-[13px] font-semibold">Theme</span>
+              <ThemeSwitch theme={theme} onChange={onToggleTheme} className="w-[180px]" />
+            </div>
             <button
               type="button"
               onClick={onLogout}
-              aria-label="Logout"
-              className={`flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border transition-colors ${
-                isLight
-                  ? 'border-[#DFDAFA] bg-white text-[#5C5675]'
-                  : 'border-white/10 bg-white/[0.06] text-[#B2A9C9]'
+              className={`mt-3 flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-[12px] border text-[13.5px] font-semibold ${
+                isLight ? 'border-[#F5C2C7] text-[#DC2626]' : 'border-white/[0.1] text-[#FDA4AF]'
               }`}
             >
               <LogOut className="h-4 w-4" />
+              Log out
             </button>
           </div>
         </div>
-
-        <nav
-          aria-label="Dashboard navigation"
-          className="flex items-center gap-1 overflow-x-auto pb-0.5"
-        >
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const isActive = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                aria-current={isActive ? 'page' : undefined}
-                onClick={() => onSelectTab(item.id)}
-                className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12px] font-semibold whitespace-nowrap transition-colors ${
-                  isActive
-                    ? 'bg-[#2563EB] text-white'
-                    : isLight
-                      ? 'text-[#554F6E] hover:bg-[#5B45F5]/10'
-                      : 'text-[#B2A9C9] hover:bg-white/[0.07]'
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5" />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </nav>
-      </header>
+      )}
     </>
   );
 }

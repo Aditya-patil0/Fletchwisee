@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Clock, Loader2, Lock, Send } from 'lucide-react';
+import { Check, Clock, Loader2, Lock, Send, Zap } from 'lucide-react';
 import type { RecentAlert } from '../api/dashboard';
 import { ALERT_CHANNELS, ALERT_SLOTS, FREE_PLAN_ALERTS } from '../data/alertOptions';
 import type { AlertSlot } from './AlertsStep';
@@ -88,22 +88,29 @@ export function DashboardAlertsTab({
         onClick={() => toggleSlot(id)}
         className={`flex min-h-11 items-center justify-between gap-2 rounded-[10px] border px-3 py-2 text-left text-[13px] font-semibold enabled:cursor-pointer disabled:opacity-70 ${
           isOn
-            ? 'border-[#2563EB] bg-[#2563EB]/15'
+            ? 'border-[#8B5CF6] bg-[#7C5CFF]/[0.16]'
             : isLight
-              ? 'border-[#E6E2F6] bg-white text-[#1F2433] enabled:hover:border-[#2563EB]'
-              : 'border-white/10 bg-white/[0.04] enabled:hover:border-[#3B82F6]'
+              ? 'border-[#E6E2F6] bg-white text-[#1F2433] enabled:hover:border-[#8B5CF6]'
+              : 'border-white/10 bg-white/[0.04] enabled:hover:border-[#A78BFA]'
         }`}
       >
         <span>
           {label}
           <span className="block text-[12px] font-medium tabular-nums">{time}</span>
         </span>
-        {isOn && <Check aria-hidden="true" className="h-4 w-4 text-[#3B82F6]" />}
+        {isOn && <Check aria-hidden="true" className="h-4 w-4 text-[#A78BFA]" />}
       </button>
     );
   };
   const isLight = theme === 'light';
   const { panel, mutedText } = getDashboardStyles(theme);
+  const lastOnDemand = recentAlerts.find((alert) => alert.slot === 'on_demand');
+  const usedToday =
+    onDemandPending || (!!lastOnDemand && new Date(lastOnDemand.sentAt).toDateString() === new Date().toDateString());
+  // The step that is under way: 0 before asking, 1 while the jobs are found, 3 once today's email went out.
+  let onDemandStep = 0;
+  if (onDemandPending) onDemandStep = 1;
+  else if (usedToday) onDemandStep = 3;
 
   const renderOption = (id: string, label: string, included: boolean, detail?: string) => {
     const lockedClass = isLight
@@ -116,7 +123,7 @@ export function DashboardAlertsTab({
         aria-checked={included}
         aria-disabled="true"
         className={`flex min-h-11 items-center justify-between gap-2 rounded-[10px] border px-3 py-2 text-[13px] font-semibold ${
-          included ? 'border-[#2563EB] bg-[#2563EB]/15' : lockedClass
+          included ? 'border-[#8B5CF6] bg-[#7C5CFF]/[0.16]' : lockedClass
         }`}
       >
         <span>
@@ -124,7 +131,7 @@ export function DashboardAlertsTab({
           {detail && <span className="block text-[12px] font-medium tabular-nums">{detail}</span>}
         </span>
         {included ? (
-          <Check aria-hidden="true" className="h-4 w-4 text-[#3B82F6]" />
+          <Check aria-hidden="true" className="h-4 w-4 text-[#A78BFA]" />
         ) : (
           <Lock aria-hidden="true" className="h-3.5 w-3.5" />
         )}
@@ -158,7 +165,7 @@ export function DashboardAlertsTab({
               aria-labelledby="job-alerts-label"
               onClick={() => onEnabledChange(!enabled)}
               className={`inline-flex h-[26px] w-[46px] shrink-0 cursor-pointer items-center rounded-full p-[3px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8565FF] ${
-                enabled ? 'bg-[#2563EB]' : isLight ? 'bg-[#A79FC6]' : 'bg-white/25'
+                enabled ? 'bg-[#7C5CFF]' : isLight ? 'bg-[#A79FC6]' : 'bg-white/25'
               }`}
             >
               <span
@@ -203,20 +210,89 @@ export function DashboardAlertsTab({
             </div>
           </div>
 
-          <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
-            <div className="min-w-0">
-              <h3 className="text-[13px] font-bold">On-demand email</h3>
+        </section>
+
+        <div className="flex flex-col gap-4">
+        <section
+          aria-labelledby="on-demand-heading"
+          className={`rounded-[16px] border p-5 backdrop-blur-sm ${panel}`}
+        >
+          <div className="flex items-start gap-3">
+            <span
+              aria-hidden="true"
+              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] ${
+                isLight ? 'bg-[#F1ECFF] text-[#7C3AED]' : 'bg-[#7C5CFF]/[0.18] text-[#C4B5FD]'
+              }`}
+            >
+              <Zap className="h-5 w-5" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 id="on-demand-heading" className="text-[14.5px] font-bold">
+                  On-demand email
+                </h2>
+                <span
+                  className={`rounded-[6px] px-1.5 py-[2px] text-[10px] font-bold tracking-[0.06em] ${
+                    isLight ? 'bg-[#FFF0E0] text-[#C2410C]' : 'bg-[#422312] text-[#FB923C]'
+                  }`}
+                >
+                  PREMIUM
+                </span>
+              </div>
               <p className={`mt-0.5 text-[12.5px] ${mutedText}`}>
                 {onDemand
-                  ? 'Get your new matching jobs now, without waiting for the next alert. One a day.'
+                  ? 'Get your new matching jobs now, without waiting for the next alert.'
                   : 'Premium can ask for an email with new jobs at any time.'}
               </p>
             </div>
+          </div>
+
+          {onDemand && (
+            <div aria-label="On-demand progress" className="mt-4 grid grid-cols-3 gap-2">
+              {['Asked', 'Finding jobs', 'Email sent'].map((label, index) => {
+                const done = index < onDemandStep;
+                const current = index === onDemandStep && onDemandPending;
+                return (
+                  <div key={label} className="flex flex-col gap-1.5">
+                    <span
+                      aria-hidden="true"
+                      className={`h-1 rounded-full ${
+                        done ? 'bg-[#8B5CF6]' : current ? 'animate-pulse bg-[#8B5CF6]/60' : isLight ? 'bg-[#ECE8FA]' : 'bg-white/[0.08]'
+                      }`}
+                    />
+                    <span
+                      className={`flex items-center gap-1 text-[11.5px] font-semibold ${
+                        done || current ? '' : mutedText
+                      }`}
+                    >
+                      {done && <Check aria-hidden="true" className="h-3 w-3 text-[#A78BFA]" />}
+                      {current && <Loader2 aria-hidden="true" className="h-3 w-3 animate-spin" />}
+                      {label}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+            <p className={`text-[12px] tabular-nums ${mutedText}`}>
+              {onDemand ? (
+                <>
+                  One a day · {usedToday ? 'none' : '1'} left today
+                  {lastOnDemand && (
+                    <span className="block">Last one {formatSentAt(lastOnDemand.sentAt)}</span>
+                  )}
+                </>
+              ) : (
+                'Upgrade to Premium to use it.'
+              )}
+            </p>
             <button
               type="button"
               disabled={!onDemand || !enabled || isSending || onDemandPending}
               onClick={sendNow}
-              className="inline-flex h-10 shrink-0 items-center gap-2 rounded-[10px] bg-[#2563EB] px-4 text-[13px] font-semibold text-white enabled:cursor-pointer enabled:hover:bg-[#1D4ED8] disabled:opacity-50"
+              className="inline-flex h-10 shrink-0 items-center gap-2 rounded-[10px] bg-[#7C5CFF] px-4 text-[13px] font-semibold text-white enabled:cursor-pointer enabled:hover:bg-[#6D4AF0] disabled:opacity-50"
             >
               {isSending ? (
                 <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
@@ -272,6 +348,7 @@ export function DashboardAlertsTab({
             </div>
           )}
         </section>
+        </div>
       </div>
     </div>
   );

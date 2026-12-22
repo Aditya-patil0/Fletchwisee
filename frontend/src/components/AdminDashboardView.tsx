@@ -5,9 +5,7 @@ import {
   History,
   LayoutGrid,
   LineChart,
-  Moon,
   SlidersHorizontal,
-  Sun,
   Users,
 } from 'lucide-react';
 import { navigate, usePath } from '../lib/navigation';
@@ -22,6 +20,7 @@ import { AdminSettingsTab } from './AdminSettingsTab';
 import { AdminUsersTab, type UserFilter } from './AdminUsersTab';
 import { LeftPanelRings, RightCanvasRings } from './BackgroundRings';
 import { FletchwiseeLogoIcon } from './Icons';
+import { ThemeSwitch } from './ThemeSwitch';
 
 interface AdminDashboardViewProps {
   theme: Theme;
@@ -121,14 +120,7 @@ export default function AdminDashboardView({
         </nav>
 
         <div className="relative z-10 flex gap-2 lg:mt-auto lg:flex-col">
-          <button
-            type="button"
-            onClick={() => onToggleTheme(isLight ? 'dark' : 'light')}
-            className={`flex h-9 flex-1 cursor-pointer items-center justify-center gap-2 rounded-[9px] border text-[12.5px] font-semibold lg:flex-none ${button}`}
-          >
-            {isLight ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}
-            {isLight ? 'Dark mode' : 'Light mode'}
-          </button>
+          <ThemeSwitch theme={theme} onChange={onToggleTheme} className="flex-1 lg:flex-none" />
           <button
             type="button"
             onClick={onExit}

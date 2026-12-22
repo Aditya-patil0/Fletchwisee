@@ -359,6 +359,52 @@ export interface Payment {
 }
 
 /** One page of payments, newest first. `status` left out means all. */
+/** One plan and period: what the user pays and where it goes, in paise. */
+export interface PaymentSplitRow {
+  plan: string;
+  period: 'monthly' | 'yearly';
+  pricePaise: number;
+  taxablePaise: number;
+  cgstPaise: number;
+  sgstPaise: number;
+  feePaise: number;
+  keepPaise: number;
+}
+
+export interface PaymentSplit {
+  /** True once a GSTIN is set. Before that the GST columns show what it would be. */
+  gstCharged: boolean;
+  feePaise: number;
+  yearlyPriceMonths: number;
+  rows: PaymentSplitRow[];
+}
+
+/** Where each payment goes: GST, Razorpay's fee and what is kept, for every paid plan and period. */
+export async function getPaymentSplit(): Promise<PaymentSplit> {
+  return (await send('/api/admin/payments/split', { method: 'GET' })).json();
+}
+
+/** The column groups of the users download. Name and email are always in. */
+export const EXPORT_GROUPS = [
+  { id: 'mobile', label: 'Mobile number' },
+  { id: 'plan', label: 'Plan and payments' },
+  { id: 'dates', label: 'Joined and last sign-in' },
+  { id: 'preferences', label: 'Roles, cities and work mode' },
+  { id: 'alerts', label: 'Alerts and times' },
+  { id: 'unsubscribe', label: 'Unsubscribed on and why' },
+  { id: 'feedback', label: 'Feedback' },
+] as const;
+
+export type ExportGroup = (typeof EXPORT_GROUPS)[number]['id'];
+
+/** Every user as an Excel file. Needs the emailed code for users_export first. Returns the file and its name. */
+export async function exportUsers(groups: ExportGroup[]): Promise<{ file: Blob; name: string }> {
+  const response = await send(`/api/admin/users/export?columns=${groups.join(',')}`, { method: 'GET' });
+  const disposition = response.headers.get('Content-Disposition') ?? '';
+  const name = /filename="?([^";]+)"?/i.exec(disposition)?.[1] ?? 'fletchwisee-users.xlsx';
+  return { file: await response.blob(), name };
+}
+
 export async function getPayments(query: {
   status?: Payment['status'];
   page: number;
@@ -380,6 +426,8 @@ export interface InsightsDay {
   jobsMatched: number;
   /** Captured payments that day, in paise. */
   revenuePaise: number;
+  /** Accounts made that day. */
+  signedUp?: number;
 }
 
 export interface Insights {

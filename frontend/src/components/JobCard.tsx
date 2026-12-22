@@ -1,7 +1,7 @@
-import { Bookmark } from 'lucide-react';
+import { Bookmark, MapPin } from 'lucide-react';
 import type { DashboardJob } from '../data/dashboardJobs';
 import type { Theme } from '../lib/theme';
-import type { WorkMode } from './JobPreferencesStep';
+import { CompanyLogo } from './CompanyLogo';
 
 interface JobCardProps {
   job: DashboardJob;
@@ -11,157 +11,111 @@ interface JobCardProps {
   onToggleApplied: () => void;
 }
 
-// Matches at or above this score are shown in green, others in amber.
-const STRONG_MATCH = 80;
-
-function getWorkModeClass(mode: WorkMode, isLight: boolean): string {
-  if (mode === 'Hybrid') {
-    return isLight ? 'bg-[#EDE9FE] text-[#6D28D9]' : 'bg-[#3A225C] text-[#C4B5FD]';
-  }
-  if (mode === 'Remote') {
-    return isLight ? 'bg-[#DBEAFE] text-[#1D4ED8]' : 'bg-[#17305B] text-[#93C5FD]';
-  }
-  return isLight ? 'bg-[#FFEDD5] text-[#C2410C]' : 'bg-[#462514] text-[#FDBA74]';
-}
-
-function getScoreClass(score: number, isLight: boolean): string {
-  if (score >= STRONG_MATCH) {
-    return isLight
-      ? 'border-[#86EFAC] bg-[#DCFCE7] text-[#15803D]'
-      : 'border-[#22C55E]/35 bg-[#0F3524] text-[#4ADE80]';
-  }
-  return isLight
-    ? 'border-[#FCD34D] bg-[#FEF3C7] text-[#B45309]'
-    : 'border-[#F59E0B]/35 bg-[#3D250E] text-[#FBBF24]';
-}
-
-function getFitClass(isMatch: boolean, isLight: boolean): string {
-  if (isMatch) {
-    return isLight
-      ? 'border-[#86EFAC] bg-[#DCFCE7] text-[#15803D]'
-      : 'border-[#22C55E]/35 bg-[#0F3524] text-[#4ADE80]';
-  }
-  return isLight
-    ? 'border-[#D9D3F2] bg-[#F4F1FD] text-[#5E5878]'
-    : 'border-white/[0.14] bg-white/[0.06] text-[#C5BDD9]';
-}
-
-function getSaveClass(isSaved: boolean, isLight: boolean): string {
-  if (isSaved) {
-    return isLight
-      ? 'border-[#C7D2FE] bg-[#EEF2FF] text-[#4F46E5]'
-      : 'border-[#7C5CFF]/50 bg-[#7C5CFF]/20 text-[#C4B5FD]';
-  }
-  return isLight
-    ? 'border-[#E5E0F8] text-[#6F688C] hover:bg-[#F4F1FD]'
-    : 'border-white/[0.09] text-[#9A91B4] hover:bg-white/[0.07] hover:text-white';
-}
-
-/** One job in the dashboard lists. The title opens the details. */
-export function JobCard({
-  job,
-  theme,
-  onOpen,
-  onToggleSaved,
-  onToggleApplied,
-}: JobCardProps) {
+/** One job in the dashboard lists. A click anywhere on the card opens the details. */
+export function JobCard({ job, theme, onOpen, onToggleSaved, onToggleApplied }: JobCardProps) {
   const { isSaved, isApplied } = job;
   const isLight = theme === 'light';
-  const appliedClass = isLight ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#143D2C] text-[#4ADE80]';
+  const muted = isLight ? 'text-[#5E5878]' : 'text-[#A79FBE]';
+  const outline = isLight
+    ? 'border-[#E2DDF6] text-[#2F2A47] hover:bg-[#F5F2FE]'
+    : 'border-white/[0.12] text-[#EDE9FE] hover:bg-white/[0.06]';
 
   return (
     <article
       aria-label={`${job.title} at ${job.company}`}
-      className={`flex min-w-0 flex-col justify-between rounded-[14px] border p-4 backdrop-blur-sm transition-all duration-120 ${
+      className={`relative flex min-w-0 flex-col gap-3 rounded-[16px] border p-4 transition-colors duration-150 ${
         isLight
-          ? 'border-[#DFDAFA] bg-white/90 hover:border-[#B9AFF4] shadow-[0_8px_24px_-16px_rgba(67,56,202,0.22)]'
-          : 'border-white/[0.09] bg-[#1E1432]/82 hover:border-[#7C5CFF]/45'
+          ? 'border-[#E2DDF6] bg-white/90 shadow-[0_8px_24px_-16px_rgba(67,56,202,0.22)] hover:border-[#B9AFF4]'
+          : 'border-white/[0.08] bg-[#1C122E]/78 shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_12px_30px_-20px_rgba(0,0,0,0.7)] hover:border-[#A78BFA]/50'
       }`}
     >
-      <div>
-        <div className="flex items-center justify-between gap-2">
-          <span
-            aria-hidden="true"
-            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] text-[12px] font-bold tracking-wide ${
-              isLight ? 'bg-[#EFEBFD] text-[#4338CA]' : 'bg-white/[0.09] text-[#E6E0F5]'
+      <div className="flex items-center gap-3">
+        <CompanyLogo domain={job.logoDomain} monogram={job.monogram} theme={theme} />
+        <div className="min-w-0 flex-1">
+          <button
+            type="button"
+            onClick={onOpen}
+            className={`block w-full cursor-pointer truncate text-left text-[15px] font-bold tracking-[-0.01em] after:absolute after:inset-0 after:rounded-[16px] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-[#8B5CF6] ${
+              isLight ? 'text-[#141122]' : 'text-white'
             }`}
           >
-            {job.monogram}
-          </span>
-          {job.matchScore === undefined ? (
-            <span
-              className={`inline-flex items-center rounded-full border px-2.5 py-[3px] text-[11px] font-semibold whitespace-nowrap ${getFitClass(job.isMatch, isLight)}`}
-            >
-              {job.isMatch ? 'Matches you' : 'Beyond your search'}
-            </span>
-          ) : (
-            <span
-              className={`inline-flex items-center rounded-full border px-2.5 py-[3px] text-[11px] font-semibold tabular-nums whitespace-nowrap ${getScoreClass(job.matchScore, isLight)}`}
-            >
-              {job.matchScore}% match
-            </span>
-          )}
+            {job.title}
+          </button>
+          <p className={`mt-0.5 truncate text-[12.5px] ${muted}`}>{job.company}</p>
         </div>
-
         <button
           type="button"
-          onClick={onOpen}
-          className={`mt-2.5 block w-full cursor-pointer truncate text-left text-[14.5px] font-bold tracking-[-0.01em] transition-colors ${
-            isLight ? 'text-[#141122] hover:text-[#4F46E5]' : 'text-white hover:text-[#A594FF]'
+          aria-label="Save job"
+          aria-pressed={isSaved}
+          onClick={onToggleSaved}
+          className={`relative z-10 flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-[9px] border transition-colors ${
+            isSaved
+              ? isLight
+                ? 'border-[#C4B5FD] bg-[#F3F0FF] text-[#6D28D9]'
+                : 'border-[#A78BFA]/45 bg-[#7C5CFF]/15 text-[#C4B5FD]'
+              : outline
           }`}
         >
-          {job.title}
+          <Bookmark className={`h-3.5 w-3.5 ${isSaved ? 'fill-current' : ''}`} />
         </button>
-        <p className={`mt-0.5 truncate text-[12.5px] ${isLight ? 'text-[#5E5878]' : 'text-[#9F96B8]'}`}>
-          {job.company}
-        </p>
+      </div>
 
-        <div className="mt-2.5 flex items-center gap-2 text-[12px]">
-          <span className={`min-w-0 truncate ${isLight ? 'text-[#4D4768]' : 'text-[#C5BDD9]'}`}>
-            {job.city}
-          </span>
-          {job.workMode && (
-            <span
-              className={`shrink-0 rounded-[6px] px-2 py-[2px] text-[11px] font-semibold ${getWorkModeClass(job.workMode, isLight)}`}
-            >
-              {job.workMode}
-            </span>
-          )}
-        </div>
+      <div className={`flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[12px] ${muted}`}>
+        <span
+          className={`inline-flex max-w-full items-center gap-1.5 rounded-[8px] px-2.5 py-1 text-[12.5px] font-bold ${
+            isLight ? 'bg-[#F1ECFF] text-[#3B2A7A]' : 'bg-[#A78BFA]/[0.14] text-[#F5F3FF]'
+          }`}
+        >
+          <MapPin aria-hidden="true" className={`h-3.5 w-3.5 shrink-0 ${isLight ? 'text-[#7C3AED]' : 'text-[#C4B5FD]'}`} />
+          <span className="truncate">{job.city}</span>
+        </span>
+        {job.workMode && <span>{job.workMode === 'Onsite' ? 'On-site' : job.workMode}</span>}
+        <span aria-hidden="true">·</span>
+        <span className="tabular-nums">{job.postedAgo}</span>
       </div>
 
       <div
-        className={`mt-3.5 flex items-center justify-between gap-2 border-t pt-3 ${
-          isLight ? 'border-[#EFEBFD]' : 'border-white/[0.07]'
+        className={`mt-auto flex items-center gap-2.5 border-t pt-3 ${
+          isLight ? 'border-[#EFEBFD]' : 'border-white/[0.06]'
         }`}
       >
-        <span className={`text-[11.5px] tabular-nums ${isLight ? 'text-[#746E91]' : 'text-[#9A91B4]'}`}>
-          {job.postedAgo}
-        </span>
-
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            aria-pressed={isApplied}
-            onClick={onToggleApplied}
-            className={`inline-flex h-[30px] cursor-pointer items-center justify-center rounded-[8px] px-3 text-[12px] font-semibold transition-all duration-120 active:scale-[0.97] whitespace-nowrap ${
-              isApplied
-                ? appliedClass
-                : 'bg-[#2563EB] text-white shadow-[0_3px_10px_rgba(37,99,235,0.4)] hover:bg-[#1D4ED8]'
-            }`}
-          >
-            {isApplied ? 'Applied' : 'Mark applied'}
-          </button>
-          <button
-            type="button"
-            aria-label="Save job"
-            aria-pressed={isSaved}
-            onClick={onToggleSaved}
-            className={`flex h-[30px] w-[30px] cursor-pointer items-center justify-center rounded-[8px] border transition-colors ${getSaveClass(isSaved, isLight)}`}
-          >
-            <Bookmark className={`h-3.5 w-3.5 ${isSaved ? 'fill-current' : ''}`} />
-          </button>
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          {job.matchScore !== undefined ? (
+            <>
+              <span className={`text-[12.5px] font-bold tabular-nums ${isLight ? 'text-[#5B21B6]' : 'text-[#DDD6FE]'}`}>
+                {job.matchScore}% match
+              </span>
+              <span
+                aria-hidden="true"
+                className={`h-1 w-full max-w-[90px] overflow-hidden rounded-full ${isLight ? 'bg-[#ECE8FA]' : 'bg-white/[0.08]'}`}
+              >
+                <span className="block h-1 rounded-full bg-[#8B5CF6]" style={{ width: `${job.matchScore}%` }} />
+              </span>
+            </>
+          ) : (
+            <span
+              className={`text-[12.5px] font-semibold ${
+                job.isMatch ? (isLight ? 'text-[#5B21B6]' : 'text-[#DDD6FE]') : muted
+              }`}
+            >
+              {job.isMatch ? 'Matches you' : 'Beyond your search'}
+            </span>
+          )}
         </div>
+        <button
+          type="button"
+          aria-pressed={isApplied}
+          onClick={onToggleApplied}
+          className={`relative z-10 inline-flex h-8 shrink-0 cursor-pointer items-center justify-center rounded-[9px] border px-3 text-[12px] font-semibold whitespace-nowrap transition-colors ${
+            isApplied
+              ? isLight
+                ? 'border-[#C4B5FD] text-[#6D28D9]'
+                : 'border-[#A78BFA]/45 text-[#C4B5FD]'
+              : outline
+          }`}
+        >
+          {isApplied ? 'Applied' : 'Mark applied'}
+        </button>
       </div>
     </article>
   );
