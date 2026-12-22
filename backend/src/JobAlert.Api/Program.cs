@@ -12,7 +12,7 @@ builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddSignIn(builder.Configuration);
 builder.Services.AddRateLimits(builder.Configuration);
 builder.Services.AddProfile(builder.Configuration);
-builder.Services.AddAdmin();
+builder.Services.AddAdmin(builder.Configuration);
 builder.Services.AddBilling();
 builder.Services.AddScoped<JobAlert.Api.Email.BrevoEvents>(); // the Brevo webhook
 builder.Services.AddSingleton<JobAlert.Api.Monitoring.DatabaseHealth>(); // behind /api/health, kept for a few seconds

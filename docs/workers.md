@@ -46,7 +46,7 @@ Registration order (in `ServiceCollectionExtensions.AddJobAlertWorkers`): recove
 | `Prepare` | `IntervalSec` 60, `BatchSize` 50, `CutoffHours` 48, `MaxJobsPerEmail` 40, `MaxAttempts` 3, `BackoffMinutes` [1, 5, 15], `SendWhenNoJobs` true |
 | `Send` | `IntervalSec` 150, `BatchSize` 20, `RatePerSec` 10, `MaxAttempts` 5, `BackoffMinutes` [1, 5, 15, 30, 60] (last value repeats), `DailyLimit` 300, `MaxAgeHours` 3 |
 | `Email` | `Provider` (Brevo), `FromAddress`, `FromName`, `MessageIdDomain`, `Smtp`: `Host` smtp-relay.brevo.com, `Port` 587, `SecureSocketOptions` StartTls, `Username`, `Password` (SMTP key), `TimeoutSec` 30. Secrets come from `Email__Smtp__Username` and `Email__Smtp__Password` |
-| `Cleanup` | `IntervalHours` 24, `BatchSize` 2000, `ClosedJobDays` 30, `EmailDays` 180, `FetchRunDays` 90, `AuditDays` 365, `WebhookEventDays` 30, `AdminAlertDays` 90. 0 or less keeps that table forever |
+| `Cleanup` | `IntervalHours` 24, `BatchSize` 2000, `ClosedJobDays` 30, `EmailDays` 180, `FetchRunDays` 90, `AuditDays` 365, `WebhookEventDays` 30, `AdminAlertDays` 90, `OtpHours` 24, `OtpFlagMinutes` 15 (keep equal to `Otp:FlagMinutes`). 0 or less keeps that table forever |
 | `Monitor` | `IntervalMinutes` 5, `GraceMinutes` 30, `FetchStuckMinutes` 60, `BacklogMinutes` 30, `FailedEmailThreshold` 10, `ApiErrorThreshold` 5, `ApiErrorWindowMinutes` 15, `DailyReportTime` 21:00 (in `Fetch:TimeZone`) |
 | `Recovery` | `StuckAfterMinutes` 15, `StaleAfterHours` 3, `OrphanRunAfterHours` 1, `MaxAttempts` 3 (schedule rows), `EmailMaxAttempts` 5 (stuck emails, keep equal to `Send:MaxAttempts`) |
 
@@ -318,6 +318,7 @@ Every minute `ReceiptWorker` runs `PaymentReceipts` in its own scope, catching a
 | `audit_log` | `created_at` older than `AuditDays` | 365 days |
 | `webhook_events` | `received_at` older than `WebhookEventDays` | 30 days |
 | `admin_alerts` | `sent_at` older than `AdminAlertDays` | 90 days |
+| `otp_challenges` | `expires_at` older than `OtpHours`, and not unlocking any more (`verified_at` empty, or older than `OtpFlagMinutes`). Ended codes are kept this long because the "5 codes an hour" limit counts them. See [Confirmation codes](backend-architecture.md#confirmation-codes-otp) | 24 hours |
 
 Each run also clears `before_json` and `after_json` of activity entries about users who do not exist any more, so no name or email of a deleted account stays.
 

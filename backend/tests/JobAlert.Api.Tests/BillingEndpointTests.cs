@@ -473,6 +473,7 @@ public class BillingEndpointTests(PostgresFixture pg)
         await PostWebhookAsync(api.CreateClient(), Event("subscription.charged", "sub_1", id.ToString()), "evt_1");
         await PostWebhookAsync(api.CreateClient(), Event("subscription.charged", "sub_2", other.ToString(), paymentId: "pay_2"), "evt_2");
         var admin = await api.SignedInClientAsync("owner");
+        await api.UnlockAsync("owner", JobAlert.Core.Entities.OtpPurposes.UserDisable);
         Assert.Equal(HttpStatusCode.OK, (await admin.PutAsJsonAsync($"/api/admin/users/{id}", new { isActive = false })).StatusCode);
 
         // Razorpay cannot be reached: the next run tries again.

@@ -42,7 +42,7 @@ public record UserFilter(string? Search, string? Plan, string? Status, bool? Fai
 public record UserChange(string? Plan, bool? IsAdmin, bool? IsActive);
 
 /// <summary>The users list, one user's details, and the plan, admin and disabled switches. Every change is audited.</summary>
-public sealed class UserAdmin(AppDbContext db, AdminAudit audit, IOptions<AdminOptions> admins, PlanChanger planChanger)
+public sealed class UserAdmin(AppDbContext db, AdminAudit audit, IOptions<AdminOptions> admins, PlanChanger planChanger, Otp.OtpService otp)
 {
     private const int RecentEmailCount = 10;
     private static readonly string[] FailedStatuses = ["failed", "bounced", "complained"];
@@ -132,6 +132,14 @@ public sealed class UserAdmin(AppDbContext db, AdminAudit audit, IOptions<AdminO
         if (change.IsAdmin == false && user.Role == "admin" && admins.Value.Includes(user.Email))
             return Fail(StatusCodes.Status409Conflict,
                 $"{user.Email} is in Admin__Emails, so the next sign-in would make them an admin again. Remove the address there first.");
+
+        // The risky changes need a code from the admin's email first. The flags are separate: one code never unlocks both.
+        if (change.IsAdmin == false && user.Role == "admin"
+            && await otp.RequireAsync<AdminUserDetails>(actorId, OtpPurposes.AdminRemove, ct) is { } removeLocked)
+            return removeLocked;
+        if (change.IsActive == false && user.IsActive
+            && await otp.RequireAsync<AdminUserDetails>(actorId, OtpPurposes.UserDisable, ct) is { } disableLocked)
+            return disableLocked;
 
         // Three rows, read once for the check and for the audit snapshots.
         var plans = await db.Plans.AsNoTracking().ToDictionaryAsync(p => p.Id, ct);

@@ -114,6 +114,30 @@ internal class AppLimitConfiguration : IEntityTypeConfiguration<AppLimit>
     }
 }
 
+internal class OtpChallengeConfiguration : IEntityTypeConfiguration<OtpChallenge>
+{
+    public void Configure(EntityTypeBuilder<OtpChallenge> b)
+    {
+        var purposes = string.Join(", ", OtpPurposes.All.Select(p => $"'{p}'"));
+        b.ToTable("otp_challenges", t =>
+        {
+            t.HasCheckConstraint("ck_otp_challenges_purpose", $"purpose IN ({purposes})");
+            t.HasCheckConstraint("ck_otp_challenges_attempts", "attempts_left >= 0");
+        });
+
+        b.HasKey(x => x.Id);
+        b.Property(x => x.Id).HasDefaultValueSql("gen_random_uuid()");
+        b.Property(x => x.Purpose).HasMaxLength(30).IsRequired();
+        b.Property(x => x.CodeHash).IsRequired();
+        b.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
+
+        b.HasIndex(x => new { x.UserId, x.Purpose, x.CreatedAt }).IsDescending(false, false, true);
+        b.HasIndex(x => x.ExpiresAt); // the cleanup
+
+        b.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
 internal class AuditLogConfiguration : IEntityTypeConfiguration<AuditLog>
 {
     public void Configure(EntityTypeBuilder<AuditLog> b)

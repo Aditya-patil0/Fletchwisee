@@ -31,4 +31,13 @@ public class CleanupOptions
 
     /// <summary>Days the record of an admin alert stays. Only today's are needed, to avoid sending one twice.</summary>
     public int AdminAlertDays { get; set; } = 90;
+
+    /// <summary>
+    /// Hours a confirmation code row stays after it expired. Only rows whose unlocked window is over are deleted. Checks
+    /// always look at the expiry, so this is housekeeping only.
+    /// </summary>
+    public int OtpHours { get; set; } = 24;
+
+    /// <summary>The unlocked window of a verified code, in minutes. Keep equal to <c>Otp:FlagMinutes</c>.</summary>
+    public int OtpFlagMinutes { get; set; } = 15;
 }

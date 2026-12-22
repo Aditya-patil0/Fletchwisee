@@ -20,6 +20,15 @@ const type = (label: string, value: string) =>
 const rows = () => within(screen.getByRole('table')).getAllByRole('row').slice(1)
 const rowNames = () => rows().map((row) => within(row).getAllByRole('cell')[0].textContent)
 
+/** Types a code into the confirmation dialog and presses Confirm. */
+async function enterCode(code: string) {
+  const dialog = await screen.findByRole('dialog')
+  const field = await within(dialog).findByLabelText('Code')
+  await waitFor(() => expect(field).toBeEnabled())
+  fireEvent.change(field, { target: { value: code } })
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }))
+}
+
 /** Opens the catalog and waits for the first page of companies. */
 async function openCompanies(path = '/admin/catalog') {
   renderAdmin(path)
@@ -738,8 +747,64 @@ describe('AdminDashboardView', () => {
       expect(panel).toHaveTextContent('A paid plan stops renewing')
       expect(api.state.calls.filter((call) => call.startsWith('PUT'))).toHaveLength(2)
       fireEvent.click(within(panel).getByRole('button', { name: 'Disable for sure' }))
+      await enterCode('123456')
       await waitFor(() => expect(rows()[0]).toHaveTextContent('Disabled'))
       expect(within(panel).getByRole('button', { name: 'Enable user' })).toBeInTheDocument()
+    })
+
+    it('needs an emailed code to disable or remove admin, one flag for each', async () => {
+      renderAdmin('/admin/users', { users: [apiUser({ isAdmin: true })] })
+      fireEvent.click(await screen.findByRole('button', { name: 'Priya Sharma' }))
+      const panel = await screen.findByRole('complementary', { name: 'Priya Sharma' })
+      await within(panel).findByText('Preferences')
+      const puts = () => api.state.calls.filter((call) => call.startsWith('PUT')).length
+
+      // Cancelling changes nothing.
+      fireEvent.click(within(panel).getByRole('button', { name: 'Disable user' }))
+      fireEvent.click(within(panel).getByRole('button', { name: 'Disable for sure' }))
+      const dialog = await screen.findByRole('dialog', { name: 'Confirm: Disable this user' })
+      // The code is asked for when the dialog opens, so the address shows once the API has answered.
+      expect(await within(dialog).findByText(/r\*{5}@example\.com/)).toBeInTheDocument()
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+      expect(puts()).toBe(0)
+
+      // A wrong code is said so and the dialog stays; the right one does it.
+      fireEvent.click(within(panel).getByRole('button', { name: 'Disable user' }))
+      fireEvent.click(within(panel).getByRole('button', { name: 'Disable for sure' }))
+      await enterCode('000000')
+      expect(await screen.findByRole('alert')).toHaveTextContent('That code is not right. 4 tries left.')
+      expect(puts()).toBe(0)
+      await enterCode('123456')
+      await waitFor(() => expect(rows()[0]).toHaveTextContent('Disabled'))
+      expect(api.state.otp.asked).toEqual(['user_disable', 'user_disable'])
+
+      // Enabling needs no code. Disabling again within the window does not ask again.
+      fireEvent.click(within(panel).getByRole('button', { name: 'Enable user' }))
+      await waitFor(() => expect(rows()[0]).not.toHaveTextContent('Disabled'))
+      fireEvent.click(within(panel).getByRole('button', { name: 'Disable user' }))
+      fireEvent.click(within(panel).getByRole('button', { name: 'Disable for sure' }))
+      await waitFor(() => expect(rows()[0]).toHaveTextContent('Disabled'))
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+      // Removing admin is another flag, so it asks.
+      fireEvent.click(within(panel).getByRole('button', { name: 'Remove admin' }))
+      await screen.findByRole('dialog', { name: 'Confirm: Remove admin access' })
+      await enterCode('123456')
+      await waitFor(() => expect(api.state.otp.asked).toEqual(['user_disable', 'user_disable', 'admin_remove']))
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    })
+
+    it('says so when the code could not be emailed', async () => {
+      renderAdmin('/admin/users')
+      api.state.otp.sendRefusal = 'The code could not be emailed.'
+      fireEvent.click(await screen.findByRole('button', { name: 'Priya Sharma' }))
+      const panel = await screen.findByRole('complementary', { name: 'Priya Sharma' })
+      await within(panel).findByText('Preferences')
+      fireEvent.click(within(panel).getByRole('button', { name: 'Disable user' }))
+      fireEvent.click(within(panel).getByRole('button', { name: 'Disable for sure' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent('The code could not be emailed.')
+      expect(screen.getByRole('button', { name: 'Confirm' })).toBeDisabled()
     })
 
     it('switches off the buttons that would lock the signed-in admin out', async () => {
@@ -768,6 +833,7 @@ describe('AdminDashboardView', () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Rohan Verma' }))
       const panel = await screen.findByRole('complementary', { name: 'Rohan Verma' })
       fireEvent.click(await within(panel).findByRole('button', { name: 'Remove admin' }))
+      await enterCode('123456') // the API refuses after the code, as the code does not change the rule
       expect(await within(panel).findByRole('alert')).toHaveTextContent('Admin__Emails')
     })
   })
