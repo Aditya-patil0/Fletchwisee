@@ -146,7 +146,11 @@ export default function AdminDashboardView({
         }`}
       >
         <RightCanvasRings theme={theme} />
-        <div className="relative z-10 mx-auto flex w-full max-w-[1180px] flex-col gap-3.5 px-4 py-4 sm:px-7">
+        <div
+          className={`relative z-10 mx-auto flex w-full flex-col gap-3.5 px-4 py-4 ${
+            open.tab === 'settings' ? 'max-w-[1560px] sm:px-5' : 'max-w-[1180px] sm:px-7'
+          }`}
+        >
           {open.tab === 'health' && (
             <AdminHealthTab
               theme={theme}

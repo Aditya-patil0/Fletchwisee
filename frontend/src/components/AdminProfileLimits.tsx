@@ -15,8 +15,8 @@ interface AdminProfileLimitsProps {
 const FIELDS: { key: keyof ProfileLimits; label: string; hint: string }[] = [
   { key: 'skillsMin', label: 'Fewest top skills', hint: 'A user must add at least this many skills.' },
   { key: 'skillsMax', label: 'Most top skills', hint: 'A user cannot add more skills than this.' },
-  { key: 'locationsMax', label: 'Most preferred cities', hint: 'Cities a user can choose for Hybrid or Onsite jobs.' },
-  { key: 'dreamCompaniesMax', label: 'Most dream companies', hint: 'Companies a user can list on their profile.' },
+  { key: 'locationsMax', label: 'Most cities', hint: 'Cities a user can choose for Hybrid or Onsite jobs.' },
+  { key: 'dreamCompaniesMax', label: 'Dream companies', hint: 'Companies a user can list on their profile.' },
 ];
 
 type Draft = Record<keyof ProfileLimits, string>;
@@ -40,7 +40,7 @@ function parse(value: string): number | null {
  * read them from the dashboard, so a change shows on the user's next load.
  */
 export function AdminProfileLimits({ theme, onNotify }: AdminProfileLimitsProps) {
-  const { panel, mutedText, button } = getAdminStyles(theme);
+  const { panel, mutedText, button, errorText } = getAdminStyles(theme);
   const [answer, setAnswer] = useState<LimitsAnswer | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -64,7 +64,7 @@ export function AdminProfileLimits({ theme, onNotify }: AdminProfileLimitsProps)
 
   if (loadError) {
     return (
-      <p role="alert" className="text-[13px] text-[#E11D48]">
+      <p role="alert" className={`text-[13px] ${errorText}`}>
         {loadError}
       </p>
     );
@@ -114,51 +114,53 @@ export function AdminProfileLimits({ theme, onNotify }: AdminProfileLimitsProps)
   };
 
   return (
-    <section aria-labelledby="profile-limits-title" className="mt-4">
-      <div>
-        <h2 id="profile-limits-title" className="text-[16px] font-extrabold tracking-[-0.02em]">
-          Profile limits
-        </h2>
-        <p className={`mt-1 text-[12.5px] ${mutedText}`}>
-          How much a user may enter in the profile. A change applies at once to new saves; answers users
-          already saved are not touched, and they only meet the new limit when they edit that part again.
-        </p>
-      </div>
+    <section
+      aria-labelledby="profile-limits-title"
+      className={`flex min-w-0 flex-col rounded-[14px] border p-3.5 ${panel}`}
+    >
+      <h2 id="profile-limits-title" className="text-[13.5px] font-bold">
+        Profile limits
+      </h2>
+      <p title="Answers already saved stay as they are." className={`mt-0.5 text-[11.5px] ${mutedText}`}>
+        How much a user may enter.
+      </p>
 
-      <form onSubmit={submit} noValidate className={`mt-4 max-w-[640px] rounded-[14px] border p-5 ${panel}`}>
-        <div className="grid gap-4 sm:grid-cols-2">
+      <form onSubmit={submit} noValidate className="mt-2.5 flex flex-1 flex-col">
+        <div className="grid grid-cols-2 gap-x-2 gap-y-2.5">
           {FIELDS.map(({ key, label, hint }) => (
             <TextField
               key={key}
               theme={theme}
+              compact
               label={label}
               value={draft[key]}
               onChange={(value) => setDraft({ ...draft, [key]: value })}
-              hint={`${hint} Default ${answer.defaults[key]}.`}
+              title={hint}
+              hint={`Default ${answer.defaults[key]}`}
               error={errors[key]}
             />
           ))}
         </div>
 
         {saveError && (
-          <p role="alert" className="mt-4 text-[12.5px] text-[#E11D48]">
+          <p role="alert" className={`mt-2.5 text-[12px] ${errorText}`}>
             {saveError}
           </p>
         )}
 
-        <div className="mt-5 flex flex-wrap justify-end gap-2">
+        <div className="mt-auto flex flex-wrap justify-end gap-2 pt-3">
           <button
             type="button"
             disabled={isDefault || busy}
             onClick={() => setDraft(toDraft(answer.defaults))}
-            className={`h-[34px] cursor-pointer rounded-[8px] border px-3.5 text-[12.5px] font-semibold disabled:cursor-default disabled:opacity-50 ${button}`}
+            className={`h-[30px] cursor-pointer rounded-[8px] border px-3 text-[12px] font-semibold disabled:cursor-default disabled:opacity-50 ${button}`}
           >
             Use the defaults
           </button>
           <button
             type="submit"
             disabled={!valid || !changed || busy}
-            className="h-[34px] cursor-pointer rounded-[8px] bg-[#2563EB] px-4 text-[12.5px] font-semibold text-white hover:bg-[#1D4ED8] disabled:cursor-default disabled:opacity-60"
+            className="h-[30px] cursor-pointer rounded-[8px] bg-[#2563EB] px-3.5 text-[12px] font-semibold text-white hover:bg-[#1D4ED8] disabled:cursor-default disabled:opacity-60"
           >
             {busy ? 'Saving…' : 'Save'}
           </button>

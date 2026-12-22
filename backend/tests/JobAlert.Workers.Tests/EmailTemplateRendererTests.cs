@@ -8,6 +8,9 @@ public class EmailTemplateRendererTests
 {
     private static readonly DateTimeOffset Now = new(2026, 12, 9, 6, 0, 0, TimeSpan.Zero);
 
+    private static readonly string[] SourceNames =
+        ["Adzuna", "JSearch", "RapidAPI", "SerpApi", "Google Jobs", "Bright Data", "Greenhouse", "Ashby", "SmartRecruiters", "Workday"];
+
     private static EmailTemplateRenderer Renderer() => new(new FakeTimeProvider(Now));
 
     private static EmailJobItem Job(int i, string title = "Backend Engineer") =>
@@ -18,20 +21,36 @@ public class EmailTemplateRendererTests
             "https://fletchwisee.example/unsubscribe?token=abc");
 
     [Theory]
-    [InlineData("free")]
-    [InlineData("pro")]
-    [InlineData("premium")]
-    public void Names_adzuna_with_a_link_only_when_one_of_its_jobs_is_in_the_email(string plan)
+    [InlineData("free", 2, 2)]
+    [InlineData("free", 3, 9)]
+    [InlineData("pro", 2, 2)]
+    [InlineData("pro", 3, 9)]
+    [InlineData("premium", 2, 2)]
+    [InlineData("premium", 3, 9)]
+    [InlineData("free", 0, 0)]
+    [InlineData("premium", 0, 0)]
+    public void Never_names_where_the_jobs_were_found(string plan, int shown, int total)
     {
-        var model = Model(plan, 2, 2);
-        var without = Renderer().Render(model);
-        Assert.DoesNotContain("Adzuna", without.HtmlBody + without.TextBody);
+        var mail = Renderer().Render(Model(plan, shown, total));
+        foreach (var name in SourceNames)
+            Assert.DoesNotContain(name, mail.Subject + mail.HtmlBody + mail.TextBody, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("jobs come from", mail.HtmlBody + mail.TextBody, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("{{", mail.HtmlBody);
+    }
 
-        var with = Renderer().Render(model with { Jobs = [Job(1), Job(2) with { Source = "adzuna" }] });
-        Assert.Contains("<a href=\"https://www.adzuna.com\"", with.HtmlBody);
-        Assert.Contains("The Adzuna API", with.HtmlBody);
-        Assert.Contains("The Adzuna API: https://www.adzuna.com", with.TextBody);
-        Assert.DoesNotContain("{{", with.HtmlBody);
+    [Fact]
+    public void No_template_names_where_the_jobs_were_found()
+    {
+        var assembly = typeof(EmailTemplateRenderer).Assembly;
+        var templates = assembly.GetManifestResourceNames().Where(n => n.EndsWith(".html", StringComparison.Ordinal)).ToList();
+        Assert.Equal(6, templates.Count);
+        foreach (var template in templates)
+        {
+            using var reader = new StreamReader(assembly.GetManifestResourceStream(template)!);
+            var html = reader.ReadToEnd();
+            foreach (var name in SourceNames)
+                Assert.DoesNotContain(name, html, StringComparison.OrdinalIgnoreCase);
+        }
     }
 
     [Fact]

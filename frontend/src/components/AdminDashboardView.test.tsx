@@ -382,12 +382,12 @@ describe('AdminDashboardView', () => {
   describe('limits', () => {
     it('shows the current limits, saves a change and tells the admin', async () => {
       const props = renderAdmin('/admin/limits')
-      expect(await screen.findByLabelText('Most dream companies')).toHaveValue('20')
+      expect(await screen.findByLabelText('Dream companies')).toHaveValue('20')
       expect(screen.getByLabelText('Fewest top skills')).toHaveValue('3')
       expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
 
-      type('Most dream companies', '35')
-      type('Most preferred cities', '4')
+      type('Dream companies', '35')
+      type('Most cities', '4')
       click('Save')
 
       await waitFor(() => expect(props.onNotify).toHaveBeenCalledWith('Profile limits saved'))
@@ -397,15 +397,15 @@ describe('AdminDashboardView', () => {
 
     it('checks each value against its range before it asks the API', async () => {
       renderAdmin('/admin/limits')
-      await screen.findByLabelText('Most dream companies')
+      await screen.findByLabelText('Dream companies')
 
-      type('Most dream companies', '101')
+      type('Dream companies', '101')
       expect(screen.getByText('Enter a whole number from 1 to 100.')).toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
-      type('Most dream companies', 'many')
-      expect(screen.getByLabelText('Most dream companies')).toHaveAttribute('aria-invalid', 'true')
+      type('Dream companies', 'many')
+      expect(screen.getByLabelText('Dream companies')).toHaveAttribute('aria-invalid', 'true')
 
-      type('Most dream companies', '20')
+      type('Dream companies', '20')
       type('Fewest top skills', '8')
       expect(screen.getByText('This cannot be less than the fewest skills.')).toBeInTheDocument()
       expect(api.state.limits.skillsMin).toBe(3)
@@ -413,16 +413,16 @@ describe('AdminDashboardView', () => {
 
     it('goes back to the defaults on request and shows the reason when the API refuses', async () => {
       renderAdmin('/admin/limits')
-      await screen.findByLabelText('Most dream companies')
-      type('Most dream companies', '50')
+      await screen.findByLabelText('Dream companies')
+      type('Dream companies', '50')
       click('Use the defaults')
-      expect(screen.getByLabelText('Most dream companies')).toHaveValue('20')
+      expect(screen.getByLabelText('Dream companies')).toHaveValue('20')
 
-      type('Most dream companies', '50')
+      type('Dream companies', '50')
       api.state.limitsRefusal = 'Most dream companies must be between 1 and 100.'
       click('Save')
       expect(await screen.findByRole('alert')).toHaveTextContent('must be between 1 and 100')
-      expect(screen.getByLabelText('Most dream companies')).toHaveValue('50')
+      expect(screen.getByLabelText('Dream companies')).toHaveValue('50')
     })
   })
 
@@ -433,7 +433,7 @@ describe('AdminDashboardView', () => {
       renderAdmin('/admin/settings')
       expect(screen.getByRole('heading', { name: 'Settings' })).toBeInTheDocument()
       expect(await screen.findByRole('article', { name: 'Adzuna' })).toBeInTheDocument()
-      expect(await screen.findByLabelText('Most dream companies')).toBeInTheDocument()
+      expect(await screen.findByLabelText('Dream companies')).toBeInTheDocument()
     })
 
     it('shows for each API whether it has a key and how its last run went', async () => {
@@ -445,10 +445,10 @@ describe('AdminDashboardView', () => {
       // Greenhouse has a switch, but no key.
       expect(card('Greenhouse').getByRole('switch')).toBeChecked()
       expect(card('Greenhouse').queryByRole('textbox')).not.toBeInTheDocument()
-      expect(card('Adzuna').getByText(/75 searches a day \(3 runs\).*All 16 searches take 1 run\./)).toBeInTheDocument()
+      expect(card('Adzuna').getByLabelText('Searches per run')).toHaveAttribute('title', expect.stringMatching(/75 searches a day \(3 runs\).*All 16 searches take 1 run\./))
       for (const board of ['Lever', 'Ashby', 'SmartRecruiters', 'Workday'])
         expect(card(board).getByRole('switch', { name: `Use ${board}` })).toBeChecked()
-      expect(card('Workday').getByText('1 open job found here.')).toBeInTheDocument()
+      expect(card('Workday').getByText('1 open job')).toBeInTheDocument()
     })
 
     it('shows the calls of the month and warns when the estimate is over the limit', async () => {
@@ -456,13 +456,13 @@ describe('AdminDashboardView', () => {
       await screen.findByRole('article', { name: 'Adzuna' })
       const adzuna = card('Adzuna')
       expect(adzuna.getByText('1,240 of 2,500 this month')).toBeInTheDocument()
-      expect(adzuna.getByText(/25 × 3 runs × 30 days = 2,250 a month/)).toBeInTheDocument()
+      expect(adzuna.getByText('Estimate 2,250')).toHaveAttribute('title', '25 × 3 runs × 30 days')
       expect(adzuna.queryByRole('note')).not.toBeInTheDocument()
       expect(adzuna.getByRole('button', { name: 'Use the defaults of Adzuna' })).toBeDisabled()
 
       fireEvent.change(adzuna.getByLabelText('Searches per run'), { target: { value: '40' } })
-      expect(adzuna.getByText(/40 × 3 runs × 30 days = 3,600 a month/)).toBeInTheDocument()
-      expect(adzuna.getByRole('note')).toHaveTextContent('The estimate is over the monthly limit.')
+      expect(adzuna.getByText('Estimate 3,600')).toBeInTheDocument()
+      expect(adzuna.getByRole('note')).toHaveTextContent('Over the monthly limit')
       fireEvent.change(adzuna.getByLabelText('Monthly limit'), { target: { value: '0' } })
       expect(adzuna.getByText('Enter a whole number from 1 to 1000000.')).toBeInTheDocument()
       expect(adzuna.getByRole('button', { name: 'Save Adzuna' })).toBeDisabled()
@@ -494,8 +494,8 @@ describe('AdminDashboardView', () => {
       const props = renderAdmin('/admin/settings')
       await screen.findByRole('article', { name: 'Bright Data' })
       const bright = card('Bright Data')
-      expect(bright.getByLabelText('Zone (optional)')).toHaveAttribute('placeholder', 'Not set, uses serp_api1')
-      expect(bright.getByText(/55 × 3 runs × 30 days = 4,950 a month/)).toBeInTheDocument()
+      expect(bright.getByLabelText('Zone (optional)')).toHaveAttribute('placeholder', 'serp_api1')
+      expect(bright.getByText('Estimate 4,950')).toBeInTheDocument()
       fireEvent.change(bright.getByLabelText('Bright Data API key'), { target: { value: '0123456789abcdef9f3c' } })
       click('Save Bright Data')
       await waitFor(() => expect(props.onNotify).toHaveBeenCalledWith('Bright Data is saved.'))
@@ -526,6 +526,52 @@ describe('AdminDashboardView', () => {
       click('Remove the keys of Adzuna')
       await waitFor(() => expect(api.state.jobSearch.apis[0].apiKey?.isSet).toBe(false))
       expect(api.state.jobSearch.apis[0].appId?.isSet).toBe(false)
+    })
+
+    it('shows the keys for the emailed code, to edit, copy and hide', async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined)
+      vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { clipboard: { writeText } }))
+      const props = renderAdmin('/admin/settings')
+      await screen.findByRole('article', { name: 'Google Jobs' })
+      const key = () => card('Google Jobs').getByLabelText('SerpApi key')
+
+      click('View and edit keys')
+      const code = await screen.findByLabelText('Code from the email')
+      expect(screen.getByText(/Sent to owner@example.com/)).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Show keys' })).toBeDisabled()
+      fireEvent.change(code, { target: { value: '111111' } })
+      click('Show keys')
+      expect(await screen.findByRole('alert')).toHaveTextContent('That code is not right.')
+      expect(key()).toHaveValue('')
+
+      fireEvent.change(code, { target: { value: '123 456' } })
+      click('Show keys')
+      await waitFor(() => expect(key()).toHaveValue('serp-key-0123456789-ab12'))
+      expect(key()).toHaveAttribute('type', 'text')
+      expect(card('Google Jobs').getByRole('button', { name: 'Save Google Jobs' })).toBeDisabled()
+      click('Copy all keys')
+      await waitFor(() => expect(props.onNotify).toHaveBeenCalledWith('The keys are copied.'))
+      expect(writeText).toHaveBeenCalledWith('Google Jobs\nSerpApi key: serp-key-0123456789-ab12')
+
+      fireEvent.change(key(), { target: { value: 'another-key-0123456789-cd34' } })
+      click('Save Google Jobs')
+      await waitFor(() => expect(props.onNotify).toHaveBeenCalledWith('Google Jobs is saved.'))
+      expect(api.state.jobSearch.apis[1].apiKey?.ending).toBe('cd34')
+      expect(key()).toHaveValue('another-key-0123456789-cd34')
+
+      click('Hide keys')
+      expect(key()).toHaveValue('')
+      expect(key()).toHaveAttribute('type', 'password')
+      expect(key()).toHaveAttribute('placeholder', 'Saved, ends in cd34')
+    })
+
+    it('says why no code was sent', async () => {
+      renderAdmin('/admin/settings')
+      await screen.findByRole('article', { name: 'Adzuna' })
+      api.state.keyCodeRefusal = 'The code could not be emailed.'
+      click('View and edit keys')
+      expect(await screen.findByRole('alert')).toHaveTextContent('The code could not be emailed.')
+      expect(screen.queryByLabelText('Code from the email')).not.toBeInTheDocument()
     })
 
     it('shows why a test failed', async () => {

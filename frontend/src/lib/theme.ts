@@ -40,12 +40,14 @@ export function getAdminStyles(theme: Theme) {
           button: 'border-[#D9D3F5] bg-white text-[#2F2A47] hover:bg-[#F5F2FE]',
           divider: 'border-[#DFDAFA]',
           divide: 'divide-[#ECE8FA]',
+          errorText: 'text-[#E11D48]',
         }
       : {
           input: 'border-white/[0.14] bg-[#160D28] text-white placeholder:text-[#9088AB]',
           button: 'border-white/[0.14] bg-[#1C1230] text-[#DDD6EE] hover:bg-[#2A1D45]',
           divider: 'border-white/[0.08]',
           divide: 'divide-white/[0.07]',
+          errorText: 'text-[#FB7185]',
         }),
   };
 }

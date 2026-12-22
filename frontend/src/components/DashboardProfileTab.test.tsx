@@ -55,20 +55,25 @@ describe('DashboardProfileTab', () => {
   it('summarises the saved answers', () => {
     renderTab();
     expect(screen.getByRole('heading', { name: 'Asha Rao' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^Personal details/ })).toHaveTextContent(
-      '+91 9876543210 · Pune'
-    );
-    expect(screen.getByRole('button', { name: /^Work mode/ })).toHaveTextContent('Hybrid, Pune');
-    expect(screen.getByRole('button', { name: /^Company types/ })).toHaveTextContent(
-      'GCC, Product-based'
-    );
-    expect(screen.getByRole('button', { name: /^Dream companies/ })).toHaveTextContent('None added');
+    expect(screen.getByText('Backend Engineer · 1–3 yrs')).toBeInTheDocument();
+    expect(screen.getByText('+91 9876543210 (WhatsApp)')).toBeInTheDocument();
+    const facts = (name: string) =>
+      within(screen.getByRole('region', { name }))
+        .getAllByRole('definition')
+        .map((fact) => fact.textContent);
+    expect(facts('Job preferences')).toEqual(['Backend Engineer', 'Hybrid', 'Pune']);
+    expect(facts('Skills and companies')).toEqual([
+      'ReactDockerSQL',
+      'GCCProduct-based',
+      'None added',
+      'B.Tech / B.E.',
+    ]);
     expect(screen.getByRole('button', { name: /^Alerts/ })).toHaveTextContent('Paused');
   });
 
   it('saves valid personal details, with the same checks as onboarding', async () => {
     const { onDetailsChange } = renderTab();
-    openCard(/^Personal details/);
+    openCard(/^Edit personal details/);
     const dialog = screen.getByRole('dialog', { name: 'Edit personal details' });
 
     fireEvent.change(within(dialog).getByLabelText('Mobile number'), { target: { value: '1' } });
@@ -89,7 +94,7 @@ describe('DashboardProfileTab', () => {
   it('stays open, with the edits, when saving fails', async () => {
     const { onDetailsChange } = renderTab();
     onDetailsChange.mockResolvedValue(false);
-    openCard(/^Personal details/);
+    openCard(/^Edit personal details/);
     const dialog = screen.getByRole('dialog');
     fireEvent.change(within(dialog).getByLabelText('Full name'), { target: { value: 'Asha Iyer' } });
     const save = within(dialog).getByRole('button', { name: 'Save' });
@@ -101,7 +106,7 @@ describe('DashboardProfileTab', () => {
 
   it('drops the edits on cancel, but not on Escape', () => {
     const { onDetailsChange } = renderTab();
-    openCard(/^Work mode/);
+    openCard(/^Edit job preferences/);
     const dialog = screen.getByRole('dialog', { name: 'Edit job preferences' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Remote' }));
 
@@ -113,13 +118,13 @@ describe('DashboardProfileTab', () => {
     expect(onDetailsChange).not.toHaveBeenCalled();
 
     // Opening it again starts from the saved answers.
-    openCard(/^Roles/);
+    openCard(/^Edit job preferences/);
     expect(screen.getByRole('button', { name: 'Remote' })).toHaveAttribute('aria-pressed', 'false');
   });
 
   it('edits skills and companies', async () => {
     const { onDetailsChange } = renderTab();
-    openCard(/^Dream companies/);
+    openCard(/^Edit skills and companies/);
     const dialog = screen.getByRole('dialog', { name: 'Edit skills and companies' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Startup' }));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));

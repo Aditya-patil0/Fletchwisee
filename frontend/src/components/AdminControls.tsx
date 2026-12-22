@@ -212,6 +212,8 @@ interface TextFieldProps {
   multiline?: boolean;
   /** Hides what is typed, for a key. */
   type?: 'text' | 'password';
+  compact?: boolean;
+  title?: string;
 }
 
 /** Labelled text input with an optional hint, replaced by the error when there is one. */
@@ -225,6 +227,8 @@ export function TextField({
   error,
   multiline = false,
   type = 'text',
+  compact = false,
+  title,
 }: TextFieldProps) {
   const { input, mutedText } = getAdminStyles(theme);
   const id = useId();
@@ -233,17 +237,21 @@ export function TextField({
     id,
     value,
     placeholder,
+    title,
     'aria-invalid': error ? true : undefined,
     'aria-describedby': message ? `${id}-message` : undefined,
     onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
       onChange(e.target.value),
-    className: `w-full rounded-[9px] border px-3 text-[13px] focus:outline-none focus:ring-2 focus:ring-[#5B45F5] ${
-      multiline ? 'py-2.5' : 'h-[38px]'
-    } ${input}`,
+    className: `w-full rounded-[9px] border ${compact ? 'px-2.5 text-[12.5px]' : 'px-3 text-[13px]'} focus:outline-none focus:ring-2 focus:ring-[#5B45F5] ${
+      multiline ? (compact ? 'py-1.5' : 'py-2.5') : compact ? 'h-[32px]' : 'h-[38px]'
+    } ${theme === 'dark' ? '[color-scheme:dark]' : ''} ${input}`,
   };
   return (
-    <div>
-      <label htmlFor={id} className="mb-1 block text-[12px] font-semibold">
+    <div className="min-w-0">
+      <label
+        htmlFor={id}
+        className={`mb-1 block font-semibold ${compact ? 'truncate text-[11.5px]' : 'text-[12px]'}`}
+      >
         {label}
       </label>
       {multiline ? <textarea rows={4} {...fieldProps} /> : (
