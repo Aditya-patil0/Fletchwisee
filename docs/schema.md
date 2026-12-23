@@ -1,6 +1,6 @@
 # Database schema
 
-PostgreSQL 16, accessed only through EF Core (Npgsql). 26 tables, created by 23 migrations. This is the v2 schema for the 3-worker flow.
+PostgreSQL 16, accessed only through EF Core (Npgsql). 26 tables, created by 24 migrations. This is the v2 schema for the 3-worker flow.
 
 Flow diagrams are in [flows.md](flows.md).
 
@@ -71,6 +71,7 @@ Source of truth in code: entities in `backend/src/JobAlert.Core/Entities/`, mapp
 | `SeedIndiaHiringCompanies` | Data only. Inserts 10 more companies with a Greenhouse board and open jobs in India (Pure Storage, Rubrik, Netskope, Druva, 6sense, Tide, Sumo Logic, New Relic, JFrog, ZoomInfo; 9 product-based, 1 startup), because most of the `SeedCompanies` list hires in the US and Europe. Same rules as `SeedCompanies`: `ON CONFLICT DO NOTHING`, and `Down` deletes only never-fetched rows without a `created_by` |
 | `JobSearchApis` | Creates `job_apis` and `job_search_settings` with their first values. Adds `jobs.source` (existing jobs: `greenhouse`), the company type `other`, and `api` to the values of `companies.ats_type`. Adds the roles Data / Business Analyst and AI Engineer (`ON CONFLICT DO NOTHING`, so a role an admin already made stays as it is) and matches the jobs of the last 30 days with them. `Down` deletes the jobs and companies the APIs brought and the two tables, saved keys included; the two roles stay, because users may follow them |
 | `JobSources2` | `companies`: adds `ats_host` and `ats_site` (Workday), allows the board types `lever`, `ashby`, `smartrecruiters` and `workday`, and makes `(ats_type, ats_slug, ats_site)` unique instead of `(ats_type, ats_slug)`. `job_apis`: adds `monthly_limit`, the status `limit`, and rows for the four boards and `bright_data` (55 searches per run); sets the monthly limits; Adzuna goes from 40 to 25 searches per run where it was still 40. Creates `job_api_calls`. `Down` keeps the companies of the new boards as `api` companies with their jobs, deletes the five rows (with the Bright Data key) and the counts, and puts Adzuna's 25 back to 40 |
+| `AllowAdminGrantOtp` | `otp_challenges`: `ck_otp_challenges_purpose` also allows `admin_grant`. `Down` deletes the `admin_grant` rows (only codes), then puts the old rule back |
 | `OtpChallenges` | Creates `otp_challenges` with CHECKs on `purpose` and `attempts_left`, an index `(user_id, purpose, created_at DESC)` and one on `expires_at`. Nothing is seeded. To allow a new purpose later, add a migration that replaces `ck_otp_challenges_purpose`; see [Confirmation codes](backend-architecture.md#confirmation-codes-otp). `Down` drops the table |
 | `UnsubscribeReasonsAndUsersExport` | `users`: adds `unsubscribe_reason` (with its CHECK) and `unsubscribe_note`. `otp_challenges`: the purpose CHECK also allows `users_export`. `Down` deletes the `users_export` codes first, then drops the columns and puts the old rule back |
 | `AllowOnDemandSlot` | `notification_schedule.slot_type` also allows `on_demand`. `Down` deletes the on-demand rows first (their emails keep their slot type), then puts the old rule back |
@@ -422,7 +423,7 @@ One row per emailed confirmation code. The code is never stored. The same table 
 |--------|------|------|---------|-------|
 | id | uuid | N | gen_random_uuid() | PK. Also the challenge id the app gets and sends back with the code |
 | user_id | uuid | N | none | FK users(id) ON DELETE CASCADE. A challenge belongs to the user who asked; another user's verify finds nothing |
-| purpose | varchar(30) | N | none | CHECK `ck_otp_challenges_purpose`: `admin_remove`, `user_disable`, `users_export`. The list is `OtpPurposes.All` in code |
+| purpose | varchar(30) | N | none | CHECK `ck_otp_challenges_purpose`: `admin_grant`, `admin_remove`, `user_disable`, `users_export`. The list is `OtpPurposes.All` in code |
 | code_hash | bytea | N | none | HMAC-SHA256 of `id` and the code, with a key derived from `Jwt:Key` (`fletchwise-otp\|` prefix). Not plain SHA-256, because 6 digits can be guessed from a leaked plain hash at once |
 | attempts_left | smallint | N | none | Starts at `Otp:MaxTries` (5). CHECK >= 0. Counted down before the code is compared, in one `UPDATE`, so two requests at once cannot get more tries |
 | expires_at | timestamptz | N | none | Created + `Otp:LifetimeMinutes` (10). A new code for the same purpose sets the old one's `expires_at` to now |

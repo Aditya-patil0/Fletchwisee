@@ -13,7 +13,7 @@ using NpgsqlTypes;
 namespace JobAlert.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261222170601_UnsubscribeReasonsAndUsersExport")]
+    [Migration("20261222180846_UnsubscribeReasonsAndUsersExport")]
     partial class UnsubscribeReasonsAndUsersExport
     {
         /// <inheritdoc />
@@ -1168,7 +1168,7 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_otp_challenges_attempts", "attempts_left >= 0");
 
-                            t.HasCheckConstraint("ck_otp_challenges_purpose", "purpose IN ('admin_remove', 'user_disable', 'users_export')");
+                            t.HasCheckConstraint("ck_otp_challenges_purpose", "purpose IN ('admin_grant', 'admin_remove', 'user_disable', 'users_export')");
                         });
                 });
 

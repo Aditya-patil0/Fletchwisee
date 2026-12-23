@@ -786,6 +786,7 @@ describe('AdminDashboardView', () => {
       expect(rows()[0]).toHaveTextContent('Free')
 
       fireEvent.click(within(panel).getByRole('button', { name: 'Make admin' }))
+      await enterCode('123456')
       await waitFor(() => expect(onNotify).toHaveBeenCalledWith('Priya Sharma is an admin now.'))
 
       fireEvent.click(within(panel).getByRole('button', { name: 'Disable user' }))
@@ -838,6 +839,23 @@ describe('AdminDashboardView', () => {
       await enterCode('123456')
       await waitFor(() => expect(api.state.otp.asked).toEqual(['user_disable', 'user_disable', 'admin_remove']))
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    })
+
+    it('needs an emailed code to make someone an admin, with a flag of its own', async () => {
+      renderAdmin('/admin/users', { users: [apiUser({ isAdmin: false })] })
+      fireEvent.click(await screen.findByRole('button', { name: 'Priya Sharma' }))
+      const panel = await screen.findByRole('complementary', { name: 'Priya Sharma' })
+      await within(panel).findByText('Preferences')
+
+      fireEvent.click(within(panel).getByRole('button', { name: 'Make admin' }))
+      await screen.findByRole('dialog', { name: 'Confirm: Make this user an admin' })
+      await enterCode('000000')
+      expect(await screen.findByRole('alert')).toHaveTextContent('That code is not right')
+      expect(api.state.calls.filter((call) => call.startsWith('PUT'))).toHaveLength(0)
+      await enterCode('123456')
+      await waitFor(() => expect(within(panel).getByRole('button', { name: 'Remove admin' })).toBeInTheDocument())
+      expect(api.state.otp.asked).toEqual(['admin_grant'])
+      expect(api.state.otp.unlocked).toEqual(new Set(['admin_grant']))
     })
 
     it('says so when the code could not be emailed', async () => {

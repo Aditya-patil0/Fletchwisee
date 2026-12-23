@@ -134,6 +134,9 @@ public sealed class UserAdmin(AppDbContext db, AdminAudit audit, IOptions<AdminO
                 $"{user.Email} is in Admin__Emails, so the next sign-in would make them an admin again. Remove the address there first.");
 
         // The risky changes need a code from the admin's email first. The flags are separate: one code never unlocks both.
+        if (change.IsAdmin == true && user.Role != "admin"
+            && await otp.RequireAsync<AdminUserDetails>(actorId, OtpPurposes.AdminGrant, ct) is { } grantLocked)
+            return grantLocked;
         if (change.IsAdmin == false && user.Role == "admin"
             && await otp.RequireAsync<AdminUserDetails>(actorId, OtpPurposes.AdminRemove, ct) is { } removeLocked)
             return removeLocked;

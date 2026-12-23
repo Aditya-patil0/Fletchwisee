@@ -334,7 +334,7 @@ Within a minute of the payment, `ReceiptWorker` emails the user a receipt. After
 
 ### Confirmation code before a risky admin action
 
-Built. Removing admin access and disabling a user ask for a code emailed to the admin first; each action is its own flag, unlocked for 15 minutes after a right code. The sequence, the limits and how to protect another action with the same service (a new purpose, no new endpoint) are in [backend-architecture.md](backend-architecture.md#confirmation-codes-otp); the dialog is in [frontend.md](frontend.md#confirmation-code-dialog).
+Built. Making a user an admin, removing admin access and disabling a user ask for a code emailed to the admin first; each action is its own flag, unlocked for 15 minutes after a right code. The sequence, the limits and how to protect another action with the same service (a new purpose, no new endpoint) are in [backend-architecture.md](backend-architecture.md#confirmation-codes-otp); the dialog is in [frontend.md](frontend.md#confirmation-code-dialog).
 
 ### Admin: companies and roles
 

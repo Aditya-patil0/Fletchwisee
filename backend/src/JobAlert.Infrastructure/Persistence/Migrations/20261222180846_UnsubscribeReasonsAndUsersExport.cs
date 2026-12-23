@@ -36,7 +36,7 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
             migrationBuilder.AddCheckConstraint(
                 name: "ck_otp_challenges_purpose",
                 table: "otp_challenges",
-                sql: "purpose IN ('admin_remove', 'user_disable', 'users_export')");
+                sql: "purpose IN ('admin_grant', 'admin_remove', 'user_disable', 'users_export')");
         }
 
         /// <inheritdoc />
@@ -63,7 +63,7 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
             migrationBuilder.AddCheckConstraint(
                 name: "ck_otp_challenges_purpose",
                 table: "otp_challenges",
-                sql: "purpose IN ('admin_remove', 'user_disable')");
+                sql: "purpose IN ('admin_grant', 'admin_remove', 'user_disable')");
         }
     }
 }
