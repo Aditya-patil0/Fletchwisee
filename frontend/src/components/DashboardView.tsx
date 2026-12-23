@@ -1,10 +1,10 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Bookmark, RotateCw, Search } from 'lucide-react';
 import type { CurrentUser } from '../api/auth';
 import type { Billing, Dashboard, RecentAlert } from '../api/dashboard';
 import type { DashboardJob } from '../data/dashboardJobs';
 import { isResumeEnabled } from '../lib/features';
-import { getDailyThought } from '../lib/dailyThought';
+import { getDailyQuote, partOfDay, type PartOfDay } from '../lib/dailyThought';
 import { filterJobs, hasActiveFilters, NO_FILTERS, type JobFilters } from '../lib/jobFilters';
 import { dashboardPath, dashboardTabFromPath, navigate, usePath } from '../lib/navigation';
 import { getProfileCompleteness } from '../lib/profileCompleteness';
@@ -86,11 +86,20 @@ const JOB_TABS: DashboardTab[] = ['home', 'jobs', 'saved'];
 const RING_RADIUS = 38;
 const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
 
-function getTimeGreeting(): string {
-  const hour = new Date().getHours();
-  if (hour < 12) return 'Good morning';
-  if (hour < 17) return 'Good afternoon';
-  return 'Good evening';
+const GREETINGS: Record<PartOfDay, string> = {
+  morning: 'Good morning',
+  afternoon: 'Good afternoon',
+  evening: 'Good evening',
+};
+
+/** The part of the day, checked every minute, so the greeting and the quote change while the page stays open. */
+function usePartOfDay(): PartOfDay {
+  const [part, setPart] = useState(partOfDay);
+  useEffect(() => {
+    const timer = setInterval(() => setPart(partOfDay()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  return part;
 }
 
 /**
@@ -135,6 +144,8 @@ export function DashboardView({
   const isLight = theme === 'light';
   const activeTab = dashboardTabFromPath(usePath());
   const setActiveTab = (tab: DashboardTab) => navigate(dashboardPath(tab));
+  const part = usePartOfDay();
+  const quote = getDailyQuote();
   const [filters, setFilters] = useState<JobFilters>(NO_FILTERS);
   const [savedView, setSavedView] = useState<'saved' | 'applied'>('saved');
   const [openJobId, setOpenJobId] = useState<string | null>(null);
@@ -341,15 +352,20 @@ export function DashboardView({
             <div className="mx-auto flex w-full max-w-[1160px] flex-col gap-3.5">
               <section className="rounded-[16px] bg-gradient-to-r from-[#5833D1] via-[#9C3CC0] to-[#C2410C] px-5 py-4 text-white shadow-[0_14px_34px_-12px_rgba(124,58,237,0.55)]">
                 <h1 className="text-[19px] font-extrabold leading-tight tracking-[-0.02em] sm:text-[22px]">
-                  {getTimeGreeting()}, {firstName}
+                  {GREETINGS[part]}, {firstName}
                 </h1>
-                <figure className="mt-1.5">
-                  <blockquote className="font-script text-[19px] leading-snug text-white sm:text-[22px]">
-                    {getDailyThought()}
-                  </blockquote>
-                  <figcaption className="mt-0.5 text-[11.5px] font-semibold text-white/75">
-                    Thought for {new Date().toLocaleDateString('en-IN', { weekday: 'long' })}
-                  </figcaption>
+                <figure className="mt-2 flex gap-2.5">
+                  <span aria-hidden="true" className="font-quote -mt-1.5 text-[40px] leading-none text-white/45">
+                    “
+                  </span>
+                  <div className="min-w-0">
+                    <blockquote className="font-quote text-[17px] leading-snug font-medium text-white italic sm:text-[19px]">
+                      {quote.text}
+                    </blockquote>
+                    <figcaption className="mt-1 text-[12px] font-semibold tracking-wide text-white/75">
+                      — {quote.author}
+                    </figcaption>
+                  </div>
                 </figure>
               </section>
 

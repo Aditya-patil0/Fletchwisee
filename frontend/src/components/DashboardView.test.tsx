@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { CurrentUser } from '../api/auth';
 import { NO_BILLING } from '../api/dashboard';
 import { SAMPLE_JOBS, type DashboardJob } from '../data/dashboardJobs';
+import { getDailyQuote } from '../lib/dailyThought';
 import { DashboardView } from './DashboardView';
 
 const JOB: DashboardJob = {
@@ -111,11 +112,13 @@ function openTab(name: RegExp) {
 const card = (name: RegExp) => screen.getByRole('article', { name });
 
 describe('DashboardView', () => {
-  it('greets the user with a thought for the day and shows the first four matches, with no sample label', () => {
+  it('greets the user with the quote of this part of the day and shows the first four matches, with no sample label', () => {
     renderDashboard();
 
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/, Asha$/);
-    expect(screen.getByText(/^Thought for /)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/^Good (morning|afternoon|evening), Asha$/);
+    const quote = getDailyQuote();
+    expect(screen.getByText(quote.text)).toBeInTheDocument();
+    expect(screen.getByText(`— ${quote.author}`)).toBeInTheDocument();
     expect(screen.queryByText(/jobs matched/)).not.toBeInTheDocument();
     expect(screen.queryByText('Sample jobs')).not.toBeInTheDocument();
     const top = screen.getByRole('region', { name: 'Top matches' });
@@ -296,21 +299,12 @@ describe('DashboardView', () => {
     expect(card(/Old Saved/)).toBeInTheDocument();
   });
 
-  it('names Adzuna with a link in the details of its jobs only', () => {
+  it('never names where a job was found in its details', () => {
     window.history.replaceState(null, '', '/dashboard/jobs');
-    renderDashboard({
-      account: ACCOUNT,
-      jobs: [JOB, { ...JOB, id: '2', company: 'Found Ltd', fromAdzuna: true }],
-    });
+    renderDashboard({ account: ACCOUNT, jobs: [JOB] });
     fireEvent.click(within(card(/Acme/)).getByRole('button', { name: 'Backend Engineer' }));
-    expect(screen.queryByRole('link', { name: 'The Adzuna API' })).not.toBeInTheDocument();
-    fireEvent.keyDown(document, { key: 'Escape' });
-
-    fireEvent.click(within(card(/Found Ltd/)).getByRole('button', { name: 'Backend Engineer' }));
-    expect(screen.getByRole('link', { name: 'The Adzuna API' })).toHaveAttribute(
-      'href',
-      'https://www.adzuna.com'
-    );
+    const details = screen.getByRole('dialog');
+    expect(details).not.toHaveTextContent(/adzuna|jsearch|google jobs|bright data|serpapi|greenhouse|lever|workday|ashby|smartrecruiters/i);
   });
 
   it('shows the other open jobs below the matching ones, with a label on each card', async () => {

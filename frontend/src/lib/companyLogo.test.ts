@@ -16,6 +16,24 @@ describe('logoDomainFor', () => {
     expect(logoDomainFor(null, 'https://www.linkedin.com/jobs/view/1')).toBeNull();
   });
 
+  it('knows the websites of well-known companies by name or Workday tenant', () => {
+    expect(logoDomainFor(null, 'https://adzuna.in/land/1', 'NVIDIA Corporation')).toBe('nvidia.com');
+    expect(logoDomainFor(null, null, 'Siemens Healthineers India Pvt. Ltd.')).toBe('siemens-healthineers.com');
+    expect(logoDomainFor(null, null, 'Siemens Technology and Services Private Limited')).toBe('siemens.com');
+    expect(logoDomainFor(null, 'https://boards.greenhouse.io/stripe/jobs/1', 'Stripe')).toBe('stripe.com');
+    expect(logoDomainFor(null, 'https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite/job/1', 'Nvidia Graphics'))
+      .toBe('nvidia.com');
+    expect(logoDomainFor(null, 'https://siemens.wd3.myworkdayjobs.com/en-US/careers/job/1', 'Unknown name')).toBe('siemens.com');
+    expect(logoDomainFor('https://www.acme.com', null, 'Siemens')).toBe('acme.com');
+  });
+
+  it('does not take an ordinary word for a company', () => {
+    expect(logoDomainFor(null, null, 'Apple')).toBe('apple.com');
+    expect(logoDomainFor(null, null, 'Apple Tree Consulting')).toBeNull();
+    expect(logoDomainFor(null, null, 'Target Solutions Pvt Ltd')).toBeNull();
+    expect(logoDomainFor(null, null, 'Meta Infotech')).toBeNull();
+  });
+
   it('gives null for nothing or a broken address', () => {
     expect(logoDomainFor(null, null)).toBeNull();
     expect(logoDomainFor('', 'not a url')).toBeNull();

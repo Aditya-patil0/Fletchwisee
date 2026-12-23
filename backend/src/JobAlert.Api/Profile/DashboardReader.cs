@@ -230,5 +230,5 @@ public class DashboardReader(AppDbContext db, PhoneProtector phones, IOptions<Ra
             job.DescriptionText == null ? null
                 : job.DescriptionText!.Length > SummaryLength ? job.DescriptionText!.Substring(0, SummaryLength) + "…" : job.DescriptionText,
             job.PostedAt ?? job.FirstSeenAt,
-            job.Source, matches, mark != null && mark.IsSaved, mark != null && mark.AppliedAt != null, company.Website);
+            matches, mark != null && mark.IsSaved, mark != null && mark.AppliedAt != null, company.Website);
 }

@@ -61,12 +61,11 @@ public record SkillDetails(string[] Skills, string Experience, string[] CompanyT
 
 /// <param name="CompanyType">Code from company_types.</param>
 /// <param name="Summary">The start of the description.</param>
-/// <param name="Source">Where it was found: a code from job_apis.</param>
 /// <param name="Matches">False for a job that does not match the preferences (any more).</param>
 /// <param name="CompanyWebsite">The company's own website, from the Catalog. The app shows its logo.</param>
 public record DashboardJob(
     long Id, string Title, string Company, string CompanyType, string? Location, string WorkMode, string Url,
-    string? Summary, DateTimeOffset PostedAt, string Source, bool Matches, bool Saved, bool Applied,
+    string? Summary, DateTimeOffset PostedAt, bool Matches, bool Saved, bool Applied,
     string? CompanyWebsite = null);
 
 public record JobPage(IReadOnlyList<DashboardJob> Jobs, bool HasMore);

@@ -172,7 +172,7 @@ Keys, limits and costs of each source: [job-sources.md](job-sources.md).
 - **Closing jobs.** A search does not say that a job is filled. An API job is closed when no search found it for `keep_days`. Jobs of a board are closed the same way while that kind of board is switched off.
 - **Problems.** 429, 5xx, timeouts and connection errors are retried `Retries` times. A refused key (401, 403) or a used-up limit (429 after the retries) stops that API for this run, and so do `StopAfterFailures` failed searches in a row; the other sources go on. The search is made again next time, unless the API did not understand it. An API whose every search failed in `AlertAfterRuns` runs in a row is emailed to the admins, once.
 - **Keys** are part of the address or a header, so the HTTP client logs nothing, follows no redirects, and keys are taken out of every error text.
-- **Adzuna's terms** ask to name "The Adzuna API" with a link wherever its jobs are shown. The job details in the app do. The emails do not: they never name a job source, by decision of the owner (21 December 2026), and a test checks every template for the names.
+- **Job sources are never named** to users: not in the emails (by decision of the owner, 21 December 2026, and a test checks every template for the names) and not in the app (23 December 2026; the dashboard API does not send a job's source). Adzuna's terms ask to name "The Adzuna API" where its jobs are shown; the owner decided against it. Only the admin pages name the sources.
 
 ### How W1 runs, in short
 
