@@ -1,5 +1,11 @@
-import { describe, expect, it } from 'vitest';
-import { logoDomainFor, logoUrl } from './companyLogo';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { forgetCompanySearches, logoDomainFor, logoUrl, searchCompanyDomain } from './companyLogo';
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  forgetCompanySearches();
+});
 
 describe('logoDomainFor', () => {
   it('takes the website from the Catalog first', () => {
@@ -41,5 +47,44 @@ describe('logoDomainFor', () => {
 
   it('asks the icon service for a large picture', () => {
     expect(logoUrl('acme.com')).toBe('https://www.google.com/s2/favicons?domain=acme.com&sz=128');
+  });
+
+  it('asks Brandfetch instead once its client id is set, with a 404 when it has no logo', () => {
+    vi.stubEnv('VITE_BRANDFETCH_CLIENT_ID', 'id123');
+    expect(logoUrl('siemens.com')).toBe(
+      'https://cdn.brandfetch.io/domain/siemens.com/w/128/h/128/fallback/404/icon.png?c=id123'
+    );
+  });
+});
+
+describe('searchCompanyDomain', () => {
+  const answer = (hits: unknown) => vi.fn(async () => new Response(JSON.stringify(hits), { status: 200 }));
+
+  it('asks nothing without a client id', async () => {
+    const fetchMock = answer([]);
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await searchCompanyDomain('Acme')).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('finds the website by the name without "Pvt Ltd", once per company and page', async () => {
+    vi.stubEnv('VITE_BRANDFETCH_CLIENT_ID', 'id123');
+    const fetchMock = answer([
+      { name: 'Healthineers Fans', domain: 'fans.example' },
+      { name: 'Siemens Healthineers', domain: 'siemens-healthineers.com' },
+    ]);
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await searchCompanyDomain('Siemens Healthineers India Pvt. Ltd.')).toBe('siemens-healthineers.com');
+    expect(await searchCompanyDomain('Siemens Healthineers')).toBe('siemens-healthineers.com');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith('https://api.brandfetch.io/v2/search/siemens%20healthineers?c=id123');
+  });
+
+  it('takes no logo of another company, and none when the search fails', async () => {
+    vi.stubEnv('VITE_BRANDFETCH_CLIENT_ID', 'id123');
+    vi.stubGlobal('fetch', answer([{ name: 'Acme Robotics', domain: 'acmerobotics.com' }]));
+    expect(await searchCompanyDomain('Acme Foods')).toBeNull();
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 429 })));
+    expect(await searchCompanyDomain('Zylo Labs')).toBeNull();
   });
 });

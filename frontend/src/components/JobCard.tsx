@@ -30,7 +30,7 @@ export function JobCard({ job, theme, onOpen, onToggleSaved, onToggleApplied }: 
       }`}
     >
       <div className="flex items-center gap-3">
-        <CompanyLogo domain={job.logoDomain} monogram={job.monogram} theme={theme} />
+        <CompanyLogo domain={job.logoDomain} company={job.company} monogram={job.monogram} theme={theme} />
         <div className="min-w-0 flex-1">
           <button
             type="button"

@@ -5,6 +5,7 @@ services:
       args:
         - VITE_GOOGLE_CLIENT_ID=${Google__ClientId}
         - VITE_RESUME_ENABLED=${VITE_RESUME_ENABLED:-false}
+        - VITE_BRANDFETCH_CLIENT_ID=${Brandfetch__ClientId:-}
         - VITE_BUSINESS_NAME=${Business__Name:-}
         - VITE_BUSINESS_EMAIL=${Business__Email:-}
         - VITE_BUSINESS_PHONE=${Business__Phone:-}
