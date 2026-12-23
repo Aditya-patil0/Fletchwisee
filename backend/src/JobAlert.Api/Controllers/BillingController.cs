@@ -15,13 +15,14 @@ public class BillingController(BillingService billing, DashboardReader dashboard
 {
     private const int WebhookMaxBytes = 256 * 1024;
 
-    public record SubscribeRequest(string? Plan);
+    /// <param name="Period">monthly (the default) or yearly.</param>
+    public record SubscribeRequest(string? Plan, string? Period = null);
 
-    /// <summary>Starts a monthly subscription and returns what Razorpay's checkout needs. Nothing is charged yet.</summary>
+    /// <summary>Starts a monthly or yearly subscription and returns what Razorpay's checkout needs. Nothing is charged yet.</summary>
     [HttpPost("subscribe")]
     [EnableRateLimiting(RateLimits.Subscribe)]
     public async Task<ActionResult<SubscribeResult>> Subscribe(SubscribeRequest request, CancellationToken ct) =>
-        this.ToResult(await billing.SubscribeAsync(User.GetUserId(), request.Plan, ct));
+        this.ToResult(await billing.SubscribeAsync(User.GetUserId(), request.Plan, request.Period, ct));
 
     /// <summary>Stops renewal at the end of the paid period, and returns the new dashboard.</summary>
     [HttpPost("cancel")]

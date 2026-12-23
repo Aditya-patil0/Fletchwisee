@@ -13,6 +13,9 @@ public sealed class RazorpayClient : IPaymentProvider
     /// <summary>Most cycles a subscription may run for (ten years). Razorpay needs a number.</summary>
     private const int TotalCount = 120;
 
+    /// <summary>The same ten years for a yearly plan.</summary>
+    private const int YearlyTotalCount = 10;
+
     private readonly HttpClient _http;
 
     public RazorpayClient(HttpClient http, IOptions<RazorpayOptions> options)
@@ -31,7 +34,7 @@ public sealed class RazorpayClient : IPaymentProvider
         var body = new
         {
             plan_id = providerPlanId,
-            total_count = TotalCount,
+            total_count = planCode.EndsWith(RazorpayOptions.YearlySuffix, StringComparison.OrdinalIgnoreCase) ? YearlyTotalCount : TotalCount,
             customer_notify = 1,
             notes = new { user_id = userId.ToString(), plan_code = planCode },
         };

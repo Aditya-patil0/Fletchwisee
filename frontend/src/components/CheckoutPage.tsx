@@ -3,7 +3,7 @@ import { ArrowLeft, Check, Loader2, ShieldCheck } from 'lucide-react';
 import { startSubscription } from '../api/billing';
 import { errorMessage } from '../api/client';
 import { getDashboard, type Dashboard } from '../api/dashboard';
-import { getPlanFeatures, type Plan } from '../data/plans';
+import { getPlanFeatures, yearlyPrice, type Plan } from '../data/plans';
 import { openCheckout } from '../lib/razorpay';
 import { legalPath } from '../lib/navigation';
 import { getDashboardStyles, type Theme } from '../lib/theme';
@@ -15,6 +15,10 @@ interface CheckoutPageProps {
   plan: Plan;
   email: string;
   fullName: string;
+  /** True to pay for a year at once. */
+  yearly?: boolean;
+  /** A year costs this many months. */
+  yearlyMonths?: number;
   /** Called when the plan is active, with the new dashboard. */
   onActivated: (dashboard: Dashboard) => void;
   onBack: () => void;
@@ -35,10 +39,13 @@ export function CheckoutPage({
   plan,
   email,
   fullName,
+  yearly = false,
+  yearlyMonths,
   onActivated,
   onBack,
 }: CheckoutPageProps) {
   const isLight = theme === 'light';
+  const price = yearly ? yearlyPrice(plan, yearlyMonths).price : plan.price;
   const { panel, mutedText } = getDashboardStyles(theme);
   const [step, setStep] = useState<Step>('ready');
   const [error, setError] = useState<string | null>(null);
@@ -73,7 +80,7 @@ export function CheckoutPage({
     setError(null);
     setStep('starting');
     try {
-      const { keyId, subscriptionId } = await startSubscription(plan.id);
+      const { keyId, subscriptionId } = await startSubscription(plan.id, yearly ? 'yearly' : 'monthly');
       const result = await openCheckout({
         keyId,
         subscriptionId,
@@ -134,9 +141,9 @@ export function CheckoutPage({
 
           <p className="mt-5 flex items-baseline gap-1.5">
             <span className="text-[38px] font-extrabold tracking-tight tabular-nums">
-              {plan.price}
+              {price}
             </span>
-            <span className={`text-[14px] ${mutedText}`}>{plan.period}</span>
+            <span className={`text-[14px] ${mutedText}`}>{yearly ? '/ year' : plan.period}</span>
           </p>
 
           <ul className={`mt-5 space-y-3 border-t pt-5 text-[14px] ${divider}`}>
@@ -186,15 +193,18 @@ export function CheckoutPage({
                 </div>
                 <div className="flex items-center justify-between gap-4 py-3">
                   <dt className={mutedText}>Plan</dt>
-                  <dd className="font-semibold">{plan.name}, monthly</dd>
+                  <dd className="font-semibold">
+                    {plan.name}, {yearly ? 'yearly' : 'monthly'}
+                  </dd>
                 </div>
                 <div className="flex items-center justify-between gap-4 py-3">
                   <dt className={mutedText}>Total today</dt>
-                  <dd className="text-[16px] font-extrabold tabular-nums">{plan.price}</dd>
+                  <dd className="text-[16px] font-extrabold tabular-nums">{price}</dd>
                 </div>
               </dl>
               <p className={`mt-1 text-[12px] leading-relaxed ${mutedText}`}>
-                Renews every month until you cancel. You can cancel any time from the Plan tab, and
+                AutoPay renews it every {yearly ? 'year' : 'month'} until you turn it off, and you get a
+                notice a day before each payment. You can cancel any time from the Plan tab, and
                 the plan stays active until the end of the period you paid for. Payments are not
                 refunded once a period has started. See the{' '}
                 <a
@@ -228,7 +238,7 @@ export function CheckoutPage({
                   ? 'Opening payment...'
                   : step === 'confirming'
                     ? 'Confirming your payment...'
-                    : `Pay ${plan.price} securely`}
+                    : `Pay ${price} securely`}
               </button>
 
               <div aria-live="polite" className="mt-3 min-h-[20px] text-[13px]">

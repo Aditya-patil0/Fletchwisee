@@ -18,6 +18,7 @@ import { OTP } from '../api/otp';
 import { getAdminStyles, type Theme } from '../lib/theme';
 import { formatTimeAgo } from '../lib/timeAgo';
 import { FilterChips, Pagination, SearchBox, SidePanel } from './AdminControls';
+import { AdminUsersDownload } from './AdminUsersDownload';
 import { useOtpGate } from './useOtpGate';
 import { UserAvatar } from './UserAvatar';
 
@@ -127,7 +128,10 @@ export function AdminUsersTab({ theme, initialFilter, currentUserId, onNotify }:
 
   return (
     <>
-      <h1 className="text-[20px] font-extrabold tracking-[-0.025em] sm:text-[23px]">Users</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-[20px] font-extrabold tracking-[-0.025em] sm:text-[23px]">Users</h1>
+        <AdminUsersDownload theme={theme} onNotify={onNotify} />
+      </div>
 
       <div className="flex flex-wrap items-center gap-2">
         <SearchBox

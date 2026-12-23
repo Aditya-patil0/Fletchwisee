@@ -99,4 +99,27 @@ public class AdminPaymentsEndpointTests(PostgresFixture pg)
         Assert.Equal(empty, counter.Count);
         Assert.Equal(3, counter.Count); // the session, the count and the page
     }
+
+    [Fact]
+    public async Task Shows_where_each_payment_goes_for_every_plan_and_period()
+    {
+        await using var api = new ApiFactory(await pg.CreateDatabaseAsync());
+        var admin = await api.SignedInClientAsync("owner");
+
+        var split = await admin.GetFromJsonAsync<JsonElement>($"{Url}/split");
+
+        Assert.False(split.GetProperty("gstCharged").GetBoolean()); // no GSTIN in the tests
+        Assert.Equal((400L, 10), (split.GetProperty("feePaise").GetInt64(), split.GetProperty("yearlyPriceMonths").GetInt32()));
+        var rows = split.GetProperty("rows").EnumerateArray().Select(r => (
+            r.GetProperty("plan").GetString(), r.GetProperty("period").GetString(), r.GetProperty("pricePaise").GetInt64(),
+            r.GetProperty("taxablePaise").GetInt64(), r.GetProperty("cgstPaise").GetInt64(), r.GetProperty("sgstPaise").GetInt64(),
+            r.GetProperty("keepPaise").GetInt64())).ToList();
+        Assert.Equal(
+            [("Pro", "monthly", 39900L, 33814L, 3043L, 3043L, 33414L), ("Premium", "monthly", 79900L, 67712L, 6094L, 6094L, 67312L),
+             ("Pro", "yearly", 399000L, 338136L, 30432L, 30432L, 337736L), ("Premium", "yearly", 799000L, 677119L, 60941L, 60940L, 676719L)],
+            rows);
+
+        var user = await api.SignedInClientAsync("asha");
+        Assert.Equal(HttpStatusCode.Forbidden, (await user.GetAsync($"{Url}/split")).StatusCode);
+    }
 }

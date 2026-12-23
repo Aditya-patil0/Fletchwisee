@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { CurrentUser } from '../api/auth';
 import { NO_BILLING } from '../api/dashboard';
 import { SAMPLE_JOBS, type DashboardJob } from '../data/dashboardJobs';
+import { getDailyQuote } from '../lib/dailyThought';
 import { DashboardView } from './DashboardView';
 
 const JOB: DashboardJob = {
@@ -111,13 +112,46 @@ function openTab(name: RegExp) {
 const card = (name: RegExp) => screen.getByRole('article', { name });
 
 describe('DashboardView', () => {
-  it('greets the user and shows the first six jobs, with no sample label', () => {
+  it('greets the user with the quote of this part of the day and shows the first four matches, with no sample label', () => {
     renderDashboard();
 
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Asha – 12 jobs matched');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/^Good (morning|afternoon|evening), Asha$/);
+    const quote = getDailyQuote();
+    expect(screen.getByText(quote.text)).toBeInTheDocument();
+    expect(screen.getByText(`— ${quote.author}`)).toBeInTheDocument();
+    expect(screen.queryByText(/jobs matched/)).not.toBeInTheDocument();
     expect(screen.queryByText('Sample jobs')).not.toBeInTheDocument();
-    expect(screen.getAllByRole('article')).toHaveLength(6);
+    const top = screen.getByRole('region', { name: 'Top matches' });
+    expect(within(top).getAllByRole('article')).toHaveLength(4);
+    fireEvent.click(within(top).getByRole('button', { name: 'See all matches' }));
+    expect(window.location.pathname).toBe('/dashboard/jobs');
   });
+
+  it('filters the home page from the filter card', () => {
+    renderDashboard();
+    const filters = screen.getByRole('region', { name: 'Filter jobs' });
+    fireEvent.change(within(filters).getByLabelText('Location'), { target: { value: 'Bengaluru' } });
+    expect(card(/Google/)).toBeInTheDocument();
+    for (const job of screen.getAllByRole('article')) expect(job).toHaveTextContent('Bengaluru');
+
+    fireEvent.click(within(filters).getByRole('button', { name: 'Clear' }));
+    expect(within(screen.getByRole('region', { name: 'Top matches' })).getAllByRole('article')).toHaveLength(4);
+  });
+
+  it('opens the other tabs, the theme switch and log out from the phone menu', () => {
+    const handlers = renderDashboard()
+    const phone = screen.getAllByRole('navigation', { name: 'Dashboard navigation' })[1]
+    fireEvent.click(within(phone).getByRole('button', { name: 'More' }))
+    const sheet = screen.getByRole('dialog', { name: 'More' })
+    expect(within(sheet).getByRole('button', { name: 'Dark mode' })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Light mode' }))
+    expect(handlers.onToggleTheme).toHaveBeenCalled()
+    expect(within(sheet).getByRole('button', { name: 'Log out' })).toBeInTheDocument()
+
+    fireEvent.click(within(sheet).getByRole('button', { name: /Profile/ }))
+    expect(screen.queryByRole('dialog', { name: 'More' })).not.toBeInTheDocument()
+    expect(within(phone).getByRole('button', { name: 'More' })).toHaveAttribute('aria-current', 'page')
+  })
 
   it('scores the profile from the onboarding answers', () => {
     vi.stubEnv('VITE_RESUME_ENABLED', 'true');
@@ -167,7 +201,7 @@ describe('DashboardView', () => {
     expect(screen.getByText('No jobs match these filters')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }));
-    expect(screen.getAllByRole('article')).toHaveLength(6);
+    expect(screen.getAllByRole('article')).toHaveLength(4);
   });
 
   it('keeps saved and applied jobs in their own lists', () => {
@@ -265,21 +299,12 @@ describe('DashboardView', () => {
     expect(card(/Old Saved/)).toBeInTheDocument();
   });
 
-  it('names Adzuna with a link in the details of its jobs only', () => {
+  it('never names where a job was found in its details', () => {
     window.history.replaceState(null, '', '/dashboard/jobs');
-    renderDashboard({
-      account: ACCOUNT,
-      jobs: [JOB, { ...JOB, id: '2', company: 'Found Ltd', fromAdzuna: true }],
-    });
+    renderDashboard({ account: ACCOUNT, jobs: [JOB] });
     fireEvent.click(within(card(/Acme/)).getByRole('button', { name: 'Backend Engineer' }));
-    expect(screen.queryByRole('link', { name: 'The Adzuna API' })).not.toBeInTheDocument();
-    fireEvent.keyDown(document, { key: 'Escape' });
-
-    fireEvent.click(within(card(/Found Ltd/)).getByRole('button', { name: 'Backend Engineer' }));
-    expect(screen.getByRole('link', { name: 'The Adzuna API' })).toHaveAttribute(
-      'href',
-      'https://www.adzuna.com'
-    );
+    const details = screen.getByRole('dialog');
+    expect(details).not.toHaveTextContent(/adzuna|jsearch|google jobs|bright data|serpapi|greenhouse|lever|workday|ashby|smartrecruiters/i);
   });
 
   it('shows the other open jobs below the matching ones, with a label on each card', async () => {
@@ -320,16 +345,16 @@ describe('DashboardView', () => {
         ...JOB, id: String(i), company: `Other ${i}`, isMatch: false, isOther: true,
       })),
     });
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('0 jobs matched');
     expect(screen.getByText('No matching jobs yet')).toBeInTheDocument();
-    expect(screen.getAllByRole('article')).toHaveLength(6);
-    fireEvent.click(screen.getByRole('button', { name: 'See all jobs' }));
+    const others = screen.getByRole('region', { name: 'Beyond your search' });
+    expect(within(others).getAllByRole('article')).toHaveLength(3);
+    fireEvent.click(within(others).getByRole('button', { name: 'See more in Jobs' }));
     expect(screen.getAllByRole('article')).toHaveLength(8);
   });
 
   it('explains an empty list', () => {
     renderDashboard({ account: ACCOUNT, jobs: [] });
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('0 jobs matched');
+    expect(screen.queryByRole('region', { name: 'Filter jobs' })).not.toBeInTheDocument();
     expect(screen.getByText('No matching jobs yet')).toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'Filter by category' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Review preferences' }));

@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Check } from 'lucide-react';
+import { Check, Repeat } from 'lucide-react';
 import { cancelSubscription } from '../api/billing';
 import { errorMessage } from '../api/client';
 import type { Billing, Dashboard } from '../api/dashboard';
-import { getPlanFeatures, usePlans } from '../data/plans';
+import { getPlanFeatures, usePlans, yearlyPrice } from '../data/plans';
 import { getDashboardStyles, type Theme } from '../lib/theme';
 import { CheckoutPage } from './CheckoutPage';
 import type { PlanId } from './ChoosePlanStep';
@@ -46,6 +46,9 @@ export function DashboardPlanTab({
   const [error, setError] = useState<string | null>(null);
 
   const { subscription } = billing;
+  const yearlyPlans = billing.availableYearlyPlans ?? [];
+  const yearlyMonths = billing.yearlyPriceMonths;
+  const [yearly, setYearly] = useState(false);
   const canBuy = billing.availablePlans.length > 0;
   // Someone with a paid plan, even a cancelled one, buys again only after it ends.
   const hasPaidPlan = subscription !== null;
@@ -70,6 +73,8 @@ export function DashboardPlanTab({
         plan={plans[checkoutPlan]}
         email={email}
         fullName={fullName}
+        yearly={yearly && yearlyPlans.includes(checkoutPlan)}
+        yearlyMonths={yearlyMonths}
         onActivated={onBillingChange}
         onBack={() => setCheckoutPlan(null)}
       />
@@ -94,9 +99,42 @@ export function DashboardPlanTab({
       <div>
         <h1 className="text-[20px] font-extrabold tracking-[-0.02em]">Plan</h1>
         <p className={`mt-0.5 text-[12.5px] ${mutedText}`}>
-          {canBuy || plan !== 'free' ? 'Prices are in Indian Rupees, billed monthly.' : 'Paid plans are coming soon.'}
+          {canBuy || plan !== 'free'
+            ? 'Prices are in Indian Rupees and include all taxes.'
+            : 'Paid plans are coming soon.'}
         </p>
       </div>
+
+      {yearlyPlans.length > 0 && (
+        <div
+          role="group"
+          aria-label="Billing period"
+          className={`inline-flex items-center self-start rounded-full border p-1 ${panel}`}
+        >
+          {[false, true].map((isYearly) => (
+            <button
+              key={String(isYearly)}
+              type="button"
+              aria-pressed={yearly === isYearly}
+              onClick={() => setYearly(isYearly)}
+              className={`flex h-8 cursor-pointer items-center gap-2 rounded-full px-4 text-[12.5px] font-semibold transition-colors ${
+                yearly === isYearly ? 'bg-[#7C5CFF] text-white' : mutedText
+              }`}
+            >
+              {isYearly ? 'Yearly' : 'Monthly'}
+              {isYearly && (
+                <span
+                  className={`rounded-full px-2 py-[1px] text-[10.5px] font-bold ${
+                    yearly ? 'bg-white/20 text-white' : isLight ? 'bg-[#DCFCE7] text-[#166534]' : 'bg-[#14532D]/60 text-[#86EFAC]'
+                  }`}
+                >
+                  2 months free
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+      )}
 
       {subscription && (
         <p role="status" className={`rounded-[12px] border px-4 py-3 text-[13px] ${panel}`}>
@@ -118,23 +156,38 @@ export function DashboardPlanTab({
           const { id, name, price, period, tagline } = item;
           const isCurrent = plan === id;
           const isIncluded = PLAN_ORDER.indexOf(id) < PLAN_ORDER.indexOf(plan);
-          const isForSale = id !== 'free' && billing.availablePlans.includes(id);
+          const isForSale =
+            id !== 'free' && (yearly ? yearlyPlans.includes(id) : billing.availablePlans.includes(id));
+          const year = id !== 'free' && yearly ? yearlyPrice(item, yearlyMonths) : null;
           return (
             <article
               key={id}
               aria-label={`${name} plan`}
               className={`flex flex-col rounded-[16px] border p-5 backdrop-blur-sm ${panel} ${
-                isCurrent ? 'ring-2 ring-[#2563EB]' : ''
+                isCurrent ? 'ring-2 ring-[#8B5CF6]' : ''
               }`}
             >
-              <h2 className="text-[16px] font-bold">{name}</h2>
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-[16px] font-bold">{name}</h2>
+                {id === 'premium' && (
+                  <span
+                    className={`rounded-full px-2.5 py-[3px] text-[10.5px] font-bold ${
+                      isLight ? 'bg-[#F1ECFF] text-[#5B21B6]' : 'bg-[#7C5CFF]/[0.2] text-[#DDD6FE]'
+                    }`}
+                  >
+                    Most popular
+                  </span>
+                )}
+              </div>
               <p className="mt-3 flex items-baseline gap-1.5">
                 <span className="text-[30px] font-extrabold tracking-tight tabular-nums">
-                  {price}
+                  {year ? year.price : price}
                 </span>
-                <span className={`text-[13px] ${mutedText}`}>{period}</span>
+                <span className={`text-[13px] ${mutedText}`}>{year ? '/ year' : period}</span>
               </p>
-              <p className={`mt-1 text-[12.5px] ${mutedText}`}>{tagline}</p>
+              <p className={`mt-1 text-[12.5px] ${mutedText}`}>
+                {year ? `${year.perMonth} a month · you save ${year.saves}` : tagline}
+              </p>
 
               <ul
                 className={`mt-4 mb-5 flex-1 space-y-2.5 border-t pt-4 text-[13px] ${
@@ -143,7 +196,7 @@ export function DashboardPlanTab({
               >
                 {getPlanFeatures(item).map(({ label }) => (
                   <li key={label} className="flex items-center gap-2">
-                    <Check aria-hidden="true" className="h-4 w-4 shrink-0 text-[#3B82F6]" />
+                    <Check aria-hidden="true" className="h-4 w-4 shrink-0 text-[#A78BFA]" />
                     {label}
                   </li>
                 ))}
@@ -153,15 +206,16 @@ export function DashboardPlanTab({
                 <button
                   type="button"
                   onClick={() => setCheckoutPlan(id)}
-                  className="h-[40px] cursor-pointer rounded-[10px] bg-[#5B45F5] text-[13px] font-bold text-white transition-colors hover:bg-[#4B37E0] focus-visible:ring-2 focus-visible:ring-[#7C5CFF] focus-visible:ring-offset-2 focus-visible:outline-none"
+                  className="h-[40px] cursor-pointer rounded-[10px] bg-[#7C5CFF] text-[13px] font-bold text-white transition-colors hover:bg-[#6D4AF0] focus-visible:ring-2 focus-visible:ring-[#7C5CFF] focus-visible:ring-offset-2 focus-visible:outline-none"
                 >
                   Upgrade to {name}
+                  {year ? ', yearly' : ''}
                 </button>
               ) : (
                 <p
                   className={`rounded-[10px] py-2.5 text-center text-[13px] font-semibold ${
                     isCurrent
-                      ? 'bg-[#2563EB] text-white'
+                      ? 'bg-[#7C5CFF] text-white'
                       : isLight
                         ? 'bg-[#EFEBFD] text-[#5E5878]'
                         : 'bg-white/10 text-[#B2A9C9]'
@@ -173,7 +227,9 @@ export function DashboardPlanTab({
                       ? 'Included in your plan'
                       : isForSale
                         ? 'After your plan ends'
-                        : 'Coming soon'}
+                        : yearly && billing.availablePlans.includes(id)
+                          ? 'Monthly only for now'
+                          : 'Coming soon'}
                 </p>
               )}
 
@@ -222,6 +278,38 @@ export function DashboardPlanTab({
           );
         })}
       </div>
+
+      {(canBuy || subscription) && (
+        <section
+          aria-labelledby="autopay-heading"
+          className={`flex flex-col gap-3 rounded-[16px] border p-5 backdrop-blur-sm sm:flex-row sm:items-start ${panel}`}
+        >
+          <span
+            aria-hidden="true"
+            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] ${
+              isLight ? 'bg-[#F1ECFF] text-[#7C3AED]' : 'bg-[#7C5CFF]/[0.18] text-[#C4B5FD]'
+            }`}
+          >
+            <Repeat className="h-5 w-5" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h2 id="autopay-heading" className="text-[14.5px] font-bold">
+              AutoPay
+            </h2>
+            <ul className={`mt-1.5 space-y-1 text-[12.5px] ${mutedText}`}>
+              <li>You approve it once, with UPI, a card or net banking.</li>
+              <li>Your plan then renews by itself until you turn it off here.</li>
+              <li>You get a notice a day before each payment.</li>
+            </ul>
+          </div>
+          {subscription && !isEnding && !isUnpaid && (
+            <p className="shrink-0 text-[12.5px] sm:text-right">
+              <span className={`block ${mutedText}`}>Next payment</span>
+              <span className="font-bold tabular-nums">{formatDate(subscription.periodEnd)}</span>
+            </p>
+          )}
+        </section>
+      )}
     </div>
   );
 }

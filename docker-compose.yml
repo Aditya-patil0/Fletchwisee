@@ -5,6 +5,7 @@ services:
       args:
         - VITE_GOOGLE_CLIENT_ID=${Google__ClientId}
         - VITE_RESUME_ENABLED=${VITE_RESUME_ENABLED:-false}
+        - VITE_BRANDFETCH_CLIENT_ID=${Brandfetch__ClientId:-}
         - VITE_BUSINESS_NAME=${Business__Name:-}
         - VITE_BUSINESS_EMAIL=${Business__Email:-}
         - VITE_BUSINESS_PHONE=${Business__Phone:-}
@@ -38,6 +39,13 @@ services:
       - Razorpay__WebhookSecret=${Razorpay__WebhookSecret:-}
       - Razorpay__Plans__pro=${Razorpay__Plans__pro:-}
       - Razorpay__Plans__premium=${Razorpay__Plans__premium:-}
+      - Razorpay__Plans__pro_yearly=${Razorpay__Plans__pro_yearly:-}
+      - Razorpay__Plans__premium_yearly=${Razorpay__Plans__premium_yearly:-}
+      - Billing__Gstin=${Billing__Gstin:-}
+      - Billing__State=${Billing__State:-}
+      - Billing__RazorpayFeeInr=${Billing__RazorpayFeeInr:-4}
+      - Billing__LegalName=${Business__Name:-}
+      - Billing__Address=${Business__Address:-}
       - Email__WebhookKey=${Email__WebhookKey:-}
       - Send__DailyLimit=${Send__DailyLimit:-300}
       - Workers__Enabled=${Workers__Enabled}

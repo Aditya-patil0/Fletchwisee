@@ -6,6 +6,7 @@ import { setPlanLimits, type PlanLimits } from '../data/plans';
 import { setProfileLimits, type ProfileLimits } from '../data/limits';
 import type { DashboardJob } from '../data/dashboardJobs';
 import { COMPANY_TYPES, type CompanyTypeId } from '../data/skillsAndCompanies';
+import { logoDomainFor } from '../lib/companyLogo';
 import { formatTimeAgo } from '../lib/timeAgo';
 import type { OnboardingRecord } from '../lib/onboarding';
 import type { CurrentUser } from './auth';
@@ -22,8 +23,12 @@ export interface RecentAlert {
 
 /** What can be bought, and the paid plan that is running. */
 export interface Billing {
-  /** Plans that can be bought now. Empty while payments are not set up. */
+  /** Plans that can be bought monthly now. Empty while payments are not set up. */
   availablePlans: string[];
+  /** Plans that can also be bought for a year. */
+  availableYearlyPlans?: string[];
+  /** A year costs this many months of the monthly price. */
+  yearlyPriceMonths?: number;
   /** Every active plan with its price and limits, from the `plans` table. Kept in `data/plans.ts`. */
   plans?: PlanLimits[];
   subscription: {
@@ -32,6 +37,8 @@ export interface Billing {
     status: 'active' | 'past_due' | 'cancelled';
     periodEnd: string;
     cancelAtPeriodEnd: boolean;
+    /** How often it renews. */
+    period?: 'monthly' | 'yearly';
   } | null;
 }
 
@@ -65,8 +72,8 @@ interface ApiJob {
   url: string;
   summary: string | null;
   postedAt: string;
-  /** Where it was found, for example "greenhouse" or "adzuna". */
-  source?: string;
+  /** The company's website from the Catalog, if an admin entered one. */
+  companyWebsite?: string | null;
   matches: boolean;
   saved: boolean;
   applied: boolean;
@@ -138,11 +145,12 @@ function toJob(job: ApiJob): DashboardJob {
     city: job.location?.split(',')[0].trim() || 'Location not given',
     workMode: WORK_MODES[job.workMode],
     postedAgo: formatTimeAgo(job.postedAt),
+    postedAt: job.postedAt,
+    logoDomain: logoDomainFor(job.companyWebsite, job.url, job.company),
     category: COMPANY_TYPES.find((type) => type.id === job.companyType)?.label ?? 'Other',
     summary: job.summary ?? '',
     // The address comes from a job board, so do not open anything but a web page.
     applyUrl: /^https?:\/\//i.test(job.url) ? job.url : undefined,
-    fromAdzuna: job.source === 'adzuna',
     isMatch: job.matches,
     isSaved: job.saved,
     isApplied: job.applied,

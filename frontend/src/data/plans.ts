@@ -126,6 +126,22 @@ function build(rows: Record<PlanId, PlanLimits>): Record<PlanId, Plan> {
 let current = build(DEFAULT_LIMITS);
 const listeners = new Set<() => void>();
 
+/** A year costs this many months unless the API says otherwise: two months are free. */
+export const YEARLY_PRICE_MONTHS = 10;
+
+const rupees = (amount: number) => `₹${amount.toLocaleString('en-IN')}`;
+
+/** The plan's price for a year, a month of that, and what a year saves against paying monthly. */
+export function yearlyPrice(plan: Plan, months: number = YEARLY_PRICE_MONTHS) {
+  const year = plan.limits.priceInr * months;
+  return {
+    price: rupees(year),
+    perMonth: rupees(Math.floor(year / 12)),
+    saves: rupees(plan.limits.priceInr * 12 - year),
+    amount: year,
+  };
+}
+
 /**
  * Takes the plans from a dashboard answer. A plan missing from it keeps its last values. Called by `readDashboard`,
  * so every screen follows the table after sign-in and after each save.

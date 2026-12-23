@@ -49,7 +49,8 @@ describe('AdminDashboardView', () => {
       renderAdmin()
       expect(await screen.findByRole('region', { name: 'Total users' })).toHaveTextContent('9')
       expect(screen.getByRole('region', { name: 'Total users' })).toHaveTextContent('6 getting alerts · 2 in onboarding')
-      expect(screen.getByRole('region', { name: 'Plan split' })).toHaveTextContent('Free 7')
+      expect(screen.getByRole('region', { name: 'Paid users' })).toHaveTextContent('2 Pro · 0 Premium')
+      expect(screen.getByRole('region', { name: 'Users by plan' })).toHaveTextContent('Free778%Pro222%')
       const emails = screen.getByRole('region', { name: 'Emails' })
       expect(emails).toHaveTextContent('5 sent')
       expect(emails).toHaveTextContent('1 failed · 2 waiting · today')
@@ -58,7 +59,11 @@ describe('AdminDashboardView', () => {
       expect(screen.getByText(/Nexus failed 6 fetches in a row/)).toBeInTheDocument()
       expect(screen.getByText('Added company Acme Cloud')).toBeInTheDocument()
       expect(screen.getByRole('region', { name: 'Alerts emailed' })).toHaveTextContent('The morning fetch did not run')
-      expect(api.state.calls).toEqual(['GET /api/admin/health?days=1'])
+      expect(await screen.findByRole('region', { name: 'New users per day, last 30 days' })).toBeInTheDocument()
+      expect([...api.state.calls].sort()).toEqual(['GET /api/admin/health?days=1', 'GET /api/admin/insights?days=30'])
+
+      fireEvent.click(screen.getByRole('button', { name: 'Alerts: 1 thing needs attention' }))
+      expect(screen.getByRole('region', { name: 'Alerts' })).toHaveTextContent(/Nexus failed 6 fetches in a row/)
     })
 
     it('loads the chosen period', async () => {
@@ -66,7 +71,7 @@ describe('AdminDashboardView', () => {
       await screen.findByRole('region', { name: 'Emails' })
       type('Period', 'Last 30 days')
       await waitFor(() => expect(api.state.calls).toContain('GET /api/admin/health?days=30'))
-      expect(await screen.findByText(/last 30 days/)).toBeInTheDocument()
+      expect(await screen.findByText(/waiting · last 30 days/)).toBeInTheDocument()
     })
 
     it('shows the errors of a fetch run', async () => {
@@ -371,6 +376,16 @@ describe('AdminDashboardView', () => {
     await waitFor(() => expect(screen.getByRole('region', { name: 'Free' })).toHaveTextContent('Users7'))
   })
 
+  it('shows where each payment goes, with GST, the Razorpay fee and what is kept', async () => {
+    renderAdmin('/admin/billing')
+    const split = await screen.findByRole('region', { name: 'Where each payment goes' })
+    await waitFor(() => expect(within(split).getAllByRole('row')).toHaveLength(3))
+    const [, pro, premium] = within(split).getAllByRole('row')
+    expect(pro).toHaveTextContent('Pro, monthly₹399₹338.14₹30.43₹30.43₹4₹334.14')
+    expect(premium).toHaveTextContent('Premium, yearly₹7,990₹6,771.19₹609.41₹609.40₹4₹6,767.19')
+    expect(split).toHaveTextContent('GST is charged only once the business has a GSTIN')
+  })
+
   it('lists payments newest first and filters the ones to review on the server', async () => {
     renderAdmin('/admin/billing')
     const payments = await screen.findByRole('region', { name: 'Payments' })
@@ -609,16 +624,25 @@ describe('AdminDashboardView', () => {
       expect(api.state.jobSearch.apis[1].apiKey?.ending).toBe('ab12')
     })
 
-    it('edits what is searched, one entry per line', async () => {
+    it('edits what is searched as tags and country chips', async () => {
       const props = renderAdmin('/admin/settings')
-      const words = await screen.findByLabelText('Search words')
-      expect(words).toHaveValue('software developer\ndata analyst')
-      type('Countries (Adzuna)', 'in\nxx')
-      expect(screen.getByText(/Adzuna has no jobs for: xx/)).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: 'Save search' })).toBeDisabled()
+      const words = await screen.findByRole('group', { name: 'Search words' })
+      expect(within(words).getByText('software developer')).toBeInTheDocument()
+      expect(within(words).getByText('data analyst')).toBeInTheDocument()
+      expect(screen.getByText(/2 words × 2 countries = 4 searches/)).toBeInTheDocument()
 
-      type('Countries (Adzuna)', 'in')
-      type('Search words', 'ai engineer\n\n business analyst ')
+      const countries = screen.getByRole('group', { name: 'Countries (Adzuna)' })
+      fireEvent.click(within(countries).getByRole('button', { name: 'in' }))
+      fireEvent.click(within(countries).getByRole('button', { name: 'us' }))
+      expect(screen.getByText('Enter at least one country.')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Save search' })).toBeDisabled()
+      fireEvent.click(within(countries).getByRole('button', { name: 'in' }))
+
+      fireEvent.click(within(words).getByRole('button', { name: 'Remove software developer' }))
+      fireEvent.click(within(words).getByRole('button', { name: 'Remove data analyst' }))
+      const add = within(words).getByLabelText('Add to Search words')
+      fireEvent.change(add, { target: { value: 'ai engineer, business analyst ' } })
+      fireEvent.keyDown(add, { key: 'Enter' })
       type('Close a job after (days)', '21')
       click('Save search')
       await waitFor(() => expect(props.onNotify).toHaveBeenCalledWith('The job search is saved.'))
@@ -629,7 +653,7 @@ describe('AdminDashboardView', () => {
       })
 
       click('Use the default search')
-      expect(screen.getByLabelText('Search words')).toHaveValue('software developer\ndata analyst')
+      expect(within(screen.getByRole('group', { name: 'Search words' })).getByText('data analyst')).toBeInTheDocument()
       api.state.jobSearchRefusal = 'Enter at least one country.'
       click('Save search')
       expect(await screen.findByRole('alert')).toHaveTextContent('Enter at least one country.')
@@ -727,6 +751,27 @@ describe('AdminDashboardView', () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Priya Sharma' }))
       const panel = await screen.findByRole('complementary', { name: 'Priya Sharma' })
       expect(await within(panel).findByText(/Made with a password, which no longer exists/)).toBeInTheDocument()
+    })
+
+    it('downloads all users as Excel after the emailed code, with the chosen columns', async () => {
+      const createObjectURL = vi.fn(() => 'blob:users')
+      vi.stubGlobal('URL', Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() }))
+      const props = renderAdmin('/admin/users')
+      fireEvent.click(await screen.findByRole('button', { name: 'Download all users' }))
+      const dialog = screen.getByRole('dialog', { name: 'Download all users' })
+      fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Feedback' }))
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Download Excel' }))
+
+      const confirm = await screen.findByRole('dialog', { name: 'Confirm: Download all users' })
+      const field = await within(confirm).findByLabelText('Code')
+      await waitFor(() => expect(field).toBeEnabled())
+      fireEvent.change(field, { target: { value: '123456' } })
+      fireEvent.click(within(confirm).getByRole('button', { name: 'Confirm' }))
+
+      await waitFor(() => expect(props.onNotify).toHaveBeenCalledWith('The users file is downloaded.'))
+      expect(api.state.otp.asked).toEqual(['users_export'])
+      expect(api.state.exports).toEqual(['mobile,plan,dates,preferences,alerts,unsubscribe'])
+      expect(createObjectURL).toHaveBeenCalled()
     })
 
     it('changes the plan and admin access, and disables only after asking', async () => {

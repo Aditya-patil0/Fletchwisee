@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Info, Loader2, XCircle } from 'lucide-react';
-import { getHealth, runFetch, type FetchRun, type Health } from '../api/admin';
+import { useEffect, useRef, useState } from 'react';
+import { AlertTriangle, Bell, CheckCircle2, Info, Loader2, XCircle } from 'lucide-react';
+import { getHealth, getInsights, runFetch, type FetchRun, type Health, type InsightsDay } from '../api/admin';
+import { SERIES_COLORS } from '../lib/chart';
+import { ColumnChart } from './AdminCharts';
 import { errorMessage } from '../api/client';
 import { describeActivity } from '../lib/adminActivity';
 import { getAdminStyles, type Theme } from '../lib/theme';
@@ -24,9 +26,6 @@ const PLAN_COLORS = [
   { plan: 'pro', label: 'Pro', color: '#8B5CF6' },
   { plan: 'premium', label: 'Premium', color: '#F97316' },
 ] as const;
-
-const RING_RADIUS = 21;
-const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
 
 const RUN_COLORS: Record<FetchRun['status'], string> = {
   success: 'bg-[#22C55E]',
@@ -75,6 +74,24 @@ function formatTime(date: string): string {
   });
 }
 
+/** "2026-12-09" as "9 Dec". */
+const dayLabel = (date: string) =>
+  new Date(`${date}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+
+/** A small line of the last values, for a tile. */
+function Sparkline({ values, color }: { values: number[]; color: string }) {
+  if (values.length < 2) return null;
+  const max = Math.max(1, ...values);
+  const points = values
+    .map((value, index) => `${(index / (values.length - 1)) * 100},${28 - (value / max) * 24}`)
+    .join(' ');
+  return (
+    <svg aria-hidden="true" viewBox="0 0 100 30" preserveAspectRatio="none" className="mt-2 h-7 w-full">
+      <polyline points={points} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
+}
+
 /** How the app is doing: users, emails, fetch runs and what needs an admin. */
 export function AdminHealthTab({
   theme,
@@ -90,6 +107,21 @@ export function AdminHealthTab({
   const [openRun, setOpenRun] = useState<FetchRun | null>(null);
   const [runError, setRunError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
+  const [days, setDays] = useState<InsightsDay[] | null>(null);
+  const [bellOpen, setBellOpen] = useState(false);
+  const bell = useRef<HTMLDivElement>(null);
+
+  // The charts cover the last 30 days, whatever period the numbers above show. Without them the page still works.
+  useEffect(() => {
+    let ignore = false;
+    getInsights(30).then(
+      (loaded) => !ignore && setDays(loaded.days),
+      () => undefined
+    );
+    return () => {
+      ignore = true;
+    };
+  }, []);
 
   const closeRun = () => {
     setOpenRun(null);
@@ -135,19 +167,87 @@ export function AdminHealthTab({
       <h1 className="text-[20px] font-extrabold tracking-[-0.025em] sm:text-[23px]">
         {getTimeGreeting()}, here&apos;s how Fletchwisee is doing
       </h1>
-      <select
-        aria-label="Period"
-        value={period}
-        onChange={(e) => setPeriod(e.target.value as Period)}
-        className={`h-9 cursor-pointer rounded-[10px] border px-3 text-[12.5px] font-semibold focus:outline-none focus:ring-2 focus:ring-[#5B45F5] ${button}`}
-      >
-        {Object.keys(PERIODS).map((name) => (
-          // The browser draws the list itself, so set its colours for both themes.
-          <option key={name} className="bg-white text-[#141122]">
-            {name}
-          </option>
-        ))}
-      </select>
+      <div className="flex items-center gap-2">
+        {health && (
+          <div
+            ref={bell}
+            className="relative"
+            onBlur={(e) => {
+              if (!bell.current?.contains(e.relatedTarget as Node | null)) setBellOpen(false);
+            }}
+          >
+            <button
+              type="button"
+              aria-label={`Alerts: ${plural(health.attention.length, 'thing needs', 'things need')} attention`}
+              aria-expanded={bellOpen}
+              onClick={() => setBellOpen((open) => !open)}
+              className={`relative flex h-9 w-9 cursor-pointer items-center justify-center rounded-[10px] border ${button}`}
+            >
+              <Bell aria-hidden="true" className={`h-4 w-4 ${health.attention.length > 0 ? 'bell-ring' : ''}`} />
+              {health.attention.length > 0 && (
+                <span className="absolute -top-1.5 -right-1.5 min-w-[18px] rounded-full bg-[#EF4444] px-1 text-[10.5px] leading-[18px] font-bold text-white tabular-nums">
+                  {health.attention.length}
+                </span>
+              )}
+            </button>
+            {bellOpen && (
+              <div
+                role="region"
+                aria-label="Alerts"
+                className={`absolute right-0 z-30 mt-2 w-[min(320px,calc(100vw-32px))] rounded-[14px] border p-3 shadow-[0_18px_40px_-12px_rgba(0,0,0,0.55)] ${panel} ${
+                  theme === 'light' ? 'bg-white' : 'bg-[#1C122E]'
+                }`}
+              >
+                <p className={`px-1 text-[11px] font-bold tracking-[0.06em] uppercase ${mutedText}`}>Needs attention</p>
+                <ul className="mt-1.5 space-y-1">
+                  {health.attention.length === 0 && (
+                    <li className="px-1 py-1.5 text-[12.5px]">Nothing needs an admin right now</li>
+                  )}
+                  {health.attention.map((item, index) => (
+                    <li key={`${item.kind}-${item.entityId ?? index}`} className="flex items-start gap-2 px-1 py-1.5 text-[12.5px]">
+                      <span
+                        aria-hidden="true"
+                        className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${
+                          item.severity === 'error' ? 'bg-[#EF4444]' : item.severity === 'warning' ? 'bg-[#F59E0B]' : 'bg-[#8B5CF6]'
+                        }`}
+                      />
+                      {item.message}
+                    </li>
+                  ))}
+                </ul>
+                {health.recentAlerts.length > 0 && (
+                  <>
+                    <p className={`mt-2 px-1 text-[11px] font-bold tracking-[0.06em] uppercase ${mutedText}`}>
+                      Alert emails sent
+                    </p>
+                    <ul className="mt-1 space-y-0.5">
+                      {health.recentAlerts.slice(0, 4).map((alert) => (
+                        <li key={`${alert.at}-${alert.subject}`} className="px-1 py-1 text-[12px]">
+                          <span className="block truncate">{alert.subject}</span>
+                          <span className={`text-[11px] ${mutedText}`}>{formatTime(alert.at)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+        <select
+          aria-label="Period"
+          value={period}
+          onChange={(e) => setPeriod(e.target.value as Period)}
+          className={`h-9 cursor-pointer rounded-[10px] border px-3 text-[12.5px] font-semibold focus:outline-none focus:ring-2 focus:ring-[#5B45F5] ${button}`}
+        >
+          {Object.keys(PERIODS).map((name) => (
+            // The browser draws the list itself, so set its colours for both themes.
+            <option key={name} className="bg-white text-[#141122]">
+              {name}
+            </option>
+          ))}
+        </select>
+      </div>
     </div>
   );
 
@@ -172,15 +272,10 @@ export function AdminHealthTab({
 
   const { users, usersByPlan, emails, lastRun } = health;
   const planCounts = PLAN_COLORS.map(({ plan }) => usersByPlan[plan] ?? 0);
-  const planTotal = planCounts.reduce((sum, count) => sum + count, 0) || 1;
-  // One arc per plan; each starts where the ones before it end.
-  const arcs = PLAN_COLORS.map(({ plan, color }, index) => ({
-    plan,
-    color,
-    length: (planCounts[index] / planTotal) * RING_LENGTH,
-    offset:
-      (planCounts.slice(0, index).reduce((sum, count) => sum + count, 0) / planTotal) * RING_LENGTH,
-  }));
+  const planTotal = planCounts.reduce((sum, count) => sum + count, 0);
+  const paidUsers = planCounts[1] + planCounts[2];
+  const lastDays = (count: number) => (days ?? []).slice(-count);
+  const sentOn = (d: InsightsDay) => d.sentMorning + d.sentAfternoon + d.sentEvening + d.sentOnDemand;
   const sent = emails.byStatus.sent ?? 0;
   const failed =
     (emails.byStatus.failed ?? 0) +
@@ -210,35 +305,16 @@ export function AdminHealthTab({
               {users.unsubscribed} unsubscribed · {users.disabled} disabled
             </p>
           )}
+          <Sparkline values={lastDays(14).map((d) => d.signedUp ?? 0)} color={SERIES_COLORS.violet} />
         </section>
 
-        <section aria-label="Plan split" className={`flex justify-between gap-2 ${card}`}>
-          <div>
-            <p className={cardLabel}>Plan split</p>
-            <ul className="mt-2 space-y-0.5 text-[12px] tabular-nums">
-              {PLAN_COLORS.map(({ plan, label, color }, index) => (
-                <li key={plan} className="flex items-center gap-1.5">
-                  <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: color }} />
-                  {label} {planCounts[index]}
-                </li>
-              ))}
-            </ul>
-          </div>
-          <svg aria-hidden="true" viewBox="0 0 56 56" className="h-14 w-14 shrink-0 -rotate-90">
-            {arcs.map(({ plan, color, length, offset }) => (
-              <circle
-                key={plan}
-                cx="28"
-                cy="28"
-                r={RING_RADIUS}
-                fill="none"
-                stroke={color}
-                strokeWidth="6.5"
-                strokeDasharray={`${length} ${RING_LENGTH}`}
-                strokeDashoffset={-offset}
-              />
-            ))}
-          </svg>
+        <section aria-label="Paid users" className={card}>
+          <p className={cardLabel}>Paid users</p>
+          <p className={`mt-1.5 ${bigNumber}`}>{paidUsers}</p>
+          <p className={`mt-2 text-[12px] tabular-nums ${mutedText}`}>
+            {planCounts[1]} Pro · {planCounts[2]} Premium
+          </p>
+          <Sparkline values={lastDays(14).map((d) => d.revenuePaise)} color={SERIES_COLORS.orange} />
         </section>
 
         <section aria-label="Emails" className={card}>
@@ -253,6 +329,7 @@ export function AdminHealthTab({
           <p className={`text-[12px] tabular-nums ${mutedText}`}>
             {emails.sentLast24h} of {emails.dailyLimit} a day used
           </p>
+          <Sparkline values={lastDays(14).map(sentOn)} color={SERIES_COLORS.blue} />
         </section>
 
         <section aria-label="Last fetch run" className={card}>
@@ -273,6 +350,67 @@ export function AdminHealthTab({
           )}
         </section>
       </div>
+
+      {days && days.length > 0 && (
+        <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
+          <ColumnChart
+            theme={theme}
+            title="Alert emails sent, last 14 days"
+            note="A day, by time of day and on demand"
+            stacked
+            series={[
+              { name: 'Morning', color: SERIES_COLORS.blue },
+              { name: 'Afternoon', color: SERIES_COLORS.orange },
+              { name: 'Evening', color: SERIES_COLORS.violet },
+              { name: 'On demand', color: SERIES_COLORS.teal },
+            ]}
+            points={lastDays(14).map((d) => ({
+              label: dayLabel(d.date),
+              values: [d.sentMorning, d.sentAfternoon, d.sentEvening, d.sentOnDemand],
+            }))}
+          />
+          <ColumnChart
+            theme={theme}
+            title="New users per day, last 30 days"
+            note="Accounts made each day"
+            series={[{ name: 'New users', color: SERIES_COLORS.violet }]}
+            points={days.map((d) => ({ label: dayLabel(d.date), values: [d.signedUp ?? 0] }))}
+          />
+        </div>
+      )}
+
+      <section aria-labelledby="plans-heading" className={`sm:p-5 ${card}`}>
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 id="plans-heading" className="text-[15.5px] font-bold">
+            Users by plan
+          </h2>
+          <span className={`text-[12px] tabular-nums ${mutedText}`}>{plural(planTotal, 'user', 'users')}</span>
+        </div>
+        <div
+          aria-hidden="true"
+          className={`mt-3 flex h-3 w-full gap-[2px] overflow-hidden rounded-full ${
+            theme === 'light' ? 'bg-[#ECE8FA]' : 'bg-white/[0.06]'
+          }`}
+        >
+          {PLAN_COLORS.map(({ plan, color }, index) =>
+            planCounts[index] > 0 ? (
+              <span key={plan} style={{ width: `${(planCounts[index] / Math.max(1, planTotal)) * 100}%`, backgroundColor: color }} />
+            ) : null
+          )}
+        </div>
+        <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-[12.5px] tabular-nums">
+          {PLAN_COLORS.map(({ plan, label, color }, index) => (
+            <li key={plan} className="flex items-center gap-1.5">
+              <span aria-hidden="true" className="h-2.5 w-2.5 rounded-[3px]" style={{ backgroundColor: color }} />
+              {label}
+              <span className="font-bold">{planCounts[index]}</span>
+              <span className={mutedText}>
+                {planTotal === 0 ? '0%' : `${Math.round((planCounts[index] / planTotal) * 100)}%`}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </section>
 
       <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
         <section aria-labelledby="attention-heading" className={`sm:p-5 ${card}`}>

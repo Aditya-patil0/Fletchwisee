@@ -34,10 +34,10 @@ public class BillingEndpointTests(PostgresFixture pg)
 
     private static string Event(
         string name, string subscriptionId, string? userId, string planId = "plan_pro_test", long amount = 39900,
-        string? email = "asha@example.com", string? paymentId = "pay_1", string status = "active")
+        string? email = "asha@example.com", string? paymentId = "pay_1", string status = "active", int days = 30)
     {
         var start = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        var end = DateTimeOffset.UtcNow.AddDays(30).ToUnixTimeSeconds();
+        var end = DateTimeOffset.UtcNow.AddDays(days).ToUnixTimeSeconds();
         var payload = new Dictionary<string, object>
         {
             ["subscription"] = new
@@ -105,6 +105,57 @@ public class BillingEndpointTests(PostgresFixture pg)
         var dashboard = await Json(await client.GetAsync("/api/dashboard"));
         Assert.Equal(["pro"], dashboard.GetProperty("billing").GetProperty("availablePlans").EnumerateArray().Select(p => p.GetString()));
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/billing/subscribe", new { plan = "premium" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_yearly_plan_starts_with_its_own_razorpay_plan_and_only_where_one_is_set_up()
+    {
+        await using var api = new ApiFactory(await pg.CreateDatabaseAsync());
+        var client = await api.SignedInClientAsync("asha");
+
+        var dashboard = await Json(await client.GetAsync("/api/dashboard"));
+        var billing = dashboard.GetProperty("billing");
+        Assert.Equal(["premium", "pro"], billing.GetProperty("availablePlans").EnumerateArray().Select(p => p.GetString()));
+        Assert.Equal(["pro"], billing.GetProperty("availableYearlyPlans").EnumerateArray().Select(p => p.GetString()));
+        Assert.Equal(10, billing.GetProperty("yearlyPriceMonths").GetInt32());
+
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await client.PostAsJsonAsync("/api/billing/subscribe", new { plan = "premium", period = "yearly" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await client.PostAsJsonAsync("/api/billing/subscribe", new { plan = "pro", period = "weekly" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,
+            (await client.PostAsJsonAsync("/api/billing/subscribe", new { plan = "pro", period = "yearly" })).StatusCode);
+        Assert.Equal(("plan_pro_yearly_test", "pro_yearly"), (api.Payments.Created.Single().ProviderPlanId, api.Payments.Created.Single().PlanCode));
+    }
+
+    [Fact]
+    public async Task A_yearly_payment_of_ten_months_gives_the_plan_for_a_year()
+    {
+        await using var api = new ApiFactory(await pg.CreateDatabaseAsync());
+        var id = await SignInAsync(api, "asha");
+
+        await PostWebhookAsync(api.CreateClient(),
+            Event("subscription.charged", "sub_1", id.ToString(), planId: "plan_pro_yearly_test", amount: 399000, days: 365), "evt_1");
+
+        await using var db = api.NewContext();
+        Assert.Equal(Pro, await db.Users.Select(u => u.PlanId).SingleAsync());
+        Assert.Equal("captured", (await db.Payments.SingleAsync()).Status);
+        var dashboard = await Json(await (await api.SignedInClientAsync("asha")).GetAsync("/api/dashboard"));
+        Assert.Equal("yearly", dashboard.GetProperty("billing").GetProperty("subscription").GetProperty("period").GetString());
+    }
+
+    [Fact]
+    public async Task A_yearly_plan_paid_at_the_monthly_price_gives_no_plan()
+    {
+        await using var api = new ApiFactory(await pg.CreateDatabaseAsync());
+        var id = await SignInAsync(api, "asha");
+
+        await PostWebhookAsync(api.CreateClient(),
+            Event("subscription.charged", "sub_1", id.ToString(), planId: "plan_pro_yearly_test", amount: 39900, days: 365), "evt_1");
+
+        await using var db = api.NewContext();
+        Assert.Equal(Free, await db.Users.Select(u => u.PlanId).SingleAsync());
+        Assert.Equal("review", (await db.Payments.SingleAsync()).Status);
     }
 
     [Fact]

@@ -11,6 +11,10 @@ export interface DashboardJob {
   /** Missing when the job board does not say. */
   workMode?: WorkMode;
   postedAgo: string;
+  /** When it was posted. Sample jobs have none. */
+  postedAt?: string;
+  /** The domain whose logo the card shows. Without one the card shows the initials. */
+  logoDomain?: string | null;
   category: string;
   experience?: ExperienceLevel;
   salary?: string;
@@ -19,8 +23,6 @@ export interface DashboardJob {
   summary: string;
   /** Page of the job at the company. Sample jobs have none. */
   applyUrl?: string;
-  /** Found through Adzuna, whose terms ask to name it with a link. */
-  fromAdzuna?: boolean;
   /** False for a job that does not match the preferences (any more). */
   isMatch: boolean;
   isOther?: boolean;

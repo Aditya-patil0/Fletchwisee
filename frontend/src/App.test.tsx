@@ -4,6 +4,8 @@ import App from './App'
 import { loadTheme } from './lib/theme'
 import { API_USER, apiDashboard, apiJob } from './test/apiDashboard'
 
+const topMatches = () => within(screen.getByRole('region', { name: 'Top matches' })).getAllByRole('article')
+
 // Google's real button needs its script, so use a plain one that gives back a fake token.
 vi.mock('./auth/google', () => ({
   isGoogleConfigured: true,
@@ -141,7 +143,8 @@ describe('App', () => {
     render(<App />)
     expect(await screen.findByRole('button', { name: 'Light mode' })).toBeInTheDocument()
     expect(window.location.pathname).toBe('/dashboard')
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Asha – 2 jobs matched')
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/^Good (morning|afternoon|evening), Asha$/)
+    expect(topMatches()).toHaveLength(2)
 
     // No tab, search or filter needs another one.
     for (const tab of ['Jobs', 'Alerts', 'Plan', 'Profile']) {
@@ -156,13 +159,13 @@ describe('App', () => {
     answers['/api/dashboard'] = () => Response.json(FINISHED)
     render(<App />)
     await screen.findByRole('button', { name: 'Load new jobs' })
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Asha – 2 jobs matched')
+    expect(topMatches()).toHaveLength(2)
 
     const newer = { ...FINISHED, jobs: [apiJob({ id: 3, title: 'Platform Engineer' }), ...FINISHED.jobs] }
     answers['/api/dashboard'] = () => Response.json(newer)
     fireEvent.click(screen.getByRole('button', { name: 'Load new jobs' }))
     expect(await screen.findByText('1 new job.')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Asha – 3 jobs matched')
+    expect(topMatches()).toHaveLength(3)
 
     // Back on the tab soon after: no call. After more than two minutes: one call.
     const visible = () => document.dispatchEvent(new Event('visibilitychange'))
@@ -172,7 +175,7 @@ describe('App', () => {
     const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 3 * 60_000)
     answers['/api/dashboard'] = () => Response.json({ ...newer, jobs: [apiJob({ id: 4, title: 'SRE' }), ...newer.jobs] })
     visible()
-    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Asha – 4 jobs matched'))
+    await waitFor(() => expect(topMatches()).toHaveLength(4))
     clock.mockRestore()
   })
 
@@ -209,7 +212,7 @@ describe('App', () => {
     delete answers['/api/dashboard']
     fireEvent.click(screen.getByRole('button', { name: 'Load new jobs' }))
     expect(await screen.findByText(/Could not load new jobs/)).toBeInTheDocument()
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Asha – 2 jobs matched')
+    expect(topMatches()).toHaveLength(2)
   })
 
   it('opens the dashboard, not an onboarding step, for a user who finished onboarding before', async () => {
@@ -217,7 +220,7 @@ describe('App', () => {
     answers['/api/dashboard'] = () => Response.json(FINISHED)
     render(<App />)
     await screen.findByRole('button', { name: 'Load new jobs' })
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Asha – 2 jobs matched')
+    expect(topMatches()).toHaveLength(2)
     expect(window.location.pathname).toBe('/dashboard')
   })
 
@@ -504,6 +507,35 @@ describe('App', () => {
     expect(request?.method).toBe('POST')
     fireEvent.click(screen.getByRole('button', { name: 'Go to Fletchwisee' }))
     expect(await screen.findByRole('heading', { name: 'Welcome' })).toBeInTheDocument()
+  })
+
+  it('asks why after unsubscribing, and can turn the alerts back on', async () => {
+    window.history.replaceState(null, '', '/unsubscribe?token=abc')
+    answers['/api/unsubscribe?token=abc'] = () => new Response(null, { status: 204 })
+    answers['/api/unsubscribe/reason?token=abc'] = () => new Response(null, { status: 204 })
+    answers['/api/unsubscribe/undo?token=abc'] = () => new Response(null, { status: 204 })
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Unsubscribe' }))
+    expect(await screen.findByRole('group', { name: 'Why are you leaving? (optional)' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Too many emails' }))
+    fireEvent.change(screen.getByLabelText('Anything else?'), { target: { value: 'Weekly is enough' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    expect(await screen.findByRole('heading', { name: 'Thank you for telling us' })).toBeInTheDocument()
+    const [, sent] = fetchMock.mock.calls.find(([url]) => url === '/api/unsubscribe/reason?token=abc')!
+    expect(JSON.parse(String(sent?.body))).toEqual({ reason: 'too_many_emails', note: 'Weekly is enough' })
+  })
+
+  it('turns the alerts back on from the unsubscribe page', async () => {
+    window.history.replaceState(null, '', '/unsubscribe?token=abc')
+    answers['/api/unsubscribe?token=abc'] = () => new Response(null, { status: 204 })
+    answers['/api/unsubscribe/undo?token=abc'] = () => new Response(null, { status: 204 })
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Unsubscribe' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Turn alerts back on' }))
+    expect(await screen.findByRole('heading', { name: 'Your alerts are on again' })).toBeInTheDocument()
+    expect(calledUrls()).toContain('/api/unsubscribe/undo?token=abc')
   })
 
   it('explains an unsubscribe link that is not valid', async () => {

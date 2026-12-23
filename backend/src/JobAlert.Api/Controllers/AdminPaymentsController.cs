@@ -8,9 +8,13 @@ namespace JobAlert.Api.Controllers;
 [ApiController]
 [Authorize(Roles = "admin")]
 [Route("api/admin/payments")]
-public class AdminPaymentsController(PaymentAdmin payments) : ControllerBase
+public class AdminPaymentsController(PaymentAdmin payments, PaymentSplitReader split) : ControllerBase
 {
     [HttpGet]
     public Task<Page<PaymentRow>> List([FromQuery] PaymentFilter filter, CancellationToken ct) =>
         payments.ListAsync(filter, ct);
+
+    /// <summary>Where each payment goes: GST, Razorpay's fee and what is kept, for every paid plan and period.</summary>
+    [HttpGet("split")]
+    public Task<PaymentSplit> Split(CancellationToken ct) => split.GetAsync(ct);
 }

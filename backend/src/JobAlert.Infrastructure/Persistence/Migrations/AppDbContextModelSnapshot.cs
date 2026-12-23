@@ -1165,7 +1165,7 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_otp_challenges_attempts", "attempts_left >= 0");
 
-                            t.HasCheckConstraint("ck_otp_challenges_purpose", "purpose IN ('admin_grant', 'admin_remove', 'user_disable')");
+                            t.HasCheckConstraint("ck_otp_challenges_purpose", "purpose IN ('admin_grant', 'admin_remove', 'user_disable', 'users_export')");
                         });
                 });
 
@@ -1554,6 +1554,16 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
                         .HasDefaultValue("Asia/Kolkata")
                         .HasColumnName("timezone");
 
+                    b.Property<string>("UnsubscribeNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("unsubscribe_note");
+
+                    b.Property<string>("UnsubscribeReason")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("unsubscribe_reason");
+
                     b.Property<DateTimeOffset?>("UnsubscribedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("unsubscribed_at");
@@ -1583,6 +1593,8 @@ namespace JobAlert.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_users_email_lowercase", "email = lower(email)");
 
                             t.HasCheckConstraint("ck_users_role", "role IN ('user','admin')");
+
+                            t.HasCheckConstraint("ck_users_unsubscribe_reason", "unsubscribe_reason IS NULL OR unsubscribe_reason IN ('found_job', 'too_many_emails', 'jobs_do_not_fit', 'other_site', 'other')");
                         });
                 });
 

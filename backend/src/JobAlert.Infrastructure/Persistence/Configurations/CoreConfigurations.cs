@@ -112,6 +112,8 @@ internal class UserConfiguration : IEntityTypeConfiguration<User>
         {
             t.HasCheckConstraint("ck_users_email_lowercase", "email = lower(email)");
             t.HasCheckConstraint("ck_users_role", "role IN ('user','admin')");
+            t.HasCheckConstraint("ck_users_unsubscribe_reason",
+                $"unsubscribe_reason IS NULL OR unsubscribe_reason IN ({string.Join(", ", LeaveReasons.All.Select(r => $"'{r}'"))})");
         });
 
         b.HasKey(x => x.Id);
@@ -124,6 +126,8 @@ internal class UserConfiguration : IEntityTypeConfiguration<User>
         b.Property(x => x.PhoneCountry).HasMaxLength(2);
         b.Property(x => x.PhoneOnWhatsApp).HasColumnName("phone_on_whatsapp").HasDefaultValue(false);
         b.Property(x => x.City).HasMaxLength(120);
+        b.Property(x => x.UnsubscribeReason).HasMaxLength(30);
+        b.Property(x => x.UnsubscribeNote).HasMaxLength(500);
         b.Property(x => x.LinkedinUrl).HasMaxLength(300);
         b.Property(x => x.Photo);
         b.Property(x => x.DateOfBirthEncrypted);

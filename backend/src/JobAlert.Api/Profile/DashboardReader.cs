@@ -23,6 +23,9 @@ public class DashboardReader(AppDbContext db, PhoneProtector phones, IOptions<Ra
     /// <summary>Jobs first seen longer ago are not fresh any more. It also limits how far the query looks back.</summary>
     private static readonly TimeSpan MaxJobAge = TimeSpan.FromDays(30);
 
+    /// <summary>A paid period longer than this is a yearly plan.</summary>
+    private static readonly TimeSpan YearlyPeriod = TimeSpan.FromDays(40);
+
     public async Task<Dashboard> GetAsync(Guid userId, CancellationToken ct)
     {
         var now = DateTimeOffset.UtcNow;
@@ -62,7 +65,7 @@ public class DashboardReader(AppDbContext db, PhoneProtector phones, IOptions<Ra
                                       // One whose renewal is still open is shown too, so the user can cancel it.
                                       && (s.CurrentPeriodEnd > now || s.Status != "cancelled")
                                 orderby s.CurrentPeriodEnd descending
-                                select new { sp.Code, s.Status, s.CurrentPeriodEnd, s.CancelAtPeriodEnd }).FirstOrDefault(),
+                                select new { sp.Code, s.Status, s.CurrentPeriodStart, s.CurrentPeriodEnd, s.CancelAtPeriodEnd }).FirstOrDefault(),
                 // The plans, in the same statement: three small rows.
                 Plans = db.Plans.Where(p => p.IsActive).OrderBy(p => p.PriceInr).ThenBy(p => p.Id)
                     .Select(p => new PlanDetails(p.Code, p.Name, p.PriceInr, p.MaxSlotsPerDay, p.MaxJobsPerEmail, p.AllowsOnDemand))
@@ -93,8 +96,11 @@ public class DashboardReader(AppDbContext db, PhoneProtector phones, IOptions<Ra
             new BillingDetails(
                 razorpay.Value.AvailablePlans,
                 row.Subscription is null ? null : new SubscriptionDetails(
-                    row.Subscription.Code, row.Subscription.Status, row.Subscription.CurrentPeriodEnd, row.Subscription.CancelAtPeriodEnd),
-                row.Plans),
+                    row.Subscription.Code, row.Subscription.Status, row.Subscription.CurrentPeriodEnd, row.Subscription.CancelAtPeriodEnd,
+                    row.Subscription.CurrentPeriodEnd - row.Subscription.CurrentPeriodStart > YearlyPeriod ? "yearly" : "monthly"),
+                row.Plans,
+                razorpay.Value.AvailableYearlyPlans,
+                RazorpayOptions.YearlyPriceMonths),
             ProfileLimits.From(row.LimitRows),
             row.OnDemandPending);
         if (!row.User.OnboardingCompleted || preferences is null) return dashboard;
@@ -224,5 +230,5 @@ public class DashboardReader(AppDbContext db, PhoneProtector phones, IOptions<Ra
             job.DescriptionText == null ? null
                 : job.DescriptionText!.Length > SummaryLength ? job.DescriptionText!.Substring(0, SummaryLength) + "…" : job.DescriptionText,
             job.PostedAt ?? job.FirstSeenAt,
-            job.Source, matches, mark != null && mark.IsSaved, mark != null && mark.AppliedAt != null);
+            matches, mark != null && mark.IsSaved, mark != null && mark.AppliedAt != null, company.Website);
 }

@@ -1,9 +1,10 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Bookmark, RotateCw, Search } from 'lucide-react';
 import type { CurrentUser } from '../api/auth';
 import type { Billing, Dashboard, RecentAlert } from '../api/dashboard';
 import type { DashboardJob } from '../data/dashboardJobs';
 import { isResumeEnabled } from '../lib/features';
+import { getDailyQuote, partOfDay, type PartOfDay } from '../lib/dailyThought';
 import { filterJobs, hasActiveFilters, NO_FILTERS, type JobFilters } from '../lib/jobFilters';
 import { dashboardPath, dashboardTabFromPath, navigate, usePath } from '../lib/navigation';
 import { getProfileCompleteness } from '../lib/profileCompleteness';
@@ -15,6 +16,7 @@ import { DashboardPlanTab } from './DashboardPlanTab';
 import { DashboardProfileTab } from './DashboardProfileTab';
 import { DashboardResumeTab } from './DashboardResumeTab';
 import { DashboardSidebar, type DashboardTab } from './DashboardSidebar';
+import { HomeFilterCard } from './HomeFilterCard';
 import type { DetailsChanges } from './EditDetailsDialog';
 import { JobCard } from './JobCard';
 import { JobDetailsModal } from './JobDetailsModal';
@@ -75,7 +77,8 @@ interface DashboardViewProps {
   onRefresh?: () => Promise<void>;
 }
 
-const HOME_JOB_COUNT = 6;
+const HOME_MATCH_COUNT = 4;
+const HOME_OTHER_COUNT = 3;
 
 // Tabs that list jobs, and so show the "Sample jobs" label.
 const JOB_TABS: DashboardTab[] = ['home', 'jobs', 'saved'];
@@ -83,11 +86,20 @@ const JOB_TABS: DashboardTab[] = ['home', 'jobs', 'saved'];
 const RING_RADIUS = 38;
 const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
 
-function getTimeGreeting(): string {
-  const hour = new Date().getHours();
-  if (hour < 12) return 'Good morning';
-  if (hour < 17) return 'Good afternoon';
-  return 'Good evening';
+const GREETINGS: Record<PartOfDay, string> = {
+  morning: 'Good morning',
+  afternoon: 'Good afternoon',
+  evening: 'Good evening',
+};
+
+/** The part of the day, checked every minute, so the greeting and the quote change while the page stays open. */
+function usePartOfDay(): PartOfDay {
+  const [part, setPart] = useState(partOfDay);
+  useEffect(() => {
+    const timer = setInterval(() => setPart(partOfDay()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  return part;
 }
 
 /**
@@ -132,6 +144,8 @@ export function DashboardView({
   const isLight = theme === 'light';
   const activeTab = dashboardTabFromPath(usePath());
   const setActiveTab = (tab: DashboardTab) => navigate(dashboardPath(tab));
+  const part = usePartOfDay();
+  const quote = getDailyQuote();
   const [filters, setFilters] = useState<JobFilters>(NO_FILTERS);
   const [savedView, setSavedView] = useState<'saved' | 'applied'>('saved');
   const [openJobId, setOpenJobId] = useState<string | null>(null);
@@ -144,7 +158,8 @@ export function DashboardView({
   const openJobs = useMemo(() => [...matchedJobs, ...otherJobs], [matchedJobs, otherJobs]);
   const filteredJobs = useMemo(() => filterJobs(matchedJobs, filters), [matchedJobs, filters]);
   const filteredOthers = useMemo(() => filterJobs(otherJobs, filters), [otherJobs, filters]);
-  const homeJobs = [...filteredJobs, ...filteredOthers].slice(0, HOME_JOB_COUNT);
+  const homeMatches = filteredJobs.slice(0, HOME_MATCH_COUNT);
+  const homeOthers = filteredOthers.slice(0, HOME_OTHER_COUNT);
   const savedJobs = jobs.filter((job) => job.isSaved);
   const appliedJobs = jobs.filter((job) => job.isApplied);
   const trackedJobs = savedView === 'saved' ? savedJobs : appliedJobs;
@@ -173,8 +188,8 @@ export function DashboardView({
     );
   };
 
-  const renderJobs = (shown: DashboardJob[]) => (
-    <div className="grid grid-cols-1 content-start gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+  const renderJobs = (shown: DashboardJob[], columns = 'sm:grid-cols-2 lg:grid-cols-3') => (
+    <div className={`grid grid-cols-1 content-start gap-3.5 ${columns}`}>
       {shown.map((job) => (
         <JobCard
           key={job.id}
@@ -233,11 +248,18 @@ export function DashboardView({
     </div>
   );
 
-  const activity = [
-    { label: 'Jobs matched', value: matchCount },
-    { label: 'Applied', value: appliedJobs.length },
-    { label: 'Saved', value: savedJobs.length },
-  ];
+  const sectionHeading = (id: string, title: string, link: string, show: boolean) => (
+    <div className="flex items-end justify-between gap-3">
+      <h2 id={id} className="text-[16px] font-extrabold tracking-[-0.02em]">
+        {title}
+      </h2>
+      {show && (
+        <button type="button" onClick={() => setActiveTab('jobs')} className={linkClass}>
+          {link}
+        </button>
+      )}
+    </div>
+  );
 
   const isResumeMissing = isResumeEnabled() && !skillsCompanies.resume;
   let completenessHint = 'Some profile details are missing';
@@ -283,6 +305,7 @@ export function DashboardView({
               className={`pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 ${mutedText}`}
             />
             <input
+              id="dashboard-search"
               type="search"
               aria-label="Search jobs"
               value={filters.search}
@@ -324,39 +347,45 @@ export function DashboardView({
           )}
         </div>
 
-        <div className="relative z-10 flex-1 px-5 py-4 lg:px-7">
+        <div className="relative z-10 flex-1 px-4 pt-4 pb-24 sm:px-5 lg:px-7 lg:pb-4">
           {activeTab === 'home' && (
             <div className="mx-auto flex w-full max-w-[1160px] flex-col gap-3.5">
               <section className="rounded-[16px] bg-gradient-to-r from-[#5833D1] via-[#9C3CC0] to-[#C2410C] px-5 py-4 text-white shadow-[0_14px_34px_-12px_rgba(124,58,237,0.55)]">
                 <h1 className="text-[19px] font-extrabold leading-tight tracking-[-0.02em] sm:text-[22px]">
-                  {getTimeGreeting()}, {firstName} – {matchCount}{' '}
-                  {matchCount === '1' ? 'job' : 'jobs'} matched
+                  {GREETINGS[part]}, {firstName}
                 </h1>
-                <p className="mt-1 text-[12.5px] text-white/90 sm:text-[13.5px]">
-                  Based on your {jobPreferences.primaryRole} profile and preferences
-                </p>
+                <figure className="mt-2 flex gap-2.5">
+                  <span aria-hidden="true" className="font-quote -mt-1.5 text-[40px] leading-none text-white/45">
+                    “
+                  </span>
+                  <div className="min-w-0">
+                    <blockquote className="font-quote text-[17px] leading-snug font-medium text-white italic sm:text-[19px]">
+                      {quote.text}
+                    </blockquote>
+                    <figcaption className="mt-1 text-[12px] font-semibold tracking-wide text-white/75">
+                      — {quote.author}
+                    </figcaption>
+                  </div>
+                </figure>
               </section>
 
-              {filterBar}
-
-              <div className="grid grid-cols-1 gap-3.5 xl:grid-cols-[1fr_256px]">
-                <div className="flex min-w-0 flex-col gap-3.5">
-                  {filteredJobs.length === 0 && noMatches}
-                  {homeJobs.length > 0 && renderJobs(homeJobs)}
-                  {homeJobs.length < filteredJobs.length + filteredOthers.length && (
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('jobs')}
-                      className={`self-center ${linkClass}`}
-                    >
-                      See all jobs
-                    </button>
+              <div className="grid grid-cols-1 gap-3.5 xl:grid-cols-[1fr_272px]">
+                <div className="flex min-w-0 flex-col gap-5">
+                  <section aria-labelledby="top-matches-heading" className="flex flex-col gap-3">
+                    {sectionHeading('top-matches-heading', 'Top matches', 'See all matches', filteredJobs.length > 0)}
+                    {homeMatches.length > 0 ? renderJobs(homeMatches, 'md:grid-cols-2') : noMatches}
+                  </section>
+                  {homeOthers.length > 0 && (
+                    <section aria-labelledby="home-other-heading" className="flex flex-col gap-3">
+                      {sectionHeading('home-other-heading', 'Beyond your search', 'See more in Jobs', true)}
+                      {renderJobs(homeOthers, 'sm:grid-cols-2 lg:grid-cols-3')}
+                    </section>
                   )}
                 </div>
 
                 <div className="grid grid-cols-1 content-start gap-3.5 sm:grid-cols-2 xl:grid-cols-1">
                   <section
-                    className={`flex flex-col items-center rounded-[14px] border p-4 text-center backdrop-blur-sm ${panel}`}
+                    className={`flex flex-col items-center rounded-[16px] border p-4 text-center backdrop-blur-sm ${panel}`}
                   >
                     <h2 className="w-full text-left text-[13.5px] font-bold">
                       Profile completeness
@@ -417,17 +446,9 @@ export function DashboardView({
                     )}
                   </section>
 
-                  <section className={`rounded-[14px] border p-4 backdrop-blur-sm ${panel}`}>
-                    <h2 className="text-[13.5px] font-bold">Your activity</h2>
-                    <dl className="mt-3 space-y-2.5 text-[12px]">
-                      {activity.map(({ label, value }) => (
-                        <div key={label} className="flex items-center justify-between gap-2">
-                          <dt className={mutedText}>{label}</dt>
-                          <dd className="font-bold tabular-nums">{value}</dd>
-                        </div>
-                      ))}
-                    </dl>
-                  </section>
+                  {openJobs.length > 0 && (
+                    <HomeFilterCard theme={theme} jobs={openJobs} filters={filters} onChange={changeFilters} />
+                  )}
                 </div>
               </div>
             </div>

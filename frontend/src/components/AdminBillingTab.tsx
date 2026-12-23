@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
-import { getHealth, getPayments, type Page, type Payment } from '../api/admin';
+import { getHealth, getPaymentSplit, getPayments, type Page, type Payment, type PaymentSplit } from '../api/admin';
 import { errorMessage } from '../api/client';
 import { usePlans } from '../data/plans';
 import { formatInr } from '../lib/chart';
@@ -19,7 +19,7 @@ const PAGE_SIZE = 20;
 
 /** An amount in paise as rupees, with paise only when there are some. */
 function formatPaise(paise: number): string {
-  return paise % 100 === 0 ? formatInr(paise / 100) : `₹${(paise / 100).toFixed(2)}`;
+  return paise % 100 === 0 ? formatInr(paise / 100) : `₹${(paise / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 /** The plans with their limits and users, and every payment Razorpay reported. Read-only. */
@@ -90,8 +90,88 @@ export function AdminBillingTab({ theme }: AdminBillingTabProps) {
           );
         })}
       </div>
+      <PaymentSplitCard theme={theme} />
       <Payments theme={theme} />
     </>
+  );
+}
+
+/** For each plan and period: the GST in the price, Razorpay's fee, and what the business keeps. */
+function PaymentSplitCard({ theme }: { theme: Theme }) {
+  const { panel, mutedText, divide, divider } = getAdminStyles(theme);
+  const [split, setSplit] = useState<PaymentSplit | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let ignore = false;
+    getPaymentSplit().then(
+      (loaded) => !ignore && setSplit(loaded),
+      (reason) => !ignore && setError(errorMessage(reason))
+    );
+    return () => {
+      ignore = true;
+    };
+  }, []);
+
+  const head = `px-2 py-2 text-right text-[11px] font-bold tracking-[0.05em] uppercase ${mutedText}`;
+  const cell = 'px-2 py-2.5 text-right tabular-nums';
+  return (
+    <section aria-labelledby="split-heading" className={`rounded-[14px] border p-4 sm:p-5 ${panel}`}>
+      <h2 id="split-heading" className="text-[15px] font-bold">
+        Where each payment goes
+      </h2>
+      <p className={`mt-1 text-[12.5px] ${mutedText}`}>
+        Prices include 18% GST. You keep the value before tax, less Razorpay&apos;s fee.
+      </p>
+      {error && (
+        <p role="alert" className="mt-3 text-[13px] font-medium text-[#F87171]">
+          {error}
+        </p>
+      )}
+      {split && (
+        <>
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full min-w-[640px] text-[13px]">
+              <thead className={`border-b ${divider}`}>
+                <tr>
+                  <th className={`${head} text-left`}>Plan</th>
+                  <th className={head}>User pays</th>
+                  <th className={head}>Taxable value</th>
+                  <th className={head}>CGST 9%</th>
+                  <th className={head}>SGST 9%</th>
+                  <th className={head}>Razorpay fee</th>
+                  <th className={head}>You keep</th>
+                </tr>
+              </thead>
+              <tbody className={`divide-y ${divide}`}>
+                {split.rows.map((row) => (
+                  <tr key={`${row.plan}-${row.period}`}>
+                    <td className="px-2 py-2.5 font-semibold">
+                      {row.plan}, {row.period}
+                    </td>
+                    <td className={cell}>{formatPaise(row.pricePaise)}</td>
+                    <td className={cell}>{formatPaise(row.taxablePaise)}</td>
+                    <td className={`${cell} ${mutedText}`}>{formatPaise(row.cgstPaise)}</td>
+                    <td className={`${cell} ${mutedText}`}>{formatPaise(row.sgstPaise)}</td>
+                    <td className={`${cell} ${mutedText}`}>{formatPaise(row.feePaise)}</td>
+                    <td className={`${cell} font-bold`}>{formatPaise(row.keepPaise)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <ul className={`mt-3 list-disc space-y-1 pl-5 text-[12px] ${mutedText}`}>
+            <li>
+              {split.gstCharged
+                ? 'GST is on: receipts show CGST and SGST, or IGST for buyers in other states.'
+                : 'GST is charged only once the business has a GSTIN (Billing__Gstin). Check with your CA. Until then these columns show what it would be.'}
+            </li>
+            <li>Razorpay also adds GST on its fee, and the fee is often a percentage. Check the rate in the Razorpay dashboard.</li>
+            <li>A yearly plan costs {split.yearlyPriceMonths} months, and pays Razorpay&apos;s fee once instead of twelve times.</li>
+          </ul>
+        </>
+      )}
+    </section>
   );
 }
 

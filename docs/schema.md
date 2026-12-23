@@ -73,6 +73,7 @@ Source of truth in code: entities in `backend/src/JobAlert.Core/Entities/`, mapp
 | `JobSources2` | `companies`: adds `ats_host` and `ats_site` (Workday), allows the board types `lever`, `ashby`, `smartrecruiters` and `workday`, and makes `(ats_type, ats_slug, ats_site)` unique instead of `(ats_type, ats_slug)`. `job_apis`: adds `monthly_limit`, the status `limit`, and rows for the four boards and `bright_data` (55 searches per run); sets the monthly limits; Adzuna goes from 40 to 25 searches per run where it was still 40. Creates `job_api_calls`. `Down` keeps the companies of the new boards as `api` companies with their jobs, deletes the five rows (with the Bright Data key) and the counts, and puts Adzuna's 25 back to 40 |
 | `AllowAdminGrantOtp` | `otp_challenges`: `ck_otp_challenges_purpose` also allows `admin_grant`. `Down` deletes the `admin_grant` rows (only codes), then puts the old rule back |
 | `OtpChallenges` | Creates `otp_challenges` with CHECKs on `purpose` and `attempts_left`, an index `(user_id, purpose, created_at DESC)` and one on `expires_at`. Nothing is seeded. To allow a new purpose later, add a migration that replaces `ck_otp_challenges_purpose`; see [Confirmation codes](backend-architecture.md#confirmation-codes-otp). `Down` drops the table |
+| `UnsubscribeReasonsAndUsersExport` | `users`: adds `unsubscribe_reason` (with its CHECK) and `unsubscribe_note`. `otp_challenges`: the purpose CHECK also allows `users_export`. `Down` deletes the `users_export` codes first, then drops the columns and puts the old rule back |
 | `AllowOnDemandSlot` | `notification_schedule.slot_type` also allows `on_demand`. `Down` deletes the on-demand rows first (their emails keep their slot type), then puts the old rule back |
 | `WidenJobMatching` | Adds `jobs.remote_countries`. Adds the role Software Engineer and more title keywords for five others, without touching what an admin changed, and matches the jobs of the last 30 days again. `Down` drops the column only |
 | `BillingWebhook` | `payments`: `user_id` becomes nullable (a payment nobody was matched to), adds `email` and `provider_subscription_id`. Creates `webhook_events`. `Down` deletes payments without a user |
@@ -140,6 +141,8 @@ Seed: (1, service, Service-based), (2, product, Product-based), (3, startup, Sta
 | onboarding_completed | boolean | N | false | |
 | alerts_enabled | boolean | N | true | Global pause |
 | unsubscribed_at | timestamptz | Y | none | |
+| unsubscribe_reason | varchar(30) | Y | none | Why the user left, if they said on the unsubscribe page. CHECK `ck_users_unsubscribe_reason`: `found_job`, `too_many_emails`, `jobs_do_not_fit`, `other_site`, `other` (`LeaveReasons.All`). Cleared when alerts are turned back on from that page |
+| unsubscribe_note | varchar(500) | Y | none | What else they wrote there. Shown to admins only in the users download |
 | consent_terms_at | timestamptz | Y | none | |
 | consent_analytics | boolean | N | false | |
 | is_active | boolean | N | true | |
@@ -420,7 +423,7 @@ One row per emailed confirmation code. The code is never stored. The same table 
 |--------|------|------|---------|-------|
 | id | uuid | N | gen_random_uuid() | PK. Also the challenge id the app gets and sends back with the code |
 | user_id | uuid | N | none | FK users(id) ON DELETE CASCADE. A challenge belongs to the user who asked; another user's verify finds nothing |
-| purpose | varchar(30) | N | none | CHECK `ck_otp_challenges_purpose`: `admin_grant`, `admin_remove`, `user_disable`. The list is `OtpPurposes.All` in code |
+| purpose | varchar(30) | N | none | CHECK `ck_otp_challenges_purpose`: `admin_grant`, `admin_remove`, `user_disable`, `users_export`. The list is `OtpPurposes.All` in code |
 | code_hash | bytea | N | none | HMAC-SHA256 of `id` and the code, with a key derived from `Jwt:Key` (`fletchwise-otp\|` prefix). Not plain SHA-256, because 6 digits can be guessed from a leaked plain hash at once |
 | attempts_left | smallint | N | none | Starts at `Otp:MaxTries` (5). CHECK >= 0. Counted down before the code is compared, in one `UPDATE`, so two requests at once cannot get more tries |
 | expires_at | timestamptz | N | none | Created + `Otp:LifetimeMinutes` (10). A new code for the same purpose sets the old one's `expires_at` to now |
