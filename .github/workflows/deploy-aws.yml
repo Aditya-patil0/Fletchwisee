@@ -137,9 +137,9 @@ jobs:
           C="sudo docker compose -f docker-compose.yml -f docker-compose.aws.yml"
           $C up -d --no-build --remove-orphans </dev/null
           # The docker commands read no input, so they cannot swallow the rest of this script.
-          # nginx answers /api/health through the backend, so this checks both.
+          # nginx answers /api/health through the backend, so this checks both. 127.0.0.1, not localhost: nginx listens on IPv4 only.
           for i in $(seq 1 30); do
-            health="$($C exec -T frontend wget -qO- http://localhost/api/health </dev/null 2>/dev/null || true)"
+            health="$($C exec -T frontend wget -qO- http://127.0.0.1/api/health </dev/null 2>/dev/null || true)"
             if [[ "$health" == *healthy* ]]; then
               echo "Healthy after $((i * 4)) seconds"
               sudo docker image prune -f </dev/null >/dev/null
