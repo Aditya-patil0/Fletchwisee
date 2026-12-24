@@ -1,8 +1,15 @@
 # Temporary AWS test: use together with the main file.
 #   docker compose -f docker-compose.yml -f docker-compose.aws.yml up -d --build
 # Caddy takes ports 80 and 443 and the certificate; the frontend is reached only through it.
+#
+# The deploy workflow (.github/workflows/deploy-aws.yml) builds the two images on GitHub and loads them
+# on the server under these names, then starts the stack with --no-build. A manual `up --build` on the
+# server gives the same images the same names, so both ways can be mixed.
 services:
+  backend:
+    image: fletchwise-backend:latest
   frontend:
+    image: fletchwise-frontend:latest
     ports: !override []
   caddy:
     image: caddy:2

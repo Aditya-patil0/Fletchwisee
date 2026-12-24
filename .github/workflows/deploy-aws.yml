@@ -1,0 +1,163 @@
+name: Deploy to AWS (test server)
+
+# Every push to aws-deploy builds the two images here, sends them to the EC2 test server
+# and restarts the stack. Run it by hand from the Actions tab with "Run workflow".
+# Setup (secrets, variables, IAM policy): docs/deploy-aws.md
+on:
+  push:
+    branches: [aws-deploy]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deploy at a time; a second push waits instead of cancelling a deploy half way.
+concurrency:
+  group: deploy-aws
+  cancel-in-progress: false
+
+env:
+  EC2_HOST: ${{ vars.EC2_HOST }}
+  EC2_USER: ${{ vars.EC2_USER }}
+  EC2_SECURITY_GROUP_ID: ${{ vars.EC2_SECURITY_GROUP_ID }}
+  AWS_REGION: ${{ vars.AWS_REGION }}
+  REMOTE_DIR: fletchwise
+
+jobs:
+  deploy:
+    name: Build and deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the settings
+        shell: bash
+        run: |
+          missing=0
+          for name in EC2_HOST EC2_USER EC2_SECURITY_GROUP_ID AWS_REGION; do
+            if [ -z "${!name}" ]; then echo "::error::Variable $name is not set (Settings > Secrets and variables > Actions > Variables)"; missing=1; fi
+          done
+          for name in EC2_SSH_KEY AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
+            if [ -z "$(printenv "$name")" ]; then echo "::error::Secret $name is not set"; missing=1; fi
+          done
+          if [ -z "${{ vars.GOOGLE_CLIENT_ID }}" ]; then echo "::error::Variable GOOGLE_CLIENT_ID is not set"; missing=1; fi
+          exit $missing
+        env:
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+
+      - uses: docker/setup-buildx-action@v3
+
+      # The images are built here, so the 1 GB server never compiles anything.
+      - name: Build backend image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          tags: fletchwise-backend:latest
+          outputs: type=docker,dest=${{ runner.temp }}/backend.tar
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,scope=backend,mode=max
+
+      # Vite puts these values into the page. None of them is secret.
+      - name: Build frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          tags: fletchwise-frontend:latest
+          build-args: |
+            VITE_GOOGLE_CLIENT_ID=${{ vars.GOOGLE_CLIENT_ID }}
+            VITE_RESUME_ENABLED=${{ vars.RESUME_ENABLED || 'false' }}
+            VITE_BRANDFETCH_CLIENT_ID=${{ vars.BRANDFETCH_CLIENT_ID }}
+            VITE_BUSINESS_NAME=${{ vars.BUSINESS_NAME }}
+            VITE_BUSINESS_EMAIL=${{ vars.BUSINESS_EMAIL }}
+            VITE_BUSINESS_PHONE=${{ vars.BUSINESS_PHONE }}
+            VITE_BUSINESS_ADDRESS=${{ vars.BUSINESS_ADDRESS }}
+          outputs: type=docker,dest=${{ runner.temp }}/frontend.tar
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,scope=frontend,mode=max
+
+      - name: Compress the images
+        run: gzip -f "$RUNNER_TEMP/backend.tar" "$RUNNER_TEMP/frontend.tar"
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      # Port 22 is closed to everyone. For this run only, it is opened to this runner's address.
+      - name: Open SSH for this runner
+        id: firewall
+        shell: bash
+        run: |
+          ip="$(curl -fsS https://checkip.amazonaws.com | tr -d '[:space:]')"
+          if ! [[ "$ip" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then echo "::error::Could not read the runner address"; exit 1; fi
+          echo "ip=$ip" >> "$GITHUB_OUTPUT"
+          aws ec2 authorize-security-group-ingress --group-id "$EC2_SECURITY_GROUP_ID" \
+            --protocol tcp --port 22 --cidr "$ip/32"
+
+      - name: Prepare SSH
+        shell: bash
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$EC2_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          for i in 1 2 3 4 5 6; do
+            ssh-keyscan -T 10 -H "$EC2_HOST" >> ~/.ssh/known_hosts 2>/dev/null && break
+            sleep 5
+          done
+          test -s ~/.ssh/known_hosts
+        env:
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+
+      - name: Send the files and images
+        shell: bash
+        run: |
+          SSH_OPTS="-i $HOME/.ssh/deploy_key -o ConnectTimeout=20 -o ServerAliveInterval=30"
+          # Only the compose files and the Caddyfile. The .env with the secrets stays on the server.
+          scp $SSH_OPTS docker-compose.yml docker-compose.aws.yml Caddyfile \
+            "$EC2_USER@$EC2_HOST:$REMOTE_DIR/"
+          scp $SSH_OPTS "$RUNNER_TEMP/backend.tar.gz" "$RUNNER_TEMP/frontend.tar.gz" \
+            "$EC2_USER@$EC2_HOST:/tmp/"
+
+      - name: Load the images and restart
+        shell: bash
+        run: |
+          ssh -i "$HOME/.ssh/deploy_key" -o ConnectTimeout=20 -o ServerAliveInterval=30 \
+            "$EC2_USER@$EC2_HOST" "REMOTE_DIR=$REMOTE_DIR bash -s" <<'REMOTE'
+          set -euo pipefail
+          cd ~/"$REMOTE_DIR"
+          test -f .env || { echo "No .env in ~/$REMOTE_DIR"; exit 1; }
+          for image in backend frontend; do
+            gunzip -c "/tmp/$image.tar.gz" | sudo docker load
+            rm -f "/tmp/$image.tar.gz"
+          done
+          C="sudo docker compose -f docker-compose.yml -f docker-compose.aws.yml"
+          $C up -d --no-build --remove-orphans </dev/null
+          # The docker commands read no input, so they cannot swallow the rest of this script.
+          # nginx answers /api/health through the backend, so this checks both.
+          for i in $(seq 1 30); do
+            health="$($C exec -T frontend wget -qO- http://localhost/api/health </dev/null 2>/dev/null || true)"
+            if [[ "$health" == *healthy* ]]; then
+              echo "Healthy after $((i * 4)) seconds"
+              sudo docker image prune -f </dev/null >/dev/null
+              $C ps --format 'table {{.Name}}\t{{.Status}}' </dev/null
+              exit 0
+            fi
+            sleep 4
+          done
+          echo "The API did not become healthy. Last backend log lines:"
+          $C logs --tail 40 backend </dev/null
+          exit 1
+          REMOTE
+
+      # Runs also when a step failed or the run was cancelled, so the port never stays open.
+      - name: Close SSH again
+        if: always() && steps.firewall.outputs.ip != ''
+        shell: bash
+        run: |
+          aws ec2 revoke-security-group-ingress --group-id "$EC2_SECURITY_GROUP_ID" \
+            --protocol tcp --port 22 --cidr "${{ steps.firewall.outputs.ip }}/32" \
+            || echo "::warning::Could not close port 22 for ${{ steps.firewall.outputs.ip }}/32. Remove it in the security group."
