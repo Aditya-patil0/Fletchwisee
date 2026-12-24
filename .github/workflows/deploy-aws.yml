@@ -137,9 +137,12 @@ jobs:
           C="sudo docker compose -f docker-compose.yml -f docker-compose.aws.yml"
           $C up -d --no-build --remove-orphans </dev/null
           # The docker commands read no input, so they cannot swallow the rest of this script.
-          # nginx answers /api/health through the backend, so this checks both. 127.0.0.1, not localhost: nginx listens on IPv4 only.
+          # nginx answers /api/health through the backend, so this checks both. Use 127.0.0.1, not localhost: nginx listens on IPv4 only.
+          # The API only answers for its own host name (AllowedHosts), so the check sends the one from App__PublicUrl.
+          host="$(grep -E '^App__PublicUrl=' .env | head -1 | cut -d= -f2- | sed -E 's#^https?://##; s#[/: ].*$##' || true)"
+          health=""
           for i in $(seq 1 30); do
-            health="$($C exec -T frontend wget -qO- http://127.0.0.1/api/health </dev/null 2>/dev/null || true)"
+            health="$($C exec -T frontend wget -qO- --header "Host: ${host:-localhost}" http://127.0.0.1/api/health </dev/null 2>/dev/null || true)"
             if [[ "$health" == *healthy* ]]; then
               echo "Healthy after $((i * 4)) seconds"
               sudo docker image prune -f </dev/null >/dev/null
@@ -148,7 +151,7 @@ jobs:
             fi
             sleep 4
           done
-          echo "The API did not become healthy. Last backend log lines:"
+          echo "The API did not become healthy (host ${host:-localhost}, last answer: ${health:-none}). Last backend log lines:"
           $C logs --tail 40 backend </dev/null
           exit 1
           REMOTE
