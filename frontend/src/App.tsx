@@ -67,6 +67,7 @@ import {
   usePath,
 } from './lib/navigation';
 import { getMaxCompletedStep, type OnboardingRecord } from './lib/onboarding';
+import { withPaymentLinks } from './lib/paymentLinks';
 import { loadTheme, saveTheme, type Theme } from './lib/theme';
 
 // Only admins open it, so it is loaded only when one does.
@@ -402,7 +403,7 @@ export default function App() {
 
   // A paid plan chosen in onboarding that can be bought now: the last step leads to its payment page.
   const paidChoice =
-    planChoice && planChoice !== 'free' && lists.billing.availablePlans.includes(planChoice)
+    planChoice && planChoice !== 'free' && withPaymentLinks(lists.billing.availablePlans).includes(planChoice)
       ? planChoice
       : null;
 
@@ -873,7 +874,7 @@ export default function App() {
                   <ChoosePlanStep
                     firstName={firstName}
                     selectedPlan={planChoice}
-                    availablePlans={lists.billing.availablePlans}
+                    availablePlans={withPaymentLinks(lists.billing.availablePlans)}
                     onSelectPlan={handlePlanSelect}
                     onBack={() => goToStep(2)}
                   />

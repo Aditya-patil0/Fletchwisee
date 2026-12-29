@@ -33,6 +33,7 @@ Repository **Settings > Secrets and variables > Actions** (you need admin rights
 | `EC2_SECURITY_GROUP_ID` | `sg-08fc7e8cb4fe0c447` |
 | `AWS_REGION` | `ap-south-1` |
 | `GOOGLE_CLIENT_ID` | The same id as `Google__ClientId` in the server's `.env` |
+| `PAYMENT_LINK_PRO`, `PAYMENT_LINK_PREMIUM` | Hosted payment pages (`https://` only) that the Upgrade buttons open. Default to the two Razorpay payment links in the workflow, so they are only needed to change them. Built into the page |
 | `RESUME_ENABLED`, `BRANDFETCH_CLIENT_ID`, `BUSINESS_NAME`, `BUSINESS_EMAIL`, `BUSINESS_PHONE`, `BUSINESS_ADDRESS` | Optional. Same as `VITE_RESUME_ENABLED` (default `false`), `Brandfetch__ClientId` and `Business__*`. They are built into the page, so set the ones that are in the server's `.env` or the next deploy drops them |
 
 The Vite values are built into the page at build time, which is why they are variables here and not read from the server.
