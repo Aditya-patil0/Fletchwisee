@@ -51,17 +51,33 @@ describe('DashboardPlanTab', () => {
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
-  it('sends the user to the hosted payment page of a plan that has a payment link', () => {
+  it('asks for the same email, then sends the user to the hosted payment page of a plan with a payment link', () => {
     vi.stubEnv('VITE_PAYMENT_LINK_PRO', 'https://rzp.io/rzp/pro-test');
     vi.stubEnv('VITE_PAYMENT_LINK_PREMIUM', 'http://not-https.example/premium');
+    const assign = vi.fn();
+    vi.spyOn(window, 'location', 'get').mockReturnValue({ ...window.location, assign } as unknown as Location);
     renderTab();
 
-    expect(planCard('Pro').getByRole('link', { name: 'Upgrade to Pro' })).toHaveAttribute(
-      'href',
-      'https://rzp.io/rzp/pro-test'
-    );
     // Only https links count, so a wrong value cannot send users anywhere else.
     expect(planCard('Premium').getByText('Coming soon')).toBeInTheDocument();
+
+    fireEvent.click(planCard('Pro').getByRole('button', { name: 'Upgrade to Pro' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText('Use the same email to pay')).toBeInTheDocument();
+    expect(dialog.getByText('asha@example.com')).toBeInTheDocument();
+    expect(assign).not.toHaveBeenCalled();
+
+    fireEvent.click(dialog.getByRole('button', { name: 'OK' }));
+    expect(assign).toHaveBeenCalledWith('https://rzp.io/rzp/pro-test');
+  });
+
+  it('opens the email note at once for a paid plan chosen in onboarding', () => {
+    vi.stubEnv('VITE_PAYMENT_LINK_PRO', 'https://rzp.io/rzp/pro-test');
+    const onCheckoutOpened = vi.fn();
+    renderTab({ checkoutPlan: 'pro', onCheckoutOpened });
+
+    expect(screen.getByRole('dialog')).toHaveTextContent('asha@example.com');
+    expect(onCheckoutOpened).toHaveBeenCalled();
   });
 
   it('never says "Coming soon" for a plan the user already has the features of', () => {

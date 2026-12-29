@@ -7,6 +7,7 @@ import { getPlanFeatures, usePlans, yearlyPrice } from '../data/plans';
 import { paymentLinkFor, withPaymentLinks } from '../lib/paymentLinks';
 import { getDashboardStyles, type Theme } from '../lib/theme';
 import { CheckoutPage } from './CheckoutPage';
+import { Dialog } from './Dialog';
 import type { PlanId } from './ChoosePlanStep';
 
 interface DashboardPlanTabProps {
@@ -66,13 +67,14 @@ export function DashboardPlanTab({
       ? startWith
       : null
   );
+  // A plan with a hosted payment page: the plan chosen in onboarding asks for the same email first, then goes there.
+  const [payPlan, setPayPlan] = useState<PlanId | null>(() =>
+    startWith && !hasPaidPlan && paymentLinkFor(startWith) ? startWith : null
+  );
   useEffect(() => {
-    if (!startWith) return;
-    onCheckoutOpened?.();
-    // A plan with a hosted payment page: the plan chosen in onboarding goes straight there.
-    const link = paymentLinkFor(startWith);
-    if (link && !hasPaidPlan) window.location.assign(link);
-  }, [startWith, onCheckoutOpened, hasPaidPlan]);
+    if (startWith) onCheckoutOpened?.();
+  }, [startWith, onCheckoutOpened]);
+  const payLinkOpen = payPlan ? paymentLinkFor(payPlan) : null;
 
   if (checkoutPlan) {
     return (
@@ -212,12 +214,13 @@ export function DashboardPlanTab({
               </ul>
 
               {isForSale && !isCurrent && !hasPaidPlan && payLink ? (
-                <a
-                  href={payLink}
-                  className="flex h-[40px] cursor-pointer items-center justify-center rounded-[10px] bg-[#7C5CFF] text-[13px] font-bold text-white transition-colors hover:bg-[#6D4AF0] focus-visible:ring-2 focus-visible:ring-[#7C5CFF] focus-visible:ring-offset-2 focus-visible:outline-none"
+                <button
+                  type="button"
+                  onClick={() => setPayPlan(id)}
+                  className="h-[40px] cursor-pointer rounded-[10px] bg-[#7C5CFF] text-[13px] font-bold text-white transition-colors hover:bg-[#6D4AF0] focus-visible:ring-2 focus-visible:ring-[#7C5CFF] focus-visible:ring-offset-2 focus-visible:outline-none"
                 >
                   Upgrade to {name}
-                </a>
+                </button>
               ) : isForSale && !isCurrent && !hasPaidPlan ? (
                 <button
                   type="button"
@@ -294,6 +297,30 @@ export function DashboardPlanTab({
           );
         })}
       </div>
+
+      {payPlan && payLinkOpen && (
+        <Dialog labelledBy="pay-email-title" onClose={() => setPayPlan(null)} className="max-w-[440px] p-6">
+          <h2 id="pay-email-title" className="text-[17px] font-extrabold text-[#111318]">
+            Use the same email to pay
+          </h2>
+          <p className="mt-2 text-[13.5px] leading-relaxed text-[#5C6375]">
+            On the payment page, enter the email you sign in with, so your {plans[payPlan].name} plan switches on
+            automatically as soon as the payment goes through.
+          </p>
+          <p className="mt-3 rounded-[10px] bg-[#F4F1FF] px-3 py-2 text-[14px] font-bold break-all text-[#3B2A8C]">
+            {email}
+          </p>
+          <div className="mt-5 flex justify-end">
+            <button
+              type="button"
+              onClick={() => window.location.assign(payLinkOpen)}
+              className="h-[40px] cursor-pointer rounded-[10px] bg-[#7C5CFF] px-8 text-[13px] font-bold text-white transition-colors hover:bg-[#6D4AF0] focus-visible:ring-2 focus-visible:ring-[#7C5CFF] focus-visible:ring-offset-2 focus-visible:outline-none"
+            >
+              OK
+            </button>
+          </div>
+        </Dialog>
+      )}
 
       {(canBuy || subscription) && (
         <section
