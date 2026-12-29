@@ -246,6 +246,92 @@ public class BillingEndpointTests(PostgresFixture pg)
         Assert.Contains(health.GetProperty("attention").EnumerateArray(), a => a.GetProperty("kind").GetString() == "payment-unmatched");
     }
 
+    /// <summary>A payment from a Razorpay payment page: <c>payment.captured</c> with no subscription behind it.</summary>
+    private static string PageEvent(string paymentId, long amount, string? email = "asha@example.com") =>
+        JsonSerializer.Serialize(new Dictionary<string, object>
+        {
+            ["entity"] = "event", ["event"] = "payment.captured",
+            ["payload"] = new
+            {
+                payment = new
+                {
+                    entity = new
+                    {
+                        id = paymentId, amount, currency = "INR", status = "captured", email,
+                        created_at = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+                    },
+                },
+            },
+        });
+
+    [Fact]
+    public async Task A_payment_page_payment_gives_the_plan_for_thirty_days_and_is_never_asked_of_razorpay()
+    {
+        await using var api = new ApiFactory(await pg.CreateDatabaseAsync());
+        var id = await SignInAsync(api, "asha");
+
+        var body = PageEvent("pay_page1", 39900, "Asha@Example.com");
+        Assert.Equal(HttpStatusCode.OK, (await PostWebhookAsync(api.CreateClient(), body, "evt_1")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await PostWebhookAsync(api.CreateClient(), body, "evt_2")).StatusCode); // same payment again
+
+        await using var db = api.NewContext();
+        Assert.Equal(Pro, await db.Users.Select(u => u.PlanId).SingleAsync());
+        var subscription = await db.Subscriptions.SingleAsync();
+        Assert.Equal(("cancelled", true, id), (subscription.Status, subscription.CancelAtPeriodEnd, subscription.UserId));
+        Assert.InRange((subscription.CurrentPeriodEnd - subscription.CurrentPeriodStart).TotalDays, 29.99, 30.01);
+        var payment = await db.Payments.SingleAsync();
+        Assert.Equal(("captured", 39900, id), (payment.Status, payment.AmountPaise, payment.UserId));
+        Assert.Contains(await db.AuditLogs.Select(a => a.Action).ToListAsync(), a => a == "billing.activate");
+
+        // The plan tab says it will not renew, and it ends by itself with the hourly job.
+        var dashboard = await Json(await (await api.SignedInClientAsync("asha")).GetAsync("/api/dashboard"));
+        Assert.Equal("pro", dashboard.GetProperty("user").GetProperty("plan").GetString());
+        Assert.Equal("cancelled", dashboard.GetProperty("billing").GetProperty("subscription").GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task A_payment_page_payment_gives_the_plan_that_costs_that_amount()
+    {
+        await using var api = new ApiFactory(await pg.CreateDatabaseAsync());
+        await SignInAsync(api, "asha");
+
+        await PostWebhookAsync(api.CreateClient(), PageEvent("pay_page1", 79900), "evt_1");
+
+        await using var db = api.NewContext();
+        Assert.Equal(Premium, await db.Users.Select(u => u.PlanId).SingleAsync());
+    }
+
+    [Fact]
+    public async Task A_payment_page_payment_of_another_amount_or_from_another_email_is_kept_for_an_admin()
+    {
+        await using var api = new ApiFactory(await pg.CreateDatabaseAsync());
+        await SignInAsync(api, "asha");
+
+        await PostWebhookAsync(api.CreateClient(), PageEvent("pay_odd", 12300), "evt_1");
+        await PostWebhookAsync(api.CreateClient(), PageEvent("pay_other", 39900, "someone.else@example.com"), "evt_2");
+
+        await using var db = api.NewContext();
+        Assert.Equal(Free, await db.Users.Select(u => u.PlanId).SingleAsync());
+        Assert.Empty(db.Subscriptions);
+        Assert.All(await db.Payments.ToListAsync(), p => Assert.Equal("review", p.Status));
+        Assert.Equal(2, await db.Payments.CountAsync());
+    }
+
+    [Fact]
+    public async Task Paying_again_on_a_payment_page_adds_another_month_after_the_first()
+    {
+        await using var api = new ApiFactory(await pg.CreateDatabaseAsync());
+        await SignInAsync(api, "asha");
+
+        await PostWebhookAsync(api.CreateClient(), PageEvent("pay_1", 39900), "evt_1");
+        await PostWebhookAsync(api.CreateClient(), PageEvent("pay_2", 39900), "evt_2");
+
+        await using var db = api.NewContext();
+        var ends = await db.Subscriptions.OrderBy(s => s.CurrentPeriodEnd).Select(s => s.CurrentPeriodEnd).ToListAsync();
+        Assert.Equal(2, ends.Count);
+        Assert.InRange((ends[1] - ends[0]).TotalDays, 29.99, 30.01);
+    }
+
     [Fact]
     public async Task A_payment_of_the_wrong_amount_gives_no_plan()
     {
