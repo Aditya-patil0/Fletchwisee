@@ -4,6 +4,7 @@ import { cancelSubscription } from '../api/billing';
 import { errorMessage } from '../api/client';
 import type { Billing, Dashboard } from '../api/dashboard';
 import { getPlanFeatures, usePlans, yearlyPrice } from '../data/plans';
+import { paymentLinkFor, withPaymentLinks } from '../lib/paymentLinks';
 import { getDashboardStyles, type Theme } from '../lib/theme';
 import { CheckoutPage } from './CheckoutPage';
 import type { PlanId } from './ChoosePlanStep';
@@ -49,7 +50,8 @@ export function DashboardPlanTab({
   const yearlyPlans = billing.availableYearlyPlans ?? [];
   const yearlyMonths = billing.yearlyPriceMonths;
   const [yearly, setYearly] = useState(false);
-  const canBuy = billing.availablePlans.length > 0;
+  const availablePlans = withPaymentLinks(billing.availablePlans);
+  const canBuy = availablePlans.length > 0;
   // Someone with a paid plan, even a cancelled one, buys again only after it ends.
   const hasPaidPlan = subscription !== null;
   const isUnpaid = subscription?.status === 'past_due';
@@ -60,11 +62,17 @@ export function DashboardPlanTab({
   const isOverdue = subscription !== null && new Date(subscription.periodEnd).getTime() <= openedAt;
   // The plan chosen in onboarding opens its payment page, if it can still be bought.
   const [checkoutPlan, setCheckoutPlan] = useState<PlanId | null>(() =>
-    startWith && !hasPaidPlan && billing.availablePlans.includes(startWith) ? startWith : null
+    startWith && !hasPaidPlan && billing.availablePlans.includes(startWith) && !paymentLinkFor(startWith)
+      ? startWith
+      : null
   );
   useEffect(() => {
-    if (startWith) onCheckoutOpened?.();
-  }, [startWith, onCheckoutOpened]);
+    if (!startWith) return;
+    onCheckoutOpened?.();
+    // A plan with a hosted payment page: the plan chosen in onboarding goes straight there.
+    const link = paymentLinkFor(startWith);
+    if (link && !hasPaidPlan) window.location.assign(link);
+  }, [startWith, onCheckoutOpened, hasPaidPlan]);
 
   if (checkoutPlan) {
     return (
@@ -157,7 +165,8 @@ export function DashboardPlanTab({
           const isCurrent = plan === id;
           const isIncluded = PLAN_ORDER.indexOf(id) < PLAN_ORDER.indexOf(plan);
           const isForSale =
-            id !== 'free' && (yearly ? yearlyPlans.includes(id) : billing.availablePlans.includes(id));
+            id !== 'free' && (yearly ? yearlyPlans.includes(id) : availablePlans.includes(id));
+          const payLink = id !== 'free' && !yearly ? paymentLinkFor(id) : null;
           const year = id !== 'free' && yearly ? yearlyPrice(item, yearlyMonths) : null;
           return (
             <article
@@ -202,7 +211,14 @@ export function DashboardPlanTab({
                 ))}
               </ul>
 
-              {isForSale && !isCurrent && !hasPaidPlan ? (
+              {isForSale && !isCurrent && !hasPaidPlan && payLink ? (
+                <a
+                  href={payLink}
+                  className="flex h-[40px] cursor-pointer items-center justify-center rounded-[10px] bg-[#7C5CFF] text-[13px] font-bold text-white transition-colors hover:bg-[#6D4AF0] focus-visible:ring-2 focus-visible:ring-[#7C5CFF] focus-visible:ring-offset-2 focus-visible:outline-none"
+                >
+                  Upgrade to {name}
+                </a>
+              ) : isForSale && !isCurrent && !hasPaidPlan ? (
                 <button
                   type="button"
                   onClick={() => setCheckoutPlan(id)}
@@ -227,7 +243,7 @@ export function DashboardPlanTab({
                       ? 'Included in your plan'
                       : isForSale
                         ? 'After your plan ends'
-                        : yearly && billing.availablePlans.includes(id)
+                        : yearly && availablePlans.includes(id)
                           ? 'Monthly only for now'
                           : 'Coming soon'}
                 </p>

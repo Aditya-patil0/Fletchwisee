@@ -74,6 +74,8 @@ jobs:
             VITE_BUSINESS_EMAIL=${{ vars.BUSINESS_EMAIL }}
             VITE_BUSINESS_PHONE=${{ vars.BUSINESS_PHONE }}
             VITE_BUSINESS_ADDRESS=${{ vars.BUSINESS_ADDRESS }}
+            VITE_PAYMENT_LINK_PRO=${{ vars.PAYMENT_LINK_PRO || 'https://rzp.io/rzp/9y2aSM8' }}
+            VITE_PAYMENT_LINK_PREMIUM=${{ vars.PAYMENT_LINK_PREMIUM || 'https://rzp.io/rzp/enBRO6QT' }}
           outputs: type=docker,dest=${{ runner.temp }}/frontend.tar
           cache-from: type=gha,scope=frontend
           cache-to: type=gha,scope=frontend,mode=max

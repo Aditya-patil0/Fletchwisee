@@ -51,6 +51,19 @@ describe('DashboardPlanTab', () => {
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
+  it('sends the user to the hosted payment page of a plan that has a payment link', () => {
+    vi.stubEnv('VITE_PAYMENT_LINK_PRO', 'https://rzp.io/rzp/pro-test');
+    vi.stubEnv('VITE_PAYMENT_LINK_PREMIUM', 'http://not-https.example/premium');
+    renderTab();
+
+    expect(planCard('Pro').getByRole('link', { name: 'Upgrade to Pro' })).toHaveAttribute(
+      'href',
+      'https://rzp.io/rzp/pro-test'
+    );
+    // Only https links count, so a wrong value cannot send users anywhere else.
+    expect(planCard('Premium').getByText('Coming soon')).toBeInTheDocument();
+  });
+
   it('never says "Coming soon" for a plan the user already has the features of', () => {
     renderTab({ plan: 'premium' });
 

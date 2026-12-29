@@ -427,3 +427,7 @@ Run `npm test` in `frontend/`. CI runs lint, tests and the build on every pull r
 | `src/lib/navigation.test.ts` | Which page each address opens, and browser history |
 | `src/components/CompanyLogo.test.tsx`, `src/lib/companyLogo.test.ts` | Initials without a logo, the logo address with and without Brandfetch, the name search (once per company, another company's logo refused, a failed search), well-known names and Workday tenants |
 | `src/main.test.tsx` | The app mounts into the real `index.html`; page title and language |
+
+## Hosted payment links
+
+`VITE_PAYMENT_LINK_PRO` and `VITE_PAYMENT_LINK_PREMIUM` (`lib/paymentLinks.ts`, built into the page; `PAYMENT_LINK_*` variables in the AWS deploy). A plan with a link counts as buyable, and its Upgrade button on the Plan tab is a link to that page (monthly only; it replaces our own payment page for that plan). A paid plan chosen in onboarding goes there straight after the last step. **A payment link does not activate the plan**: no subscription or user id comes back, so an admin sets the plan on the Users page after checking the payment (Admin > Plans & billing > payments).

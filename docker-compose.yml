@@ -10,6 +10,8 @@ services:
         - VITE_BUSINESS_EMAIL=${Business__Email:-}
         - VITE_BUSINESS_PHONE=${Business__Phone:-}
         - VITE_BUSINESS_ADDRESS=${Business__Address:-}
+        - VITE_PAYMENT_LINK_PRO=${VITE_PAYMENT_LINK_PRO:-}
+        - VITE_PAYMENT_LINK_PREMIUM=${VITE_PAYMENT_LINK_PREMIUM:-}
     ports:
       - "80:80" # the only service reachable from the host
     depends_on:
