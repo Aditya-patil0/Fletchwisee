@@ -1,6 +1,8 @@
-# Deploy to the AWS test server
+# Deploy to the UAT server (AWS test server)
 
-Every push to the `aws-deploy` branch builds the app on GitHub and restarts it on the EC2 test server. This is for the temporary free-tier test setup only. The workflow is `.github/workflows/deploy-aws.yml`.
+Every push to the `aws-deploy` branch builds the app on GitHub and restarts it on the EC2 test server. This is the **UAT** environment: a temporary free-tier setup where changes are checked before they go to production. Production is the `prod` branch on the Hostinger VPS, see [deploy-prod.md](deploy-prod.md). The workflow is `.github/workflows/deploy-aws.yml`.
+
+The Caddy address comes from `SITE_ADDRESS` in the server's `.env`; this server leaves it out, so `43-204-236-34.sslip.io` (the default in `Caddyfile` and `docker-compose.aws.yml`) is used.
 
 ## What it does
 

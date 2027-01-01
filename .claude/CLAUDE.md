@@ -12,6 +12,10 @@ Stack: React + TypeScript (Vite, nginx) frontend; ASP.NET Core (.NET 8) modular 
 - @../docs/workers.md : W0 to W3 behaviour, claim SQL, failure handling, tests, build order
 - @../docs/job-sources.md : the job sources: where each key comes from, limits, fetch times, changing a key
 - @../docs/flows.md : end-to-end flows, Mermaid diagrams, state machines, crash recovery map, planned user flows
+- @../docs/deploy-aws.md : the UAT server (AWS, branch `aws-deploy`): setup, secrets, how a deploy runs
+- @../docs/deploy-prod.md : the production server (Hostinger VPS, branch `prod`, `https://fletchwisee.tech`): credentials, server setup, backups, rollback
+
+Branches: feature branch, pull request into `dev`, merge `dev` into `aws-deploy` (UAT deploys), then `aws-deploy` into `prod` (production deploys, after approval in the GitHub environment `production`). Never push an untested change straight to `prod`.
 
 Keep these in step with the code. If you change a table, a migration, a worker's behaviour, a config key or a UI screen, update the matching doc in the same change.
 

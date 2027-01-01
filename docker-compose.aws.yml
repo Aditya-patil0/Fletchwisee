@@ -1,4 +1,5 @@
-# Temporary AWS test: use together with the main file.
+# Caddy and prebuilt images, for both servers: UAT (AWS, deploy-aws.yml) and production (Hostinger, deploy-prod.yml).
+# Use it together with the main file.
 #   docker compose -f docker-compose.yml -f docker-compose.aws.yml up -d --build
 # Caddy takes ports 80 and 443 and the certificate; the frontend is reached only through it.
 #
@@ -17,6 +18,10 @@ services:
     ports:
       - "80:80"
       - "443:443"
+    environment:
+      # The site's address (no https://). Production sets SITE_ADDRESS in its .env; UAT leaves it out, so its own
+      # address is used. Keep that default equal to the one in the Caddyfile.
+      - SITE_ADDRESS=${SITE_ADDRESS:-43-204-236-34.sslip.io}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data

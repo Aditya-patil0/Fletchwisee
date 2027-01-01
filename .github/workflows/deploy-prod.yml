@@ -1,0 +1,151 @@
+name: Deploy to production (Hostinger)
+
+# Every push to the prod branch builds the two images here, sends them to the production VPS over SSH and restarts
+# the stack. Run it by hand from the Actions tab with "Run workflow". UAT is deploy-aws.yml (branch aws-deploy).
+# Setup (server, secrets, variables, approval): docs/deploy-prod.md
+#
+# Everything below comes from the GitHub environment "production" (Settings > Environments), so its secrets and
+# variables are separate from UAT, and the environment can ask for an approval before a deploy starts.
+on:
+  push:
+    branches: [prod]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deploy at a time; a second push waits instead of cancelling a deploy half way.
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+env:
+  PROD_HOST: ${{ vars.PROD_HOST }}
+  PROD_USER: ${{ vars.PROD_USER }}
+  PROD_SSH_PORT: ${{ vars.PROD_SSH_PORT || '22' }}
+  REMOTE_DIR: fletchwisee
+
+jobs:
+  deploy:
+    name: Build and deploy
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the settings
+        shell: bash
+        run: |
+          missing=0
+          for name in PROD_HOST PROD_USER GOOGLE_CLIENT_ID; do
+            if [ -z "$(printenv "$name")" ]; then echo "::error::Variable $name is not set (Settings > Environments > production > Variables)"; missing=1; fi
+          done
+          if [ -z "$PROD_SSH_KEY" ]; then echo "::error::Secret PROD_SSH_KEY is not set (Settings > Environments > production > Secrets)"; missing=1; fi
+          exit $missing
+        env:
+          PROD_SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
+          GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
+
+      - uses: docker/setup-buildx-action@v3
+
+      # The images are built here, so the server never compiles anything.
+      - name: Build backend image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          tags: fletchwise-backend:latest
+          outputs: type=docker,dest=${{ runner.temp }}/backend.tar
+          cache-from: type=gha,scope=backend-prod
+          cache-to: type=gha,scope=backend-prod,mode=max
+
+      # Vite puts these values into the page. None of them is secret.
+      - name: Build frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          tags: fletchwise-frontend:latest
+          build-args: |
+            VITE_GOOGLE_CLIENT_ID=${{ vars.GOOGLE_CLIENT_ID }}
+            VITE_RESUME_ENABLED=${{ vars.RESUME_ENABLED || 'false' }}
+            VITE_BRANDFETCH_CLIENT_ID=${{ vars.BRANDFETCH_CLIENT_ID }}
+            VITE_BUSINESS_NAME=${{ vars.BUSINESS_NAME }}
+            VITE_BUSINESS_EMAIL=${{ vars.BUSINESS_EMAIL }}
+            VITE_BUSINESS_PHONE=${{ vars.BUSINESS_PHONE }}
+            VITE_BUSINESS_ADDRESS=${{ vars.BUSINESS_ADDRESS }}
+            VITE_PAYMENT_LINK_PRO=${{ vars.PAYMENT_LINK_PRO }}
+            VITE_PAYMENT_LINK_PREMIUM=${{ vars.PAYMENT_LINK_PREMIUM }}
+          outputs: type=docker,dest=${{ runner.temp }}/frontend.tar
+          cache-from: type=gha,scope=frontend-prod
+          cache-to: type=gha,scope=frontend-prod,mode=max
+
+      - name: Compress the images
+        run: gzip -f "$RUNNER_TEMP/backend.tar" "$RUNNER_TEMP/frontend.tar"
+
+      # The server's SSH port stays open, so there is no firewall step here. Only the deploy key gets in: the server
+      # accepts keys, not passwords (docs/deploy-prod.md). Pin the server's key in the variable PROD_KNOWN_HOSTS
+      # (output of `ssh-keyscan -t ed25519 <ip>`); without it the key is read from the network, which trusts the
+      # first answer.
+      - name: Prepare SSH
+        shell: bash
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$PROD_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          if [ -n "$PROD_KNOWN_HOSTS" ]; then
+            printf '%s\n' "$PROD_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          else
+            echo "::warning::PROD_KNOWN_HOSTS is not set, so the server's key is not checked. Set it (docs/deploy-prod.md)."
+            for i in 1 2 3 4 5 6; do
+              ssh-keyscan -T 10 -p "$PROD_SSH_PORT" -H "$PROD_HOST" >> ~/.ssh/known_hosts 2>/dev/null && break
+              sleep 5
+            done
+          fi
+          test -s ~/.ssh/known_hosts
+        env:
+          PROD_SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
+          PROD_KNOWN_HOSTS: ${{ vars.PROD_KNOWN_HOSTS }}
+
+      - name: Send the files and images
+        shell: bash
+        run: |
+          SSH_OPTS="-i $HOME/.ssh/deploy_key -P $PROD_SSH_PORT -o ConnectTimeout=20 -o ServerAliveInterval=30"
+          # Only the compose files and the Caddyfile. The .env with the secrets stays on the server.
+          scp $SSH_OPTS docker-compose.yml docker-compose.aws.yml Caddyfile \
+            "$PROD_USER@$PROD_HOST:$REMOTE_DIR/"
+          scp $SSH_OPTS "$RUNNER_TEMP/backend.tar.gz" "$RUNNER_TEMP/frontend.tar.gz" \
+            "$PROD_USER@$PROD_HOST:/tmp/"
+
+      - name: Load the images and restart
+        shell: bash
+        run: |
+          ssh -i "$HOME/.ssh/deploy_key" -p "$PROD_SSH_PORT" -o ConnectTimeout=20 -o ServerAliveInterval=30 \
+            "$PROD_USER@$PROD_HOST" "REMOTE_DIR=$REMOTE_DIR bash -s" <<'REMOTE'
+          set -euo pipefail
+          cd ~/"$REMOTE_DIR"
+          test -f .env || { echo "No .env in ~/$REMOTE_DIR"; exit 1; }
+          for image in backend frontend; do
+            gunzip -c "/tmp/$image.tar.gz" | docker load
+            rm -f "/tmp/$image.tar.gz"
+          done
+          C="docker compose -f docker-compose.yml -f docker-compose.aws.yml"
+          $C up -d --no-build --remove-orphans </dev/null
+          # The docker commands read no input, so they cannot swallow the rest of this script.
+          # nginx answers /api/health through the backend, so this checks both. Use 127.0.0.1, not localhost: nginx listens on IPv4 only.
+          # The API only answers for its own host name (AllowedHosts), so the check sends the one from App__PublicUrl.
+          host="$(grep -E '^App__PublicUrl=' .env | head -1 | cut -d= -f2- | sed -E 's#^https?://##; s#[/: ].*$##' || true)"
+          health=""
+          for i in $(seq 1 30); do
+            health="$($C exec -T frontend wget -qO- --header "Host: ${host:-localhost}" http://127.0.0.1/api/health </dev/null 2>/dev/null || true)"
+            if [[ "$health" == *healthy* ]]; then
+              echo "Healthy after $((i * 4)) seconds"
+              docker image prune -f </dev/null >/dev/null
+              $C ps --format 'table {{.Name}}\t{{.Status}}' </dev/null
+              exit 0
+            fi
+            sleep 4
+          done
+          echo "The API did not become healthy (host ${host:-localhost}, last answer: ${health:-none}). Last backend log lines:"
+          $C logs --tail 40 backend </dev/null
+          exit 1
+          REMOTE

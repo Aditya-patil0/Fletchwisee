@@ -1,4 +1,6 @@
-# HTTPS in front of the frontend container, for the temporary AWS test. Caddy gets the certificate by itself.
-43-204-236-34.sslip.io {
+# HTTPS in front of the frontend container, for the UAT server (AWS) and the production server (Hostinger). Caddy
+# gets the certificate by itself. The address comes from SITE_ADDRESS in the server's .env (production:
+# fletchwisee.tech); without it, the UAT address below is used.
+{$SITE_ADDRESS:43-204-236-34.sslip.io} {
 	reverse_proxy frontend:80
 }
