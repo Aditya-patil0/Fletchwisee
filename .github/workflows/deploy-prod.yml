@@ -38,14 +38,14 @@ jobs:
         shell: bash
         run: |
           missing=0
-          for name in PROD_HOST PROD_USER GOOGLE_CLIENT_ID; do
+          for name in PROD_HOST PROD_USER PROD_GOOGLE_CLIENT_ID; do
             if [ -z "$(printenv "$name")" ]; then echo "::error::Variable $name is not set (Settings > Environments > production > Variables)"; missing=1; fi
           done
           if [ -z "$PROD_SSH_KEY" ]; then echo "::error::Secret PROD_SSH_KEY is not set (Settings > Environments > production > Secrets)"; missing=1; fi
           exit $missing
         env:
           PROD_SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
-          GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
+          PROD_GOOGLE_CLIENT_ID: ${{ vars.PROD_GOOGLE_CLIENT_ID }}
 
       - uses: docker/setup-buildx-action@v3
 
@@ -66,15 +66,15 @@ jobs:
           context: ./frontend
           tags: fletchwise-frontend:latest
           build-args: |
-            VITE_GOOGLE_CLIENT_ID=${{ vars.GOOGLE_CLIENT_ID }}
-            VITE_RESUME_ENABLED=${{ vars.RESUME_ENABLED || 'false' }}
-            VITE_BRANDFETCH_CLIENT_ID=${{ vars.BRANDFETCH_CLIENT_ID }}
-            VITE_BUSINESS_NAME=${{ vars.BUSINESS_NAME }}
-            VITE_BUSINESS_EMAIL=${{ vars.BUSINESS_EMAIL }}
-            VITE_BUSINESS_PHONE=${{ vars.BUSINESS_PHONE }}
-            VITE_BUSINESS_ADDRESS=${{ vars.BUSINESS_ADDRESS }}
-            VITE_PAYMENT_LINK_PRO=${{ vars.PAYMENT_LINK_PRO }}
-            VITE_PAYMENT_LINK_PREMIUM=${{ vars.PAYMENT_LINK_PREMIUM }}
+            VITE_GOOGLE_CLIENT_ID=${{ vars.PROD_GOOGLE_CLIENT_ID }}
+            VITE_RESUME_ENABLED=${{ vars.PROD_RESUME_ENABLED || 'false' }}
+            VITE_BRANDFETCH_CLIENT_ID=${{ vars.PROD_BRANDFETCH_CLIENT_ID }}
+            VITE_BUSINESS_NAME=${{ vars.PROD_BUSINESS_NAME }}
+            VITE_BUSINESS_EMAIL=${{ vars.PROD_BUSINESS_EMAIL }}
+            VITE_BUSINESS_PHONE=${{ vars.PROD_BUSINESS_PHONE }}
+            VITE_BUSINESS_ADDRESS=${{ vars.PROD_BUSINESS_ADDRESS }}
+            VITE_PAYMENT_LINK_PRO=${{ vars.PROD_PAYMENT_LINK_PRO }}
+            VITE_PAYMENT_LINK_PREMIUM=${{ vars.PROD_PAYMENT_LINK_PREMIUM }}
           outputs: type=docker,dest=${{ runner.temp }}/frontend.tar
           cache-from: type=gha,scope=frontend-prod
           cache-to: type=gha,scope=frontend-prod,mode=max

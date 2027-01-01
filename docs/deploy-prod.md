@@ -46,10 +46,10 @@ Turn on **Required reviewers** (yourself), so a push waits for your approval bef
 | `PROD_USER` | `deploy` |
 | `PROD_SSH_PORT` | Optional, `22` by default |
 | `PROD_KNOWN_HOSTS` | The server's key, so the deploy cannot be sent to an impostor: run `ssh-keyscan -t ed25519 <ip>` and paste the line it prints |
-| `GOOGLE_CLIENT_ID` | The same id as `Google__ClientId` in the server's `.env`. Add `https://fletchwisee.tech` to its authorized JavaScript origins |
-| `BUSINESS_NAME`, `BUSINESS_EMAIL`, `BUSINESS_PHONE`, `BUSINESS_ADDRESS` | The same as `Business__*` in the server's `.env`. `BUSINESS_EMAIL` is `contactus@fletchwisee.tech` |
-| `PAYMENT_LINK_PRO`, `PAYMENT_LINK_PREMIUM` | The live Razorpay payment page addresses (https only) |
-| `BRANDFETCH_CLIENT_ID`, `RESUME_ENABLED` | Optional, as in UAT |
+| `PROD_GOOGLE_CLIENT_ID` | The same id as `Google__ClientId` in the server's `.env`. Add `https://fletchwisee.tech` to its authorized JavaScript origins |
+| `PROD_BUSINESS_NAME`, `PROD_BUSINESS_EMAIL`, `PROD_BUSINESS_PHONE`, `PROD_BUSINESS_ADDRESS` | The same as `Business__*` in the server's `.env`. `PROD_BUSINESS_EMAIL` is `contactus@fletchwisee.tech` |
+| `PROD_PAYMENT_LINK_PRO`, `PROD_PAYMENT_LINK_PREMIUM` | The live Razorpay payment page addresses (https only) |
+| `PROD_BRANDFETCH_CLIENT_ID`, `PROD_RESUME_ENABLED` | Optional, as in UAT |
 
 ### B. On the server: `~/fletchwisee/.env` (mode 600, never in Git)
 
