@@ -113,9 +113,19 @@ ufw allow 22/tcp && ufw allow 80/tcp && ufw allow 443/tcp && ufw --force enable
 fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile && echo '/swapfile none swap sw 0 0' >> /etc/fstab
 apt-get install -y unattended-upgrades
 
-# After logging in as deploy with the key works, turn off passwords and root login:
-sed -i 's/^#\?PasswordAuthentication.*/PasswordAuthentication no/; s/^#\?PermitRootLogin.*/PermitRootLogin no/' /etc/ssh/sshd_config && systemctl reload ssh
+# After logging in as deploy with the key works, turn off passwords. Root stays reachable with the admin key only
+# (deploy has no sudo on purpose: the GitHub key must not be a way to become root). A drop-in file is used because
+# the cloud images ship files in /etc/ssh/sshd_config.d that can override the main file.
+cat > /etc/ssh/sshd_config.d/00-fletchwisee-hardening.conf <<'CONF'
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin prohibit-password
+PubkeyAuthentication yes
+CONF
+sshd -t && systemctl reload ssh
 ```
+
+**State of the production server (2 January 2027):** this setup is done on `147.79.71.203` (Ubuntu 26.04 LTS, Docker 29 and Compose 5), with the `.env` created (secrets generated on the server, the values marked `CHANGE_ME` still to be filled in by the owner) and a daily backup at 02:30 (`~/backup.sh`, 14 days kept in `~/backups`; it only works once the stack has run once, and it still needs copying off the server).
 
 Then, as `deploy`: `mkdir ~/fletchwisee`, create `~/fletchwisee/.env` (section B) and `chmod 600` it. The first push to `prod` does the rest. Check that the point where you log in as `deploy` works **before** you turn off root login and passwords, or you lock yourself out (Hostinger's browser console is the way back in).
 
