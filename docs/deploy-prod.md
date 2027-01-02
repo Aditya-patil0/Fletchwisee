@@ -134,7 +134,7 @@ Start from `.env.example`. The server's file was created by the setup, with the 
 | `Encryption__Key` | New: `openssl rand -base64 32`. **Back it up outside the server.** Lost or changed, phone numbers and saved job API keys cannot be read any more |
 | `Admin__Emails` | Comma-separated. These accounts become admin at their first sign-in |
 | `Email__Smtp__Username`, `Email__Smtp__Password` | The Brevo SMTP login and SMTP key |
-| `Email__FromAddress` | `alerts@fletchwisee.tech` (a verified sender in Brevo) |
+| `Email__FromAddress` | `contactus@fletchwisee.tech`, the same address as the Hostinger mailbox, so the verification mail Brevo sends for the sender arrives there. Every email the app sends (alerts, receipts, confirmation codes) comes from it |
 | `Email__MessageIdDomain` | `fletchwisee.tech` |
 | `Email__WebhookKey` | Random (`openssl rand -hex 24`). It is the secret in the Brevo webhook address |
 | `Send__DailyLimit` | What the Brevo plan allows a day (300 on the free plan) |
@@ -187,7 +187,7 @@ Brevo sends the alert emails, the receipts and the confirmation codes. One Brevo
 
 1. **SMTP login and key:** Brevo > SMTP & API > SMTP. The login is the account email or `xxxx@smtp-brevo.com`; generate an **SMTP key** (not the API key) and copy it at once. They go in `Email__Smtp__Username` and `Email__Smtp__Password` on the server. Host `smtp-relay.brevo.com`, port 587 and STARTTLS are the defaults of the app.
 2. **Domain:** Senders, Domains & Dedicated IPs > Domains > add `fletchwisee.tech`, and add the DNS records Brevo shows (see the table above). Without DKIM and DMARC the alerts land in spam.
-3. **Sender:** add and verify `alerts@fletchwisee.tech` (it is `Email__FromAddress`). A new Brevo account may have to be activated before it sends; fill in the company profile early.
+3. **Sender:** Senders, Domains & Dedicated IPs > Senders > Add a sender `contactus@fletchwisee.tech` (it is `Email__FromAddress`). Brevo mails a link to that address; open it in the Hostinger mailbox (webmail) and click it. A new Brevo account may have to be activated before it sends
 4. **Daily limit:** the free plan is 300 emails a day. `Send__DailyLimit` must equal what the plan allows. The admin Health page warns when the alert times of all users add up to more.
 5. **Webhook** (bounces and complaints), after the site is live: Brevo > Transactional > Settings > Webhooks > Add a webhook. URL `https://fletchwisee.tech/api/webhooks/brevo?key=<Email__WebhookKey>`. Print the key in your own terminal, never in a chat:
    `ssh -i $env:USERPROFILE\.ssh\fletchwisee_prod_admin deploy@<ip> "grep ^Email__WebhookKey ~/fletchwisee/.env"`.
