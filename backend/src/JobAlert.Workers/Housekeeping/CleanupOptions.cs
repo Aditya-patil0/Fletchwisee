@@ -26,8 +26,8 @@ public class CleanupOptions
     /// <summary>Days an admin change stays in the activity log.</summary>
     public int AuditDays { get; set; } = 365;
 
-    /// <summary>Days a webhook id stays. Razorpay and Brevo stop retrying a webhook long before this.</summary>
-    public int WebhookEventDays { get; set; } = 30;
+    /// <summary>Days a webhook event stays, with what became of it. Razorpay and Brevo stop retrying a webhook long before this; the time is for looking back at a payment.</summary>
+    public int WebhookEventDays { get; set; } = 90;
 
     /// <summary>Days the record of an admin alert stays. Only today's are needed, to avoid sending one twice.</summary>
     public int AdminAlertDays { get; set; } = 90;

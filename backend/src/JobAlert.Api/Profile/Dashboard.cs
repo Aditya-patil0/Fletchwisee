@@ -30,22 +30,17 @@ public record Dashboard(
     ProfileLimits Limits,
     bool OnDemandPending);
 
-/// <param name="AvailablePlans">Plan codes that can be bought monthly now. Empty while payments are not set up.</param>
-/// <param name="AvailableYearlyPlans">Plan codes that can also be bought for a year, for YearlyPriceMonths months of the monthly price.</param>
-/// <param name="Subscription">The paid plan that is running, or whose renewal is still open (then PeriodEnd is past), or null.</param>
+/// <param name="Subscription">The paid plan that is running (paid on a payment page, so it never renews), or null.</param>
 /// <param name="Plans">Every active plan with its price and limits, from the plans table, cheapest first.</param>
-public record BillingDetails(
-    IReadOnlyList<string> AvailablePlans, SubscriptionDetails? Subscription, IReadOnlyList<PlanDetails> Plans,
-    IReadOnlyList<string> AvailableYearlyPlans, int YearlyPriceMonths);
+public record BillingDetails(SubscriptionDetails? Subscription, IReadOnlyList<PlanDetails> Plans);
 
 /// <summary>One row of the plans table, so the app shows the prices and limits the workers use.</summary>
 /// <param name="JobsPerEmail">Null means every matching job.</param>
 public record PlanDetails(string Code, string Name, int PriceInr, int AlertsPerDay, int? JobsPerEmail, bool OnDemand);
 
 /// <param name="Plan">Plan code: pro or premium.</param>
-/// <param name="Status">active, past_due or cancelled. A cancelled plan runs to the end of the paid period.</param>
-/// <param name="Period">monthly or yearly, from the length of the paid period.</param>
-public record SubscriptionDetails(string Plan, string Status, DateTimeOffset PeriodEnd, bool CancelAtPeriodEnd, string Period = "monthly");
+/// <param name="Status">cancelled: a plan paid on a payment page does not renew and runs to the end of the paid period.</param>
+public record SubscriptionDetails(string Plan, string Status, DateTimeOffset PeriodEnd, bool CancelAtPeriodEnd);
 
 /// <param name="Phone">With country code, for example +919000000000. Null if it cannot be read any more.</param>
 /// <param name="PhoneCountry">Two letters. Needed because some countries share a code.</param>

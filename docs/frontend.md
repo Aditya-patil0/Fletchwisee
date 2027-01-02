@@ -27,7 +27,7 @@ The React app in `frontend/`: what is built, how it is organised, and what is st
 | Onboarding 5: alerts | `AlertsStep` | Built, connected to the API. Free plan options only |
 | Onboarding 6: all set | `AllSetStep`, `CelebrationCanvas` | Built |
 | Dashboard: home, jobs, saved | `DashboardView`, `DashboardSidebar`, `JobCard`, `JobFilterBar`, `JobDetailsModal` | Built, connected to the API. Shows the jobs the fetch worker stored |
-| Dashboard: alerts, plan | `DashboardAlertsTab`, `DashboardPlanTab`, `CheckoutPage` | Built, connected to the API. A plan can be bought (our payment page, Razorpay for the payment) when its Razorpay plan id is set; otherwise "Coming soon" |
+| Dashboard: alerts, plan | `DashboardAlertsTab`, `DashboardPlanTab` | Built, connected to the API. A plan can be bought (a Razorpay payment page) when its payment link is set; otherwise "Coming soon" |
 | Dashboard: resume | `DashboardResumeTab` | [Switched off](#switching-features-on). Not connected: the API cannot store a resume yet |
 | Dashboard: profile | `DashboardProfileTab`, `EditDetailsDialog` | Built, connected to the API |
 | Admin: health, catalog, users, plans and billing, activity log | `AdminDashboardView`, `AdminHealthTab`, `AdminCatalogTab`, `AdminCompanies`, `AdminRoles`, `AdminUsersTab`, `AdminBillingTab`, `AdminActivityTab` | Built, connected to the API. Admins only. Billing is "Coming soon" |
@@ -187,7 +187,7 @@ Google is the only way to sign in. The first sign-in also creates the account.
 
 Razorpay checks, before it allows live payments, that the site has terms, a privacy policy, a cancellation and refund policy and contact details, each at its own address. `LegalPage` shows them at `/legal/<page>` (`LEGAL_PAGES` in `lib/navigation.ts`), in the same place as the sign-in card, for everyone. The sign-in screen's footer links all four (Terms, Privacy, Refunds, Contact), and the payment page links the terms and the refund policy.
 
-- **Wording.** Written from what the app does: Google sign-in, the data stored, Brevo and Razorpay, the one session cookie, cancelling at the end of the paid period, and the payment page's rule that a started period is not refunded. Payments taken in error are refunded within 7 working days. Change `POLICIES_UPDATED` in `LegalPage.tsx` with every change of wording.
+- **Wording.** Written from what the app does: Google sign-in, the data stored, Brevo and Razorpay, the one session cookie, cancelling at the end of the paid period, and the payment page rule that a started period is not refunded. Payments taken in error are refunded within 7 working days. Change `POLICIES_UPDATED` in `LegalPage.tsx` with every change of wording.
 - **Business details.** `lib/business.ts` reads `VITE_BUSINESS_NAME`, `VITE_BUSINESS_EMAIL`, `VITE_BUSINESS_PHONE` and `VITE_BUSINESS_ADDRESS`, built into the page. In Docker they come from `Business__Name`, `Business__Email`, `Business__Phone` and `Business__Address` in the root `.env`. A value that is not set is left out; the name falls back to "Fletchwisee".
 
 ## Personal details step
@@ -271,7 +271,7 @@ Shows the chosen role, work mode, locations and plan, and the time of the first 
 | Saved | Two lists: saved jobs and applied jobs |
 | Resume, when switched on | The resume's name and size, with upload, replace and remove. The skills from onboarding. Tailoring is "Coming soon" |
 | Alerts | A switch to pause alerts (an unsubscribed user is told that this is why it is off), the channel (email only), the alert times and the last 5 emails that were sent. Free shows its one time (morning) fixed. A plan with more times a day (`alertsPerDay` from `usePlans()`) chooses them: each time is a checkbox, saved at once through `PUT /api/me/details` (`alertSlots`, earliest first), "N of M chosen" shows the count, the last time cannot be switched off (pause alerts instead) and no more than the plan allows can be switched on. The times shown come from the dashboard's `alertSlots`. Below them, "Send me new jobs now" asks for an on-demand email (`POST /api/me/alerts/now`) on a plan with `onDemand` (Premium), and shows the API's message or refusal; it is switched off on other plans, while alerts are paused and while a request is queued. While one is queued (the dashboard's `onDemandPending`, also set at once after a successful request), Recent alerts shows a note that the email is on its way, because the email is listed only once it is sent, which can take a few minutes. An on-demand email is listed as "On-demand email". The on-demand part is its own card with three steps (asked, prepared, sent), how many are left today and when the last one was sent |
-| Plan | The three plans, with the current one marked, and a Monthly / Yearly switch when the dashboard's `billing.availableYearlyPlans` has any plan (yearly is `billing.yearlyPriceMonths` months of the monthly price; a plan with no yearly id says "Monthly only for now"). Below them the AutoPay box with the next payment. "Upgrade" opens our payment page for a plan that can be bought, the renewal date, and cancelling, also while a failed renewal is being retried. A lower plan than the current one reads "Included in your plan"; others are "Coming soon" |
+| Plan | The three plans, with the current one marked. "Upgrade" opens the payment-link dialog for a plan that can be bought ([Payment pages](#payment-pages)); a running paid plan shows its end date and that it does not renew. A lower plan than the current one reads "Included in your plan"; others are "Coming soon" |
 | Profile | One page: photo, name, role, contact details and how complete the profile is, then what the user looks for, skills and companies as tags. Beside them the plan, alerts, "Download my data" and "Delete account" |
 
 - **New jobs.** The fetch worker adds jobs three times a day. They show up when the user clicks the refresh button next to the search box (it says how many are new), or comes back to the browser tab after more than 2 minutes. There is no polling while the tab stays open. A refresh waits for saved and applied marks that are still being sent, and is dropped if a mark changes while it loads, so it never undoes a click.
@@ -359,15 +359,13 @@ For actions that need a code emailed to the signed-in user first (today: Make ad
 - **Strict mode.** In `npm run dev` effects run twice; the dialog guards with a ref so only one email is sent.
 - **Styling.** Uses `Dialog` (white, like the other admin dialogs).
 
-## Payment page
+## Payment pages
 
-`CheckoutPage` (opened from the Plan tab, no address of its own) is our own page for buying a plan: logo, the plan and its price, the account, the renewal and refund terms, and "Pay securely". Razorpay's window draws the card or UPI form (`lib/razorpay.ts`), so no payment details pass through us.
+There is no payment page of our own. `VITE_PAYMENT_LINK_PRO` and `VITE_PAYMENT_LINK_PREMIUM` (`lib/paymentLinks.ts`, built into the page; `PAYMENT_LINK_*` in the deploys) are hosted Razorpay pages. A plan with a link counts as buyable, and its Upgrade button on the Plan tab opens a dialog ("Use the same email to pay", with the user's sign-in email and an OK button); OK goes to the page (monthly, 30 days, no renewal). A paid plan chosen in onboarding opens the same dialog after the last step. A plan without a link says "Coming soon".
 
-- **Calls.** `POST /api/billing/subscribe` when the user presses Pay, then Razorpay's window. After it says "paid" the page shows "Confirming your payment" and asks `GET /api/dashboard` every 2 seconds, up to 90 seconds, until the plan has changed. The plan changes through the webhook, never because the browser says so. After 90 seconds it tells the user the plan will switch on within minutes and gives the business email (`Business__Email`).
-- **Cancelling** is on the current plan's card, after a confirmation: `POST /api/billing/cancel`. The plan stays to the end of the period.
-- **Which plans.** The dashboard's `billing.availablePlans` decides, and `billing.availableYearlyPlans` for yearly. A yearly plan shows its price "/ year" and is sent as `period: "yearly"`. AutoPay is always on: Razorpay takes each payment and tells the user before it. A plan without a Razorpay plan id is "Coming soon".
-- **Outside script.** `https://checkout.razorpay.com/v1/checkout.js`, loaded once when the user presses Pay.
-- **Logo.** `FletchwiseeLogoIcon` in `components/Icons.tsx`; no image file.
+- **No call is made** when the user pays. The plan switches on through Razorpay's webhook, matched by the payer's email and the amount; the page shows it after the dashboard loads again (refresh button, or coming back to the tab after 2 minutes). A running plan shows "Your {Plan} plan is active until {date}. It does not renew; you can pay again after it ends."
+- **A failed payment** changes nothing in the app; the user gets an email with a button back to the Plan tab. A payment from another email, or of another amount, waits for an admin under Plans & billing (status review).
+- **No outside script.** Razorpay's page is a redirect, so the content security policy has no Razorpay entry.
 
 ## Security headers
 
@@ -375,7 +373,7 @@ nginx adds these to every answer, pages and API alike. They are in `frontend/sec
 
 | Header | Value and why |
 |---|---|
-| `Content-Security-Policy` | Only our own scripts run, plus Google sign-in (`accounts.google.com/gsi`) and Razorpay checkout (`*.razorpay.com`). Fonts come from Google Fonts. The city search may call Photon and Open-Meteo (`connect-src`); without them the browser would block it and only the built-in cities would show. The logo name search calls `api.brandfetch.io` (`connect-src`). Any https image is allowed, for Google profile photos and company logos. `style-src` allows inline styles, which React uses. `frame-ancestors 'none'`: no site may frame ours |
+| `Content-Security-Policy` | Only our own scripts run, plus Google sign-in (`accounts.google.com/gsi`) and no Razorpay script (payment pages are a redirect). Fonts come from Google Fonts. The city search may call Photon and Open-Meteo (`connect-src`); without them the browser would block it and only the built-in cities would show. The logo name search calls `api.brandfetch.io` (`connect-src`). Any https image is allowed, for Google profile photos and company logos. `style-src` allows inline styles, which React uses. `frame-ancestors 'none'`: no site may frame ours |
 | `X-Frame-Options` | `DENY`, the same for older browsers |
 | `X-Content-Type-Options` | `nosniff` |
 | `Referrer-Policy` | `strict-origin-when-cross-origin`: other sites never see a path such as an unsubscribe link |
@@ -428,6 +426,3 @@ Run `npm test` in `frontend/`. CI runs lint, tests and the build on every pull r
 | `src/components/CompanyLogo.test.tsx`, `src/lib/companyLogo.test.ts` | Initials without a logo, the logo address with and without Brandfetch, the name search (once per company, another company's logo refused, a failed search), well-known names and Workday tenants |
 | `src/main.test.tsx` | The app mounts into the real `index.html`; page title and language |
 
-## Hosted payment links
-
-`VITE_PAYMENT_LINK_PRO` and `VITE_PAYMENT_LINK_PREMIUM` (`lib/paymentLinks.ts`, built into the page; `PAYMENT_LINK_*` variables in the AWS deploy). A plan with a link counts as buyable, and its Upgrade button on the Plan tab opens a dialog ("Use the same email to pay", with the user's sign-in email and an OK button), and OK goes to that page (monthly only; it replaces our own payment page for that plan). A paid plan chosen in onboarding opens the same dialog after the last step. The plan switches on through the webhook, matched by the payer's email, for 30 days with no renewal; a payment from another email waits under Admin > Plans & billing > payments (status review) for an admin to set the plan on the Users page. See "Payments from a payment page or link" in [backend-architecture.md](backend-architecture.md#billing).

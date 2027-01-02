@@ -94,6 +94,25 @@ public sealed class HealthMonitor(
                 $"{failed} emails failed, bounced or were marked as spam in the last hour.",
                 "Check the email provider and the sending domain. The admin Users page lists who was affected.")));
 
+        // 4b. Failed payments: a spike in the last hour, and each one nobody can be found for (no user with the payer's email).
+        var failedPayments = await db.Payments.AsNoTracking()
+            .Where(p => p.Status == "failed" && p.CreatedAt >= now.AddHours(-24))
+            .Select(p => new { p.ProviderPaymentId, p.UserId, p.Email, p.AmountPaise, p.FailureReason, p.CreatedAt })
+            .ToListAsync(ct);
+        var failedLastHour = failedPayments.Count(p => p.CreatedAt >= hourAgo);
+        if (failedLastHour >= o.FailedPaymentThreshold)
+            problems.Add(new($"payment-failures:{hour}", new("Many payments are failing",
+                $"{failedLastHour} payments failed in the last hour.",
+                "Check the payment link in Razorpay and the reasons in the admin Plans & billing page (filter: failed).",
+                failedPayments.Where(p => p.CreatedAt >= hourAgo).TakeLast(5).Reverse().Select(p => new NoticeRow(
+                    p.Email ?? p.ProviderPaymentId, $"₹{p.AmountPaise / 100m:N0}", Shorten(p.FailureReason ?? ""), NoticeTone.Bad)).ToList(),
+                "The latest failures")));
+        foreach (var p in failedPayments.Where(p => p.UserId is null))
+            problems.Add(new($"payment-failed-unmatched:{p.ProviderPaymentId}", new("A payment failed for an unknown user",
+                $"A payment of ₹{p.AmountPaise / 100m:N0} from {p.Email ?? "an unknown email"} failed, and no user has that email. Nobody was told.",
+                "If this is a customer, write to them. Under Plans & billing, filter by failed to see the reason.",
+                [new NoticeRow("Payment", p.ProviderPaymentId, Shorten(p.FailureReason ?? ""))], "The payment")));
+
         // 5. API server errors.
         var errors = apiErrors.Since(now.AddMinutes(-o.ApiErrorWindowMinutes));
         if (errors.Count >= o.ApiErrorThreshold)
