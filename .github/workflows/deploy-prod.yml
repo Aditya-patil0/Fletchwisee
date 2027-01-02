@@ -1,14 +1,14 @@
 name: Deploy to production (Hostinger)
 
-# Every push to the prod branch builds the two images here, sends them to the production VPS over SSH and restarts
-# the stack. Run it by hand from the Actions tab with "Run workflow". UAT is deploy-aws.yml (branch aws-deploy).
+# Every push to the main branch (a merged pull request included) builds the two images here, sends them to the production VPS over SSH and restarts
+# the stack, after an approval in the environment "production". Run it by hand from the Actions tab with "Run workflow". UAT is deploy-aws.yml (branch aws-deploy).
 # Setup (server, secrets, variables, approval): docs/deploy-prod.md
 #
 # Everything below comes from the GitHub environment "production" (Settings > Environments), so its secrets and
 # variables are separate from UAT, and the environment can ask for an approval before a deploy starts.
 on:
   push:
-    branches: [prod]
+    branches: [main]
   workflow_dispatch:
 
 permissions:

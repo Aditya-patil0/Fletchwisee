@@ -1,12 +1,12 @@
 # Deploy to production (Hostinger VPS)
 
-Every push to the `prod` branch builds the app on GitHub and restarts it on the production VPS at `https://fletchwisee.tech`. The workflow is `.github/workflows/deploy-prod.yml`. The UAT server (AWS) works the same way from the `aws-deploy` branch: see [deploy-aws.md](deploy-aws.md).
+Every push to the `main` branch (a merged pull request included) builds the app on GitHub and restarts it on the production VPS at `https://fletchwisee.tech`. The workflow is `.github/workflows/deploy-prod.yml`. The UAT server (AWS) works the same way from the `aws-deploy` branch: see [deploy-aws.md](deploy-aws.md).
 
 ## Environments
 
 | | UAT | Production |
 |---|---|---|
-| Branch | `aws-deploy` | `prod` |
+| Branch | `aws-deploy` | `main` |
 | Workflow | `deploy-aws.yml` | `deploy-prod.yml` |
 | Server | AWS EC2 (free-tier test) | Hostinger VPS (KVM 1, Ubuntu) |
 | Address | `https://43-204-236-34.sslip.io` | `https://fletchwisee.tech` |
@@ -14,7 +14,7 @@ Every push to the `prod` branch builds the app on GitHub and restarts it on the 
 | Razorpay, Brevo, Google | test or temporary values | live values, new Brevo credentials |
 | Firewall for SSH | opened to the runner for each run | always open, keys only (no passwords) |
 
-**Flow of a change:** feature branch, pull request into `dev` (tests run), merge `dev` into `aws-deploy` (UAT deploys), check it there, then merge `aws-deploy` into `prod` (production deploys). Never push an untested change straight to `prod`.
+**Flow of a change:** feature branch, pull request into `dev` (tests run), merge `dev` into `aws-deploy` (UAT deploys), check it there, then merge `aws-deploy` into `main` (production deploys, after your approval). Never push an untested change straight to `main`: it is the production branch.
 
 Both servers use the same files: `docker-compose.yml` plus `docker-compose.aws.yml` (Caddy and prebuilt images; the name is historical) and the `Caddyfile`, whose address comes from `SITE_ADDRESS` in the server's `.env`. UAT leaves it out and gets its own address by default.
 
@@ -30,7 +30,7 @@ Database migrations run by themselves when the backend starts (`Workers__Enabled
 
 ### A. In GitHub: Settings > Environments > New environment `production`
 
-Turn on **Required reviewers** (yourself), so a push waits for your approval before anything reaches production.
+Turn on **Required reviewers** (yourself), so a push waits for your approval before anything reaches production. Also set **Deployment branches and tags** to "Selected branches" with `main`, so no other branch can deploy to production.
 
 **Secret** (environment secret):
 
@@ -127,7 +127,7 @@ sshd -t && systemctl reload ssh
 
 **State of the production server (2 January 2027):** this setup is done on `147.79.71.203` (Ubuntu 26.04 LTS, Docker 29 and Compose 5), with the `.env` created (secrets generated on the server, the values marked `CHANGE_ME` still to be filled in by the owner) and a daily backup at 02:30 (`~/backup.sh`, 14 days kept in `~/backups`; it only works once the stack has run once, and it still needs copying off the server).
 
-Then, as `deploy`: `mkdir ~/fletchwisee`, create `~/fletchwisee/.env` (section B) and `chmod 600` it. The first push to `prod` does the rest. Check that the point where you log in as `deploy` works **before** you turn off root login and passwords, or you lock yourself out (Hostinger's browser console is the way back in).
+Then, as `deploy`: `mkdir ~/fletchwisee`, create `~/fletchwisee/.env` (section B) and `chmod 600` it. The first push to `main` does the rest. Check that the point where you log in as `deploy` works **before** you turn off root login and passwords, or you lock yourself out (Hostinger's browser console is the way back in).
 
 ## Backups
 
@@ -142,8 +142,8 @@ Make `~/backups` first, copy it to storage outside the VPS, and try a restore on
 
 ## Running and rolling back
 
-- **Push** (or merge) to `prod`: the run waits for your approval, then starts. Watch it in the repository's Actions tab. A first run takes about 8 minutes, later ones 3 to 5.
+- **Push** (or merge) to `main`: the run waits for your approval, then starts. Watch it in the repository's Actions tab. A first run takes about 8 minutes, later ones 3 to 5.
 - **By hand:** the *Run workflow* button, once the workflow file is on the default branch.
-- **A bad release:** push the previous commit to `prod` (or re-run the last good run). Migrations are not undone, so a release with a migration needs a new migration to go back.
+- **A bad release:** revert the commit on `main` (a new run deploys the reverted code), or re-run the last good run from the Actions tab. Migrations are not undone, so a release with a migration needs a new migration to go back.
 - **One run at a time.** A second push waits for the first.
 - **Teardown:** delete the environment `production` with its secret and variables, the deploy key from the server's `authorized_keys`, and then the VPS.
