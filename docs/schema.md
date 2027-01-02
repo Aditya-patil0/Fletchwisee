@@ -1,6 +1,6 @@
 # Database schema
 
-PostgreSQL 16, accessed only through EF Core (Npgsql). 26 tables, created by 24 migrations. This is the v2 schema for the 3-worker flow.
+PostgreSQL 16, accessed only through EF Core (Npgsql). 26 tables, created by 26 migrations. This is the v2 schema for the 3-worker flow.
 
 Flow diagrams are in [flows.md](flows.md).
 
@@ -39,10 +39,10 @@ Source of truth in code: entities in `backend/src/JobAlert.Core/Entities/`, mapp
 | 16 | payments | BillingAndAudit, BillingWebhook | Billing | Payment records, one per Razorpay payment |
 | 17 | audit_log | BillingAndAudit | Audit | Admin changes with before and after |
 | 18 | user_jobs | ProfileAndDashboard | Jobs | Jobs a user saved or marked as applied |
-| 19 | webhook_events | BillingWebhook | Billing | Ids of Razorpay webhooks already handled |
+| 19 | webhook_events | BillingWebhook | Billing | Every Razorpay webhook event: id, type, time, payment, status, attempts, note |
 | 20 | admin_alerts | AdminAlerts | Audit | Alerts already emailed to the admins, one per key |
 | 21 | app_limits | AppLimits | Settings | Admin-set limits on what a user may enter in the profile |
-| 22 | billing_checkouts | BillingCheckouts | Billing | The subscription each user last started to pay for |
+| 22 | payment_refunds | PaymentEventsFailuresRefunds | Billing | Refunds Razorpay reported, one per refund id |
 | 23 | job_apis | JobSearchApis, JobSources2 | Settings (seed) | The job sources: switch, encrypted keys, searches per run, monthly limit, last run |
 | 24 | job_search_settings | JobSearchApis | Settings (seed) | What the job search APIs are asked for. One row |
 | 25 | job_api_calls | JobSources2 | Settings (log) | How many calls each job search API got in each month |
@@ -67,7 +67,7 @@ Source of truth in code: entities in `backend/src/JobAlert.Core/Entities/`, mapp
 | `AdminAlerts` | Creates `admin_alerts` with a unique index on `key` and an index on `sent_at`. `Down` drops it |
 | `SeedCompanies` | Data only. Inserts 48 companies with a Greenhouse board (34 product-based, 14 startups; none Service-based or GCC) with `ON CONFLICT DO NOTHING`, so a company with the same name or slug is left as it is. `Down` deletes only those slugs that were never fetched (`last_fetched_at` is null) and have no `created_by`, so a company with jobs stays |
 | `AppLimits` | Creates `app_limits` (key, value, updated_at) with a CHECK that the value is not negative. No rows are inserted: the defaults live in the API. `Down` drops the table |
-| `BillingCheckouts` | Creates `billing_checkouts`. `Down` drops it |
+| `BillingCheckouts` | Created `billing_checkouts` (dropped again by `PaymentEventsFailuresRefunds`) |
 | `SeedIndiaHiringCompanies` | Data only. Inserts 10 more companies with a Greenhouse board and open jobs in India (Pure Storage, Rubrik, Netskope, Druva, 6sense, Tide, Sumo Logic, New Relic, JFrog, ZoomInfo; 9 product-based, 1 startup), because most of the `SeedCompanies` list hires in the US and Europe. Same rules as `SeedCompanies`: `ON CONFLICT DO NOTHING`, and `Down` deletes only never-fetched rows without a `created_by` |
 | `JobSearchApis` | Creates `job_apis` and `job_search_settings` with their first values. Adds `jobs.source` (existing jobs: `greenhouse`), the company type `other`, and `api` to the values of `companies.ats_type`. Adds the roles Data / Business Analyst and AI Engineer (`ON CONFLICT DO NOTHING`, so a role an admin already made stays as it is) and matches the jobs of the last 30 days with them. `Down` deletes the jobs and companies the APIs brought and the two tables, saved keys included; the two roles stay, because users may follow them |
 | `JobSources2` | `companies`: adds `ats_host` and `ats_site` (Workday), allows the board types `lever`, `ashby`, `smartrecruiters` and `workday`, and makes `(ats_type, ats_slug, ats_site)` unique instead of `(ats_type, ats_slug)`. `job_apis`: adds `monthly_limit`, the status `limit`, and rows for the four boards and `bright_data` (55 searches per run); sets the monthly limits; Adzuna goes from 40 to 25 searches per run where it was still 40. Creates `job_api_calls`. `Down` keeps the companies of the new boards as `api` companies with their jobs, deletes the five rows (with the Bright Data key) and the counts, and puts Adzuna's 25 back to 40 |
@@ -77,6 +77,8 @@ Source of truth in code: entities in `backend/src/JobAlert.Core/Entities/`, mapp
 | `AllowOnDemandSlot` | `notification_schedule.slot_type` also allows `on_demand`. `Down` deletes the on-demand rows first (their emails keep their slot type), then puts the old rule back |
 | `WidenJobMatching` | Adds `jobs.remote_countries`. Adds the role Software Engineer and more title keywords for five others, without touching what an admin changed, and matches the jobs of the last 30 days again. `Down` drops the column only |
 | `BillingWebhook` | `payments`: `user_id` becomes nullable (a payment nobody was matched to), adds `email` and `provider_subscription_id`. Creates `webhook_events`. `Down` deletes payments without a user |
+| `PaymentEventsFailuresRefunds` | Payment links only. `payments`: adds `failure_code`, `failure_reason`, `failed_at`, `last_event_at`, `failure_notice_sent_at` and the CHECK `ck_payments_status` (failed, review, captured, partially_refunded, refunded). `webhook_events`: adds `event_type`, `event_created_at`, `payment_id`, `status` (CHECK; old rows become `processed`), `attempts`, `note`, `processed_at`. Creates `payment_refunds`; drops `billing_checkouts`. `Down` recreates `billing_checkouts` empty |
+| `WidenPaymentStatus` | `payments.status` from 16 to 20 characters, because `partially_refunded` is 18. `Down` turns those rows back to `captured` first |
 
 Rules: migrations are generated with `dotnet ef migrations add <Name> --project src/JobAlert.Infrastructure --startup-project src/JobAlert.Api` from `backend/`, committed, and applied by the startup recovery service (`Database.MigrateAsync()`). Never edit a migration that has already been committed; add a new one. No hand-run SQL against a shared database.
 
@@ -304,7 +306,7 @@ id uuid PK; user_id (FK users, CASCADE); plan_id (FK plans); status CHECK in ('a
 
 ## 16. payments
 
-id uuid PK; subscription_id (FK subscriptions, SET NULL); user_id (FK users, CASCADE, NULL for a payment nobody was matched to); provider_subscription_id; email; provider_payment_id varchar(100) UNIQUE (makes webhooks idempotent); amount_paise int CHECK >= 0; currency char(3) default 'INR'; status varchar(16), `captured` or `review` (not applied to a plan); paid_at; receipt_sent_at (when the receipt email was claimed; null until then); raw_payload jsonb; created_at.
+id uuid PK; subscription_id (FK subscriptions, SET NULL); user_id (FK users, CASCADE, NULL for a payment nobody was matched to); provider_subscription_id; email; provider_payment_id varchar(100) UNIQUE (makes webhooks idempotent); amount_paise int CHECK >= 0; currency char(3) default 'INR'; status varchar(20) (CHECK: `captured`, `review` (not applied to a plan), `failed`, `partially_refunded`, `refunded`; a payment only moves up in that order); failure_code, failure_reason, failed_at (for `failed`); last_event_at (Razorpay time of the last event applied); failure_notice_sent_at (claim of the failure email); paid_at; receipt_sent_at (when the receipt email was claimed; null until then); raw_payload jsonb; created_at.
 
 ## 17. audit_log
 
@@ -314,9 +316,9 @@ id bigint PK; actor_user_id (FK users, SET NULL); action varchar(100), for examp
 
 `user_id` uuid (FK users, CASCADE), `job_id` bigint (FK jobs, CASCADE), `is_saved` boolean, `applied_at` timestamptz (NULL if not applied), `created_at`. PK `(user_id, job_id)`, index `(job_id)`. CHECK `ck_user_jobs_marked`: a row is saved, applied, or both. The app deletes it when neither is true any more.
 
-## 22. billing_checkouts
+## 22. payment_refunds
 
-`user_id` uuid PK (FK users, CASCADE), `provider_plan_id` varchar(100), `provider_subscription_id` varchar(100), `created_at` timestamptz default now(). One row per user, replaced when they start to pay for another subscription, so a second tab gets the same one. Whether it was paid is asked at Razorpay, not stored here.
+`provider_refund_id` varchar(100) PK, `provider_payment_id` varchar(100) (not a foreign key: a refund can arrive before its payment), `payment_id` uuid null (FK payments, SET NULL; set when the payment is known), `amount_paise` int CHECK >= 0, `currency`, `status` (`created`, `processed`, `failed`), `speed`, `event_created_at` (Razorpay's time of the last applied event), `raw_payload` jsonb, `created_at`, `updated_at`. Indexes on `provider_payment_id` and `payment_id`. Kept like payments.
 
 ## Seed data
 
@@ -342,7 +344,7 @@ Companies: `SeedCompanies` and `SeedIndiaHiringCompanies` add a starter list (58
 
 | Child | Parent | On delete |
 |-------|--------|-----------|
-| user_preferences, user_roles, user_company_types, notification_schedule, email_deliveries, user_job_deliveries, user_jobs, subscriptions, payments, billing_checkouts, otp_challenges | users | CASCADE |
+| user_preferences, user_roles, user_company_types, notification_schedule, email_deliveries, user_job_deliveries, user_jobs, subscriptions, payments, otp_challenges | users | CASCADE |
 | user_roles | roles | RESTRICT |
 | job_roles | roles | CASCADE |
 | job_roles, user_job_deliveries, user_jobs | jobs | CASCADE |
@@ -370,7 +372,7 @@ email_deliveries
 
 ## 19. webhook_events
 
-`id` varchar(100) PK (the Razorpay event id from `X-Razorpay-Event-Id`), `received_at` timestamptz default now(). A repeated event fails the insert and is ignored. Written in the same save as what the event changed.
+`id` varchar(100) PK (the Razorpay event id from `X-Razorpay-Event-Id`, or `body-` and a hash of the body), `received_at`, `event_type`, `event_created_at` (Razorpay's time), `payment_id`, `status` (CHECK: `received`, `processed`, `ignored`, `failed`), `attempts`, `note` (why ignored or failed), `processed_at`. The row is inserted first, so a second request with the same id is refused; it is marked in the same save as what the event changed. Deleted after `Cleanup:WebhookEventDays` (90).
 
 ## 20. admin_alerts
 

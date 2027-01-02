@@ -36,6 +36,8 @@ public class ReceiptWorker(IServiceScopeFactory scopeFactory, ILogger<ReceiptWor
             using var scope = scopeFactory.CreateScope();
             var sent = await scope.ServiceProvider.GetRequiredService<PaymentReceipts>().RunAsync(ct);
             if (sent > 0) logger.LogInformation("Receipts: {Count} sent", sent);
+            var told = await scope.ServiceProvider.GetRequiredService<PaymentFailureNotices>().RunAsync(ct);
+            if (told > 0) logger.LogInformation("Failed payment notices: {Count} sent", told);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {

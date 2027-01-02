@@ -36,9 +36,6 @@ public class ApiFactory(string connectionString, string environment = "Developme
     /// <summary>The emails the API sent.</summary>
     public FakeEmailSender Emails { get; } = new();
 
-    /// <summary>Razorpay, replaced: it remembers what it was asked and answers with ids it makes up.</summary>
-    public FakePayments Payments { get; } = new();
-
     /// <summary>The job boards that exist, by slug, with the number of jobs each has. Others answer "not found".</summary>
     public Dictionary<string, int> Boards { get; } = new() { ["stripe"] = 3 };
 
@@ -56,17 +53,11 @@ public class ApiFactory(string connectionString, string environment = "Developme
         builder.UseSetting("Email:FromAddress", "alerts@example.com");
         builder.UseSetting("Email:MessageIdDomain", "example.com");
         builder.UseSetting("Proxy:TrustedNetworks", "172.16.0.0/12, 192.168.0.0/16");
-        builder.UseSetting("Razorpay:KeyId", "rzp_test_key");
-        builder.UseSetting("Razorpay:KeySecret", "rzp-test-secret");
         builder.UseSetting("Razorpay:WebhookSecret", WebhookSecret);
-        builder.UseSetting("Razorpay:Plans:pro", "plan_pro_test");
-        builder.UseSetting("Razorpay:Plans:premium", "plan_premium_test");
-        builder.UseSetting("Razorpay:Plans:pro_yearly", "plan_pro_yearly_test");
         builder.UseSetting("App:PublicUrl", "https://fletchwisee.example/");
         builder.ConfigureTestServices(services => services
             .AddSingleton<IGoogleTokenVerifier>(new FakeGoogle(Accounts))
             .AddSingleton<IEmailSender>(Emails)
-            .AddSingleton<IPaymentProvider>(Payments)
             .AddSingleton<IJobSource>(new FakeBoards(Boards))
             .AddSingleton<IStartupFilter, PeerAddress>()
             .AddHttpClient<JobSearchHttp>().ConfigurePrimaryHttpMessageHandler(() => new FakeSearch(this)));
@@ -132,56 +123,6 @@ public class ApiFactory(string connectionString, string environment = "Developme
         {
             Sent.Add(email);
             return Task.FromResult(Result);
-        }
-    }
-
-    public sealed class FakePayments : IPaymentProvider
-    {
-        public List<(string ProviderPlanId, Guid UserId, string PlanCode)> Created { get; } = [];
-        public List<string> Cancelled { get; } = [];
-        public bool Fails { get; set; }
-
-        public Task<string> CreateSubscriptionAsync(string providerPlanId, Guid userId, string planCode, CancellationToken cancellationToken)
-        {
-            if (Fails) throw new PaymentProviderException("down");
-            lock (Created)
-            {
-                Created.Add((providerPlanId, userId, planCode));
-                return Task.FromResult("sub_test_" + Created.Count);
-            }
-        }
-
-        public Task CancelAtPeriodEndAsync(string subscriptionId, CancellationToken cancellationToken)
-        {
-            if (Fails) throw new PaymentProviderException("down");
-            Cancelled.Add(subscriptionId);
-            return Task.CompletedTask;
-        }
-
-        public List<string> EndedNow { get; } = [];
-
-        /// <summary>What the provider reports about a subscription. One made by this fake is "created" until set here.</summary>
-        public Dictionary<string, string> Statuses { get; } = [];
-
-        /// <summary>When set, ending a subscription now is refused, and this is what the provider reports about it.</summary>
-        public string? StatusWhenEndingRefused { get; set; }
-
-        /// <summary>The end of the paid period the provider reports.</summary>
-        public DateTimeOffset? PeriodEnd { get; set; }
-
-        public Task<ProviderSubscription> GetSubscriptionAsync(string subscriptionId, CancellationToken cancellationToken) =>
-            Fails || Statuses.GetValueOrDefault(subscriptionId) == "unknown"
-                ? throw new PaymentProviderException("down")
-                : Task.FromResult(new ProviderSubscription(
-                    StatusWhenEndingRefused ?? (EndedNow.Contains(subscriptionId) ? "cancelled" : Statuses.GetValueOrDefault(subscriptionId)
-                        ?? (subscriptionId.StartsWith("sub_test_") ? "created" : "halted")),
-                    PeriodEnd?.AddDays(-30), PeriodEnd));
-
-        public Task CancelNowAsync(string subscriptionId, CancellationToken cancellationToken)
-        {
-            if (Fails || StatusWhenEndingRefused is not null) throw new PaymentProviderException("down");
-            EndedNow.Add(subscriptionId);
-            return Task.CompletedTask;
         }
     }
 

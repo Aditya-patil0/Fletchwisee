@@ -10,9 +10,9 @@ namespace JobAlert.Api.Admin;
 /// </summary>
 public record PaymentRow(
     Guid Id, DateTimeOffset At, Guid? UserId, string? User, string? Email, int AmountPaise, string Currency,
-    string Status, string? Plan, string ProviderPaymentId, string? ProviderSubscriptionId);
+    string Status, string? Plan, string ProviderPaymentId, string? ProviderSubscriptionId, string? FailureReason = null);
 
-/// <param name="Status">captured or review. Empty means all.</param>
+/// <param name="Status">captured, review, failed, partially_refunded or refunded. Empty means all.</param>
 public record PaymentFilter(string? Status, int? Page, int? PageSize);
 
 /// <summary>Every payment Razorpay reported, newest first. Two queries per page, whatever the number of payments.</summary>
@@ -38,7 +38,7 @@ public sealed class PaymentAdmin(AppDbContext db)
             select new PaymentRow(
                 p.Id, p.PaidAt ?? p.CreatedAt, p.UserId, user == null ? null : user.FullName ?? user.Email,
                 user == null ? p.Email : user.Email, p.AmountPaise, p.Currency, p.Status,
-                plan == null ? null : plan.Code, p.ProviderPaymentId, p.ProviderSubscriptionId))
+                plan == null ? null : plan.Code, p.ProviderPaymentId, p.ProviderSubscriptionId, p.FailureReason))
             .Skip(skip).Take(take).ToListAsync(ct);
 
         return new Page<PaymentRow>(rows, total);

@@ -139,8 +139,7 @@ Start from `.env.example`. The server's file was created by the setup, with the 
 | `Email__WebhookKey` | Random (`openssl rand -hex 24`). It is the secret in the Brevo webhook address |
 | `Send__DailyLimit` | What the Brevo plan allows a day (300 on the free plan) |
 | `Business__Name`, `Business__Email`, `Business__Phone`, `Business__Address` | The real business details (they also appear as the seller on receipts) |
-| `Razorpay__KeyId`, `Razorpay__KeySecret`, `Razorpay__WebhookSecret` | **Live** keys and the webhook secret. Payments stay off until all three are real |
-| `Razorpay__Plans__*` | Empty: plans are bought through the payment pages, not Razorpay subscriptions |
+| `Razorpay__WebhookSecret` | The secret of the **Live** webhook. Payments stay off until it is real. Only the webhook secret is used: `Razorpay__KeyId`, `__KeySecret` and `__Plans__*` are no longer read (plans are bought through the payment pages). The webhook is `https://fletchwisee.tech/api/billing/razorpay/webhook` with the events `payment.captured`, `payment.failed`, `refund.created`, `refund.processed`, `refund.failed` and `refund.speed_changed` |
 | `Billing__Gstin`, `Billing__State` | Empty GSTIN until the business has one; `Maharashtra` |
 
 After editing the file, apply it with `docker compose -f docker-compose.yml -f docker-compose.aws.yml up -d` in `~/fletchwisee` (containers whose settings changed are recreated). A change of `POSTGRES_PASSWORD` alone does not change the password inside an existing database.

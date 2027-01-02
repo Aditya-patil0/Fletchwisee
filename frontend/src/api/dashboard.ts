@@ -21,28 +21,20 @@ export interface RecentAlert {
   jobCount: number;
 }
 
-/** What can be bought, and the paid plan that is running. */
+/** The paid plan that is running, and the plans with their limits. Plans are bought through payment links. */
 export interface Billing {
-  /** Plans that can be bought monthly now. Empty while payments are not set up. */
-  availablePlans: string[];
-  /** Plans that can also be bought for a year. */
-  availableYearlyPlans?: string[];
-  /** A year costs this many months of the monthly price. */
-  yearlyPriceMonths?: number;
   /** Every active plan with its price and limits, from the `plans` table. Kept in `data/plans.ts`. */
   plans?: PlanLimits[];
   subscription: {
     plan: string;
-    /** A cancelled plan runs to the end of the period that was paid for. */
+    /** A paid plan runs to the end of the period that was paid for and does not renew. */
     status: 'active' | 'past_due' | 'cancelled';
     periodEnd: string;
     cancelAtPeriodEnd: boolean;
-    /** How often it renews. */
-    period?: 'monthly' | 'yearly';
   } | null;
 }
 
-export const NO_BILLING: Billing = { availablePlans: [], subscription: null };
+export const NO_BILLING: Billing = { subscription: null };
 
 /** Everything the app shows after sign-in. One call loads all of it. */
 export interface Dashboard {

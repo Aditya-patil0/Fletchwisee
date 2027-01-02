@@ -298,33 +298,37 @@ sequenceDiagram
     end
 ```
 
-### Buying a paid plan
+### Paying for a plan, a failed payment, a refund
 
-Built. The browser never changes the plan: Razorpay's webhook does, and the page waits until the dashboard shows it. The payment page opens from "Upgrade to Pro" on the Plan tab, or straight after onboarding when Pro or Premium was chosen on the plan step.
+Built. The user pays on a Razorpay payment page; Razorpay's webhook is the only thing that changes a plan. The Upgrade button on the Plan tab (or the end of onboarding) shows "Use the same email to pay" and then opens the page.
 
 ```mermaid
 sequenceDiagram
     actor U as User
-    participant FE as Frontend (our payment page)
-    participant API as JobAlert.Api
-    participant RZ as Razorpay
+    participant FE as Frontend
+    participant RZ as Razorpay payment page
+    participant API as JobAlert.Api (webhook)
     participant DB as PostgreSQL
-    U->>FE: Upgrade to Pro, then Pay
-    FE->>API: POST /api/billing/subscribe
-    API->>RZ: create subscription (notes: user id, plan code),<br/>or take the unpaid one started before (billing_checkouts)
-    API-->>FE: key id and subscription id
-    FE->>RZ: open Razorpay checkout, user pays
-    RZ-->>FE: paid (not trusted)
-    RZ->>API: webhook subscription.charged (signed)
-    API->>API: check signature and amount
-    API->>DB: payment, subscription, users.plan_id, audit, in one save
-    loop every 2 s, up to 90 s
-        FE->>API: GET /api/dashboard
+    U->>FE: Upgrade, OK
+    FE->>RZ: opens the payment page
+    U->>RZ: pays (or the payment fails)
+    RZ->>API: webhook payment.captured or payment.failed (signed)
+    API->>API: check signature
+    API->>DB: claim the event id in webhook_events (a repeat stops here)
+    alt captured, payer email = a user, amount = a plan price
+        API->>DB: payment captured, 30 day subscription (cancelled, no renewal), users.plan_id, audit, event processed, in one save
+    else captured, no match
+        API->>DB: payment review, no plan; an admin sets it on the Users page
+    else failed
+        API->>DB: payment failed with the reason, audit; the plan is not touched
     end
-    API-->>FE: plan is Pro
+    Note over API,DB: ReceiptWorker emails the receipt, or the failure notice, within a minute
+    U->>FE: comes back, or refreshes
+    FE->>API: GET /api/dashboard
+    API-->>FE: the new plan
 ```
 
-Within a minute of the payment, `ReceiptWorker` emails the user a receipt. After the paid period, `BillingExpiryWorker` (or the cancel webhook) returns the user to Free. Cancelling stops renewal at Razorpay and keeps the plan to the end of the period. A renewal that is not paid within 2 days is ended at Razorpay too. The plan of a user an admin disabled does not renew.
+Events may arrive twice or out of order: a repeat of an event id changes nothing, and a payment only moves up (`failed`, then `captured`, then `partially_refunded`, then `refunded`), so a late `payment.failed` never lowers a captured payment. `refund.*` events are stored in `payment_refunds` and set the payment's status; the plan is not changed by a refund yet. After 30 days `BillingExpiryWorker` returns the user to Free.
 
 ### Changing a slot time or pausing alerts
 

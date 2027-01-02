@@ -60,7 +60,7 @@ public class DataCleanupTests(PostgresFixture pg)
             new AuditLog { Action = "update", EntityType = "company", EntityId = "1", CreatedAt = Now.AddDays(-366) },
             new AuditLog { Action = "update", EntityType = "company", EntityId = "1", CreatedAt = Now.AddDays(-30) });
         db.WebhookEvents.AddRange(
-            new WebhookEvent { Id = "evt_old", ReceivedAt = Now.AddDays(-31) },
+            new WebhookEvent { Id = "evt_old", ReceivedAt = Now.AddDays(-91) },
             new WebhookEvent { Id = "evt_new", ReceivedAt = Now.AddDays(-1) });
         await db.SaveChangesAsync();
         return (db, user.Id);

@@ -31,10 +31,10 @@ public class AppDbContext : DbContext
     public DbSet<UserJobDelivery> UserJobDeliveries => Set<UserJobDelivery>();
 
     public DbSet<Subscription> Subscriptions => Set<Subscription>();
-    public DbSet<BillingCheckout> BillingCheckouts => Set<BillingCheckout>();
     public DbSet<Payment> Payments => Set<Payment>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<WebhookEvent> WebhookEvents => Set<WebhookEvent>();
+    public DbSet<PaymentRefund> PaymentRefunds => Set<PaymentRefund>();
     public DbSet<AdminAlert> AdminAlerts => Set<AdminAlert>();
     public DbSet<AppLimit> AppLimits => Set<AppLimit>();
     public DbSet<OtpChallenge> OtpChallenges => Set<OtpChallenge>();

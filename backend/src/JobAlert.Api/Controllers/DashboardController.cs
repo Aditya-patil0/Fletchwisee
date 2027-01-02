@@ -17,7 +17,7 @@ public record JobMarksRequest([Required] bool? Saved, [Required] bool? Applied);
 /// <summary>The signed-in user's dashboard: one call to load it, and one for each change.</summary>
 [ApiController]
 public class DashboardController(
-    AppDbContext db, DashboardReader reader, ProfileWriter writer, OnDemandAlerts onDemand, BillingService billing, SessionCookie session) : ControllerBase
+    AppDbContext db, DashboardReader reader, ProfileWriter writer, OnDemandAlerts onDemand, SessionCookie session) : ControllerBase
 {
     private const int MarkAttempts = 3;
 
@@ -109,8 +109,8 @@ public class DashboardController(
     }
 
     /// <summary>
-    /// Deletes the account with everything that belongs to it, and signs out. A paid plan is ended at Razorpay first;
-    /// 502 with the reason, and nothing deleted, if that fails. 409 for the only admin.
+    /// Deletes the account with everything that belongs to it, and signs out. A paid plan is paid on a payment page and never renews,
+    /// so nothing has to be ended at Razorpay first. 409 for the only admin.
     /// </summary>
     [HttpDelete("api/me")]
     public async Task<IActionResult> DeleteAccount(CancellationToken ct)
@@ -120,10 +120,6 @@ public class DashboardController(
         if (User.IsInRole("admin") && !await db.Users.AnyAsync(u => u.Id != userId && u.Role == "admin" && u.IsActive, ct))
             return Problem(statusCode: StatusCodes.Status409Conflict,
                 title: "You are the only admin. Make someone else an admin first, then delete your account.");
-
-        // A paid plan is ended at Razorpay first; otherwise it would keep charging someone who has no account.
-        if (await billing.EndSubscriptionsForDeletionAsync(userId, ct) is { } problem)
-            return Problem(statusCode: StatusCodes.Status502BadGateway, title: problem);
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         // The activity log keeps that something was changed, but not the name and email in its snapshots.

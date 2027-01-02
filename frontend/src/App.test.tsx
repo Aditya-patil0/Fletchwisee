@@ -80,6 +80,7 @@ describe('App', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
   })
 
   it('opens on the sign-in screen without a session', async () => {
@@ -247,7 +248,6 @@ describe('App', () => {
       ...FINISHED,
       user: { ...FINISHED.user, plan: 'premium' },
       billing: {
-        availablePlans: [],
         subscription: null,
         plans: [
           { code: 'free', name: 'Free', priceInr: 0, alertsPerDay: 1, jobsPerEmail: 3, onDemand: false },
@@ -273,7 +273,6 @@ describe('App', () => {
       ...FINISHED,
       user: { ...FINISHED.user, plan: 'premium' },
       billing: {
-        availablePlans: [],
         subscription: null,
         plans: [
           { code: 'free', name: 'Free', priceInr: 0, alertsPerDay: 1, jobsPerEmail: 3, onDemand: false },
@@ -387,7 +386,8 @@ describe('App', () => {
   })
 
   it('lets a paid plan be chosen in onboarding and opens its payment page at the end', async () => {
-    const start = apiDashboard({ profile: PROFILE, billing: { availablePlans: ['pro', 'premium'], subscription: null } })
+    const start = apiDashboard({ profile: PROFILE, billing: { subscription: null } })
+    vi.stubEnv('VITE_PAYMENT_LINK_PRO', 'https://rzp.io/rzp/pro-test')
     storeDetails(start)
     window.history.replaceState(null, '', '/onboarding/personal')
     answers['/api/auth/google'] = () => Response.json(start)
@@ -410,11 +410,10 @@ describe('App', () => {
     expect(screen.getByText(/You get Free alerts until the payment goes through/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Continue to pay for Pro' }))
 
-    expect(await screen.findByRole('heading', { name: 'Fletchwisee Pro' })).toBeInTheDocument()
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Use the same email to pay')
     expect(window.location.pathname).toBe('/dashboard/plan')
     expect(sessionStorage.getItem('fletchwisee.planChoice')).toBeNull()
     // Nothing was paid, so the account is still on Free.
-    expect(calledUrls()).not.toContain('/api/billing/subscribe')
   })
 
   it('keeps the form open when saving fails', async () => {
