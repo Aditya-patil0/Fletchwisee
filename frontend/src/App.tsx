@@ -67,7 +67,7 @@ import {
   usePath,
 } from './lib/navigation';
 import { getMaxCompletedStep, type OnboardingRecord } from './lib/onboarding';
-import { withPaymentLinks } from './lib/paymentLinks';
+import { buyablePlans } from './lib/paymentLinks';
 import { loadTheme, saveTheme, type Theme } from './lib/theme';
 
 // Only admins open it, so it is loaded only when one does.
@@ -316,14 +316,6 @@ export default function App() {
     openUser(user, saved, newLists);
   };
 
-  /** A plan was bought or cancelled: the new dashboard replaces the old one, without resetting the page. */
-  const handleBillingChange = ({ user, saved, ...newLists }: Dashboard) => {
-    setAccount(user);
-    setLists(newLists);
-    setSelectedPlan(saved.selectedPlan ?? null);
-    setAlertSlots(saved.alerts?.slots ?? FREE_PLAN_ALERTS.slots);
-  };
-
   const finishSessionCheck = useEffectEvent((dashboard: Dashboard | null) => {
     if (dashboard) openAccount(dashboard);
     setCheckingSession(false);
@@ -403,7 +395,7 @@ export default function App() {
 
   // A paid plan chosen in onboarding that can be bought now: the last step leads to its payment page.
   const paidChoice =
-    planChoice && planChoice !== 'free' && withPaymentLinks(lists.billing.availablePlans).includes(planChoice)
+    planChoice && planChoice !== 'free' && buyablePlans().includes(planChoice)
       ? planChoice
       : null;
 
@@ -649,7 +641,6 @@ export default function App() {
           recentAlerts={lists.recentAlerts}
           onDemandPending={lists.onDemandPending}
           billing={lists.billing}
-          onBillingChange={handleBillingChange}
           checkoutPlan={checkoutAfterOnboarding}
           onCheckoutOpened={() => setCheckoutAfterOnboarding(null)}
           profile={profile}
@@ -874,7 +865,7 @@ export default function App() {
                   <ChoosePlanStep
                     firstName={firstName}
                     selectedPlan={planChoice}
-                    availablePlans={withPaymentLinks(lists.billing.availablePlans)}
+                    availablePlans={buyablePlans()}
                     onSelectPlan={handlePlanSelect}
                     onBack={() => goToStep(2)}
                   />

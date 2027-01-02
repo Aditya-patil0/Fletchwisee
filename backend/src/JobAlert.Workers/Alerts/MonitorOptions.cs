@@ -23,6 +23,9 @@ public class MonitorOptions
     /// <summary>API server errors within <see cref="ApiErrorWindowMinutes"/> that raise an alert.</summary>
     public int ApiErrorThreshold { get; set; } = 5;
 
+    /// <summary>Failed payments in the last hour that raise an alert. A failed payment nobody can be found for is always reported.</summary>
+    public int FailedPaymentThreshold { get; set; } = 5;
+
     public int ApiErrorWindowMinutes { get; set; } = 15;
 
     /// <summary>Local time (Fetch:TimeZone) of the daily report, HH:mm. After the evening slot, so the day is complete.</summary>

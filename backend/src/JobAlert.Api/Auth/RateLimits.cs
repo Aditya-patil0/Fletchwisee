@@ -19,9 +19,6 @@ public class RateLimitOptions
     /// <summary>The admin's job board check, per admin, because each check calls the job board.</summary>
     public int SlugChecksPerMinute { get; set; } = 10;
 
-    /// <summary>Starting a paid plan, per user, because each start creates a subscription at Razorpay.</summary>
-    public int SubscribesPerMinute { get; set; } = 5;
-
     /// <summary>Asking for and checking confirmation codes, per user. Each ask sends an email.</summary>
     public int OtpPerMinute { get; set; } = 10;
 }
@@ -38,9 +35,6 @@ public static class RateLimits
     /// <summary>For endpoints that call an outside service on each request: the board check and the test of a job API.</summary>
     public const string SlugCheck = "slug-check";
 
-    /// <summary>For starting a paid plan, which creates a Razorpay subscription each time.</summary>
-    public const string Subscribe = "subscribe";
-
     /// <summary>For the confirmation code calls (<c>/api/otp</c>), which send an email.</summary>
     public const string Otp = "otp";
 
@@ -50,7 +44,7 @@ public static class RateLimits
     {
         services.AddOptions<RateLimitOptions>()
             .Bind(configuration.GetSection(RateLimitOptions.SectionName))
-            .Validate(o => o.PerMinute > 0 && o.SignInPerMinute > 0 && o.SlugChecksPerMinute > 0 && o.SubscribesPerMinute > 0 && o.OtpPerMinute > 0,
+            .Validate(o => o.PerMinute > 0 && o.SignInPerMinute > 0 && o.SlugChecksPerMinute > 0 && o.OtpPerMinute > 0,
                 "RateLimits values must be at least 1.")
             .ValidateOnStart();
 
@@ -62,7 +56,6 @@ public static class RateLimits
                     : Fixed(KeyOf(context), Options(context).PerMinute));
             o.AddPolicy(SignIn, context => Fixed("ip:" + context.GetClientAddress(), Options(context).SignInPerMinute));
             o.AddPolicy(SlugCheck, context => Fixed(KeyOf(context), Options(context).SlugChecksPerMinute));
-            o.AddPolicy(Subscribe, context => Fixed(KeyOf(context), Options(context).SubscribesPerMinute));
             o.AddPolicy(Otp, context => Fixed(KeyOf(context), Options(context).OtpPerMinute));
             o.OnRejected = async (rejected, ct) =>
             {

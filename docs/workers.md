@@ -46,8 +46,8 @@ Registration order (in `ServiceCollectionExtensions.AddJobAlertWorkers`): recove
 | `Prepare` | `IntervalSec` 60, `BatchSize` 50, `CutoffHours` 48, `MaxJobsPerEmail` 40, `MaxAttempts` 3, `BackoffMinutes` [1, 5, 15], `SendWhenNoJobs` true |
 | `Send` | `IntervalSec` 150, `BatchSize` 20, `RatePerSec` 10, `MaxAttempts` 5, `BackoffMinutes` [1, 5, 15, 30, 60] (last value repeats), `DailyLimit` 300, `MaxAgeHours` 3 |
 | `Email` | `Provider` (Brevo), `FromAddress`, `FromName`, `MessageIdDomain`, `Smtp`: `Host` smtp-relay.brevo.com, `Port` 587, `SecureSocketOptions` StartTls, `Username`, `Password` (SMTP key), `TimeoutSec` 30. Secrets come from `Email__Smtp__Username` and `Email__Smtp__Password` |
-| `Cleanup` | `IntervalHours` 24, `BatchSize` 2000, `ClosedJobDays` 30, `EmailDays` 180, `FetchRunDays` 90, `AuditDays` 365, `WebhookEventDays` 30, `AdminAlertDays` 90, `OtpHours` 24, `OtpFlagMinutes` 15 (keep equal to `Otp:FlagMinutes`). 0 or less keeps that table forever |
-| `Monitor` | `IntervalMinutes` 5, `GraceMinutes` 30, `FetchStuckMinutes` 60, `BacklogMinutes` 30, `FailedEmailThreshold` 10, `ApiErrorThreshold` 5, `ApiErrorWindowMinutes` 15, `DailyReportTime` 21:00 (in `Fetch:TimeZone`) |
+| `Cleanup` | `IntervalHours` 24, `BatchSize` 2000, `ClosedJobDays` 30, `EmailDays` 180, `FetchRunDays` 90, `AuditDays` 365, `WebhookEventDays` 90, `AdminAlertDays` 90, `OtpHours` 24, `OtpFlagMinutes` 15 (keep equal to `Otp:FlagMinutes`). 0 or less keeps that table forever |
+| `Monitor` | `IntervalMinutes` 5, `GraceMinutes` 30, `FetchStuckMinutes` 60, `BacklogMinutes` 30, `FailedEmailThreshold` 10, `FailedPaymentThreshold` 5, `ApiErrorThreshold` 5, `ApiErrorWindowMinutes` 15, `DailyReportTime` 21:00 (in `Fetch:TimeZone`) |
 | `Recovery` | `StuckAfterMinutes` 15, `StaleAfterHours` 3, `OrphanRunAfterHours` 1, `MaxAttempts` 3 (schedule rows), `EmailMaxAttempts` 5 (stuck emails, keep equal to `Send:MaxAttempts`) |
 
 Options classes: `FetchOptions`, `PrepareOptions`, `SendOptions`, `RecoveryOptions`, `CleanupOptions`, `MonitorOptions`. The original plan names the recovery keys `StuckMinutes` and `StaleHours`; the repo keeps `StuckAfterMinutes` and `StaleAfterHours`.
@@ -300,11 +300,13 @@ The bounce and complaint webhook is an API endpoint, not a worker (`POST /api/we
 
 ## W4: Billing expiry
 
-Every hour `BillingExpiryWorker` runs `SubscriptionExpiry` (Infrastructure/Billing), in its own scope, catching all exceptions. It first stops the renewal of plans of disabled users at Razorpay. Then it sets a subscription to `expired` and the user back to Free (`PlanChanger`, which also switches off alert times the Free plan does not allow) when a cancelled subscription's paid period has ended, or an active or past-due one is 2 days past its end without a renewal. A webhook normally does this first; the worker catches a lost one. Before an unpaid subscription expires, the worker asks Razorpay about it and ends it there (see [backend-architecture.md](backend-architecture.md#billing)); without Razorpay keys it only changes the tables.
+Every hour `BillingExpiryWorker` runs `SubscriptionExpiry` (Infrastructure/Billing), in its own scope, catching all exceptions. It sets a subscription to `expired` and the user back to Free (`PlanChanger`, which also switches off alert times the Free plan does not allow) when its paid period has ended. Plans come from payment pages and never renew, so it makes no call to Razorpay.
 
 ## W5: Payment receipts
 
 Every minute `ReceiptWorker` runs `PaymentReceipts` in its own scope, catching all exceptions. It reads up to 50 captured payments that have a user, no `receipt_sent_at`, and were stored in the last 2 days, oldest first, with the user, plan and subscription in one query. For each it claims the receipt (an EF Core `ExecuteUpdate` that sets `receipt_sent_at` only where it is still null), then sends one email in the style of the job alerts (`NoticeEmail`, badge the plan's name): a confetti picture (`/email/confetti.gif`, a GIF because mail apps do not run animation code), "Congratulations, {name}!", the bill, the plan, a receipt number (`FW-yyyyMMdd-` and the end of the payment id), the Razorpay payment id, paid on, paid with (UPI, card and so on, from the stored webhook), active till and next payment (only while AutoPay is on), a note that AutoPay is on, a button to `/dashboard` and a link to `/legal/contact` (`App:PublicUrl`). **GST.** With `Billing:Gstin` set the bill shows the taxable value and CGST 9% + SGST 9%, or IGST 18% when the user's city is in another state than `Billing:State`, with "Billed by" `Billing:LegalName`, the GSTIN and `Billing:Address` (`GstSplit` in Core: prices include GST). Without a GSTIN it shows only the total. It is a receipt, not a numbered tax invoice. The email never names a job source. A busy provider (`Transient`) releases the claim, so the next run tries again; a rejected email is not tried again. A crash between the claim and the send loses that receipt rather than risking a second one. It sends nothing while `Email:FromAddress` or `Email:MessageIdDomain` is empty. Receipts are not counted in `Send:DailyLimit` and have no unsubscribe link, because they are not alerts. A payment left for review gets no receipt.
+After the receipts, the same worker runs `PaymentFailureNotices`: one email for each `failed` payment that has a user and no `failure_notice_sent_at`, claimed like a receipt, at most one an hour per user (the others are marked sent without an email). It says the payment did not go through, the reason Razorpay gave, that nothing was charged and the plan is unchanged, and a button to `/dashboard/plan` to try again with the same email.
+
 
 ## W6: Data cleanup
 
@@ -316,7 +318,7 @@ Every minute `ReceiptWorker` runs `PaymentReceipts` in its own scope, catching a
 | `email_deliveries` | `queued_at` older than `EmailDays` and the status is final (sent, failed, bounced, complained). Its `user_job_deliveries` go with it | 180 days |
 | `fetch_runs` | `started_at` older than `FetchRunDays` and not running | 90 days |
 | `audit_log` | `created_at` older than `AuditDays` | 365 days |
-| `webhook_events` | `received_at` older than `WebhookEventDays` | 30 days |
+| `webhook_events` | `received_at` older than `WebhookEventDays` | 90 days |
 | `admin_alerts` | `sent_at` older than `AdminAlertDays` | 90 days |
 | `otp_challenges` | `expires_at` older than `OtpHours`, and not unlocking any more (`verified_at` empty, or older than `OtpFlagMinutes`). Ended codes are kept this long because the "5 codes an hour" limit counts them. See [Confirmation codes](backend-architecture.md#confirmation-codes-otp) | 24 hours |
 
@@ -338,6 +340,7 @@ Never deleted: users, payments, subscriptions, plans, companies with a board, ro
 | Send late | `email_deliveries` `ready` with `next_attempt_at` older than `BacklogMinutes` (also when `Send:DailyLimit` is reached) | once an hour |
 | Emails failing | `FailedEmailThreshold` or more emails queued in the last hour are failed, bounced or complained | once an hour |
 | API errors | `ApiErrorThreshold` or more requests ended in 500 or above within `ApiErrorWindowMinutes`; the email lists the latest five | once an hour |
+| Payments failing | `FailedPaymentThreshold` (5) or more `failed` payments in the last hour, or a failed payment that matched no user | once an hour (spike), once per payment (unmatched) |
 
 **Once per problem.** Each problem has a key (`fetch-missed:morning:2026-12-14`, `send-late:2026-12-14T09`). The monitor stores the key in `admin_alerts` before it sends; the unique index means a second server or a restart never sends it again. When the email reached no admin (the provider is down, email is not set up, or there is no admin), the key is deleted again, so the next check retries it instead of losing the alert. Company failures and failed runs are already emailed by the fetch worker and are not repeated.
 

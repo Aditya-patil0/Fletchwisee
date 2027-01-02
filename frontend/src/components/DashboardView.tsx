@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Bookmark, RotateCw, Search } from 'lucide-react';
 import type { CurrentUser } from '../api/auth';
-import type { Billing, Dashboard, RecentAlert } from '../api/dashboard';
+import type { Billing, RecentAlert } from '../api/dashboard';
 import type { DashboardJob } from '../data/dashboardJobs';
 import { isResumeEnabled } from '../lib/features';
 import { getDailyQuote, partOfDay, type PartOfDay } from '../lib/dailyThought';
@@ -47,8 +47,6 @@ interface DashboardViewProps {
   /** True while an on-demand email was asked for and is not sent yet. */
   onDemandPending?: boolean;
   billing: Billing;
-  /** Called with the new dashboard after a plan was bought or cancelled. */
-  onBillingChange: (dashboard: Dashboard) => void;
   /** A paid plan whose payment page the Plan tab opens once, right after onboarding. */
   checkoutPlan?: PlanId | null;
   onCheckoutOpened?: () => void;
@@ -118,7 +116,6 @@ export function DashboardView({
   recentAlerts,
   onDemandPending = false,
   billing,
-  onBillingChange,
   checkoutPlan = null,
   onCheckoutOpened,
   profile,
@@ -578,9 +575,7 @@ export function DashboardView({
               theme={theme}
               plan={plan}
               email={profile.email}
-              fullName={profile.fullName}
               billing={billing}
-              onBillingChange={onBillingChange}
               checkoutPlan={checkoutPlan}
               onCheckoutOpened={onCheckoutOpened}
             />

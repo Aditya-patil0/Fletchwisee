@@ -33,7 +33,6 @@ public static class DependencyInjection
         services.AddSingleton<Monitoring.ApiErrorLog>();
 
         services.AddOptions<RazorpayOptions>().Bind(configuration.GetSection(RazorpayOptions.SectionName));
-        services.AddHttpClient<IPaymentProvider, RazorpayClient>();
         services.AddScoped<PlanChanger>();
         services.AddScoped<SubscriptionExpiry>();
 

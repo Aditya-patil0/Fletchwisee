@@ -34,29 +34,18 @@ internal class SubscriptionConfiguration : IEntityTypeConfiguration<Subscription
     }
 }
 
-internal class BillingCheckoutConfiguration : IEntityTypeConfiguration<BillingCheckout>
-{
-    public void Configure(EntityTypeBuilder<BillingCheckout> b)
-    {
-        b.ToTable("billing_checkouts");
-        b.HasKey(x => x.UserId);
-        b.Property(x => x.ProviderPlanId).HasMaxLength(100).IsRequired();
-        // Two tabs may replace the row at once: the second one sees that it changed.
-        b.Property(x => x.ProviderSubscriptionId).HasMaxLength(100).IsRequired().IsConcurrencyToken();
-        b.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
-
-        b.HasOne<User>().WithOne().HasForeignKey<BillingCheckout>(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
-    }
-}
-
 internal class PaymentConfiguration : IEntityTypeConfiguration<Payment>
 {
     public void Configure(EntityTypeBuilder<Payment> b)
     {
+        var statuses = string.Join(", ", PaymentStatus.All.Select(s => $"'{s}'"));
         b.ToTable("payments", t =>
         {
             t.HasCheckConstraint("ck_payments_amount_paise", "amount_paise >= 0");
+            t.HasCheckConstraint("ck_payments_status", $"status IN ({statuses})");
         });
+        b.Property(x => x.FailureCode).HasMaxLength(100);
+        b.Property(x => x.FailureReason).HasMaxLength(500);
 
         b.HasKey(x => x.Id);
         b.Property(x => x.Id).HasDefaultValueSql("gen_random_uuid()");
@@ -64,7 +53,7 @@ internal class PaymentConfiguration : IEntityTypeConfiguration<Payment>
         b.Property(x => x.ProviderSubscriptionId).HasMaxLength(100);
         b.Property(x => x.Email).HasMaxLength(320);
         b.Property(x => x.Currency).HasColumnType("char(3)").HasDefaultValue("INR");
-        b.Property(x => x.Status).HasMaxLength(16).IsRequired();
+        b.Property(x => x.Status).HasMaxLength(20).IsRequired();
         b.Property(x => x.RawPayload).HasColumnType("jsonb");
         b.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
 
@@ -80,10 +69,47 @@ internal class WebhookEventConfiguration : IEntityTypeConfiguration<WebhookEvent
 {
     public void Configure(EntityTypeBuilder<WebhookEvent> b)
     {
-        b.ToTable("webhook_events");
+        var statuses = string.Join(", ", WebhookEventStatus.All.Select(s => $"'{s}'"));
+        b.ToTable("webhook_events", t => t.HasCheckConstraint("ck_webhook_events_status", $"status IN ({statuses})"));
         b.HasKey(x => x.Id);
         b.Property(x => x.Id).HasMaxLength(100);
         b.Property(x => x.ReceivedAt).HasDefaultValueSql("now()");
+        b.Property(x => x.EventType).HasMaxLength(60);
+        b.Property(x => x.PaymentId).HasMaxLength(100);
+        // Rows from before this column are events that were applied.
+        b.Property(x => x.Status).HasMaxLength(12).IsRequired().HasDefaultValue(WebhookEventStatus.Processed);
+        b.Property(x => x.Attempts).HasDefaultValue((short)0);
+        b.Property(x => x.Note).HasMaxLength(500);
+
+        b.HasIndex(x => x.PaymentId); // every event of one payment, for an admin
+    }
+}
+
+internal class PaymentRefundConfiguration : IEntityTypeConfiguration<PaymentRefund>
+{
+    public void Configure(EntityTypeBuilder<PaymentRefund> b)
+    {
+        var statuses = string.Join(", ", RefundStatus.All.Select(s => $"'{s}'"));
+        b.ToTable("payment_refunds", t =>
+        {
+            t.HasCheckConstraint("ck_payment_refunds_amount_paise", "amount_paise >= 0");
+            t.HasCheckConstraint("ck_payment_refunds_status", $"status IN ({statuses})");
+        });
+
+        b.HasKey(x => x.ProviderRefundId);
+        b.Property(x => x.ProviderRefundId).HasMaxLength(100);
+        b.Property(x => x.ProviderPaymentId).HasMaxLength(100).IsRequired();
+        b.Property(x => x.Currency).HasColumnType("char(3)").HasDefaultValue("INR");
+        b.Property(x => x.Status).HasMaxLength(12).IsRequired();
+        b.Property(x => x.Speed).HasMaxLength(20);
+        b.Property(x => x.RawPayload).HasColumnType("jsonb");
+        b.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
+        b.Property(x => x.UpdatedAt).HasDefaultValueSql("now()");
+
+        b.HasIndex(x => x.ProviderPaymentId); // refunds of a payment, also before the payment is known
+        b.HasIndex(x => x.PaymentId);
+
+        b.HasOne<Payment>().WithMany().HasForeignKey(x => x.PaymentId).OnDelete(DeleteBehavior.SetNull);
     }
 }
 

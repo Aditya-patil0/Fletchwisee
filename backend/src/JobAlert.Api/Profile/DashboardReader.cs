@@ -3,9 +3,7 @@ using JobAlert.Api.Controllers;
 using JobAlert.Core.Entities;
 using JobAlert.Infrastructure.Jobs;
 using JobAlert.Infrastructure.Persistence;
-using JobAlert.Infrastructure.Billing;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Options;
 
 namespace JobAlert.Api.Profile;
 
@@ -13,7 +11,7 @@ namespace JobAlert.Api.Profile;
 /// Loads the whole dashboard with at most six queries, however much data the user has. All of them use an
 /// index and read only the columns that are shown.
 /// </summary>
-public class DashboardReader(AppDbContext db, PhoneProtector phones, IOptions<RazorpayOptions> razorpay)
+public class DashboardReader(AppDbContext db, PhoneProtector phones)
 {
     private const int MaxJobs = 100;
     private const int MaxMarkedJobs = 200;
@@ -22,9 +20,6 @@ public class DashboardReader(AppDbContext db, PhoneProtector phones, IOptions<Ra
 
     /// <summary>Jobs first seen longer ago are not fresh any more. It also limits how far the query looks back.</summary>
     private static readonly TimeSpan MaxJobAge = TimeSpan.FromDays(30);
-
-    /// <summary>A paid period longer than this is a yearly plan.</summary>
-    private static readonly TimeSpan YearlyPeriod = TimeSpan.FromDays(40);
 
     public async Task<Dashboard> GetAsync(Guid userId, CancellationToken ct)
     {
@@ -62,10 +57,9 @@ public class DashboardReader(AppDbContext db, PhoneProtector phones, IOptions<Ra
                 Subscription = (from s in db.Subscriptions
                                 join sp in db.Plans on s.PlanId equals sp.Id
                                 where s.UserId == u.Id && s.Status != "expired"
-                                      // One whose renewal is still open is shown too, so the user can cancel it.
-                                      && (s.CurrentPeriodEnd > now || s.Status != "cancelled")
+                                      && s.CurrentPeriodEnd > now
                                 orderby s.CurrentPeriodEnd descending
-                                select new { sp.Code, s.Status, s.CurrentPeriodStart, s.CurrentPeriodEnd, s.CancelAtPeriodEnd }).FirstOrDefault(),
+                                select new { sp.Code, s.Status, s.CurrentPeriodEnd, s.CancelAtPeriodEnd }).FirstOrDefault(),
                 // The plans, in the same statement: three small rows.
                 Plans = db.Plans.Where(p => p.IsActive).OrderBy(p => p.PriceInr).ThenBy(p => p.Id)
                     .Select(p => new PlanDetails(p.Code, p.Name, p.PriceInr, p.MaxSlotsPerDay, p.MaxJobsPerEmail, p.AllowsOnDemand))
@@ -94,13 +88,9 @@ public class DashboardReader(AppDbContext db, PhoneProtector phones, IOptions<Ra
                 preferences.Skills, preferences.Experience, row.CompanyTypes.Select(t => t.Code).ToArray(), preferences.DreamCompanies, preferences.Qualification ?? ""),
             row.AlertsEnabled, row.Unsubscribed, row.AlertSlots, roleNames, [], false, [], false, [],
             new BillingDetails(
-                razorpay.Value.AvailablePlans,
                 row.Subscription is null ? null : new SubscriptionDetails(
-                    row.Subscription.Code, row.Subscription.Status, row.Subscription.CurrentPeriodEnd, row.Subscription.CancelAtPeriodEnd,
-                    row.Subscription.CurrentPeriodEnd - row.Subscription.CurrentPeriodStart > YearlyPeriod ? "yearly" : "monthly"),
-                row.Plans,
-                razorpay.Value.AvailableYearlyPlans,
-                RazorpayOptions.YearlyPriceMonths),
+                    row.Subscription.Code, row.Subscription.Status, row.Subscription.CurrentPeriodEnd, row.Subscription.CancelAtPeriodEnd),
+                row.Plans),
             ProfileLimits.From(row.LimitRows),
             row.OnDemandPending);
         if (!row.User.OnboardingCompleted || preferences is null) return dashboard;

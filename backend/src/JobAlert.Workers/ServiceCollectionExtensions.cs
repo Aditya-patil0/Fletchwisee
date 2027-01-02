@@ -39,6 +39,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<PrepareProcessor>();
         services.AddScoped<SendProcessor>();
         services.AddScoped<PaymentReceipts>();
+        services.AddScoped<PaymentFailureNotices>();
         services.AddScoped<DataCleanup>();
         services.AddScoped<HealthMonitor>();
 

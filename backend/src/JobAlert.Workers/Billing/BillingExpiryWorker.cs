@@ -7,8 +7,7 @@ namespace JobAlert.Workers.Billing;
 
 /// <summary>
 /// Ends paid plans whose period is over, once an hour. Razorpay's webhook is the normal way a plan changes; this only
-/// catches what a lost webhook leaves behind. The work is in <see cref="SubscriptionExpiry"/>, which
-/// also ends unpaid subscriptions at Razorpay.
+/// catches what a lost webhook leaves behind. The work is in <see cref="SubscriptionExpiry"/>.
 /// </summary>
 public class BillingExpiryWorker(IServiceScopeFactory scopeFactory, ILogger<BillingExpiryWorker> logger) : BackgroundService
 {

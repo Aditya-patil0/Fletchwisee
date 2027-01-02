@@ -73,7 +73,7 @@ Start from `.env.example`. Values that differ from local or UAT:
 | `Send__DailyLimit` | What the Brevo plan allows a day (300 on the free plan) |
 | `Workers__Enabled` | `true` |
 | `Business__Name`, `Business__Email`, `Business__Phone`, `Business__Address` | The real business details |
-| `Razorpay__KeyId`, `Razorpay__KeySecret`, `Razorpay__WebhookSecret` | **Live** keys. The webhook is `https://fletchwisee.tech/api/billing/razorpay/webhook` with the event `payment.captured` |
+| `Razorpay__KeyId`, `Razorpay__KeySecret`, `Razorpay__WebhookSecret` | **Live** keys. The webhook is `https://fletchwisee.tech/api/billing/razorpay/webhook` with the events `payment.captured`, `payment.failed`, `refund.created`, `refund.processed`, `refund.failed` and `refund.speed_changed` |
 | `Billing__Gstin`, `Billing__State` | Empty GSTIN until the business has one |
 
 ### C. SSH keys (two separate keys)
