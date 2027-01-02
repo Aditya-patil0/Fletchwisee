@@ -75,6 +75,7 @@ dotnet ef migrations has-pending-model-changes --project src/JobAlert.Infrastruc
 | `RateLimits` | `appsettings.json`: `PerMinute` 300 (every request, per user or per address without a session), `SignInPerMinute` 20 (Google sign-in and unsubscribe, per address), `SlugChecksPerMinute` 10 (the admin board check), `OtpPerMinute` 10 (confirmation code calls, per user). See [Rate limits](#rate-limits) |
 | `Proxy:TrustedNetworks` | `Proxy__TrustedNetworks`, comma-separated networks such as `172.16.0.0/12`. Only proxies there may name the client's address. Empty means only this computer. docker-compose sets the private networks, because nginx connects from one |
 | `Proxy:Hops` | `Proxy__Hops`, 1. The number of proxies in front of the API. With a load balancer before nginx: 2, and add its network |
+| `SITE_ADDRESS` | `SITE_ADDRESS` in the server's `.env`. Not read by the app: it is read by Caddy (`docker-compose.aws.yml` passes it to the `Caddyfile`). The site's address without `https://`, for example `fletchwisee.tech`; Caddy gets the certificate for it. Left out on the UAT server, which then uses its own address |
 | `Google:ClientId` | `Google__ClientId`. Until it is real, sign-in returns 503. Docker also builds it into the frontend, so rebuild after changing it |
 | `Jwt:Key` | `Jwt__Key`. Secret, at least 32 characters. The app does not start with a short key or the dummy one. Changing it signs everyone out, and makes the unsubscribe links in emails already sent stop working (their signature is derived from it) |
 | `Jwt:LifetimeDays` | `appsettings.json`, 7. How long a session lasts |
@@ -297,3 +298,5 @@ Purposes need no new controller, endpoint or table. `OtpController` takes the pu
 ## Docker
 
 `docker-compose.yml` has three services: `frontend` (nginx on port 80, proxies `/api/` to the backend and looks its address up again every 10 seconds through Docker's DNS, so the backend container can be replaced alone; compresses the answers and adds the security headers described in [frontend.md](frontend.md#security-headers)), `backend` (port 8080, not published) and `db` (Postgres 16, port not published, named volume `pgdata`).
+
+**On the two servers.** UAT (AWS) and production (Hostinger) do not build on the server: GitHub builds the images and sends them over SSH, and `docker-compose.yml` plus `docker-compose.aws.yml` (Caddy for HTTPS, prebuilt images) start them. Setup, credentials, operations and troubleshooting: [deploy-prod.md](deploy-prod.md) and [deploy-aws.md](deploy-aws.md).
